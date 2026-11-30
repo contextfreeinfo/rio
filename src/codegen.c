@@ -241,6 +241,16 @@ int rio_isLocalView(rio_Vm *vm, const rio_Expr *e) {
   return e->localView || ((k == rio_TypeKind_array || k == rio_TypeKind_builder) && rio_isLocalMemory(vm, e));
 }
 
+/* a slot's view mark (bits: localViews or paramViews), read and written only within the slots the sets are
+   sized for: a big local's memory, above them, isn't a slot. Past them, read as marked (a view may be
+   there: the checks stricter, never looser), and written nowhere */
+static int rio_viewMarked(rio_Vm *vm, const uint8_t *bits, uint32_t s) { return s >= vm->compiler->limits.slots || rio_bitGet(bits, s); }
+static void rio_viewMark(rio_Vm *vm, uint8_t *bits, uint32_t s, int on) {
+  if (s >= vm->compiler->limits.slots) return;
+  if (on) rio_bitSet(bits, s);
+  else rio_bitClear(bits, s);
+}
+
 /* e's marks from its slots as well: a value in this proc's slots holds a view of the proc's own memory, or
    one that came in through a parameter, when any of its words does (a struct, array or union as a whole) */
 void rio_slotMarks(rio_Vm *vm, rio_Expr *e) {
@@ -248,8 +258,8 @@ void rio_slotMarks(rio_Vm *vm, rio_Expr *e) {
   uint32_t s, end;
   if (c->curProc < 0 || e->kind != rio_ExprKind_static || !rio_isLocalMemory(vm, e) || (uint32_t)e->value >= vm->top) return;
   for (s = (uint32_t)e->value / 4, end = s + (uint32_t)rio_typeWords(vm, e->type); s < end; s++) {
-    if (rio_bitGet(c->localViews, s)) e->localView = 1;
-    if (rio_bitGet(c->paramViews, s)) e->fromParam = 1;
+    if (rio_viewMarked(vm, c->localViews, s)) e->localView = 1;
+    if (rio_viewMarked(vm, c->paramViews, s)) e->fromParam = 1;
   }
 }
 
@@ -265,19 +275,13 @@ void rio_partMarks(rio_Vm *vm, rio_Expr *e) {
 /* marks (or unmarks) the slots at addr as holding a local view */
 void rio_markLocalView(rio_Vm *vm, uint32_t addr, int words, int on) {
   uint32_t s = addr / 4;
-  for (; words-- > 0; s++) {
-    if (on) rio_bitSet(vm->compiler->localViews, s);
-    else rio_bitClear(vm->compiler->localViews, s);
-  }
+  for (; words-- > 0; s++) rio_viewMark(vm, vm->compiler->localViews, s, on);
 }
 
 /* marks (or unmarks) the slots at addr as holding a view that came in through a parameter */
 void rio_markParamView(rio_Vm *vm, uint32_t addr, int words, int fromParam) {
   uint32_t s = addr / 4;
-  for (; words-- > 0; s++) {
-    if (fromParam) rio_bitSet(vm->compiler->paramViews, s);
-    else rio_bitClear(vm->compiler->paramViews, s);
-  }
+  for (; words-- > 0; s++) rio_viewMark(vm, vm->compiler->paramViews, s, fromParam);
 }
 
 /* The words of a value of type at addr that hold views: all of a view's (or a union's, whichever type it
@@ -300,8 +304,8 @@ static int rio_heldWords(rio_Vm *vm, int type, uint32_t addr, uint8_t *bits, int
     return 1;
   }
   for (s = addr / 4, end = s + (uint32_t)rio_typeWords(vm, type); s < end; s++) {
-    if (on) rio_bitSet(bits, s);
-    else if (!rio_bitGet(bits, s)) return 0;
+    if (on) rio_viewMark(vm, bits, s, 1);
+    else if (s >= vm->compiler->limits.slots || !rio_bitGet(bits, s)) return 0; /* (past the slots: not known to hold one, the stricter answer here) */
   }
   return 1;
 }

@@ -691,6 +691,21 @@ int main(void) {
       printf("FAIL limits bigger than scratch: \"%s\"\n", rio_error(&vm)); fails++; n++;
     } else n++;
   }
+  { /* a big local (above the slots: not one of them) used whole, with few slots and much memory: the view
+       marks are read and written only within the slots they're kept for (past them they once reached far
+       into other tables; a board faulted: Rinc's Music, 2026-11-29. The sanitizer's run sees any return) */
+    static unsigned char scratch[1 << 16];
+    static const char *big = "Big :: struct\n  a: [40]Int\n  b: [40]Int\nend\n"
+                             "sum :: proc(v: &Big) -> Int do return v.a[0] + v.b[39]\n"
+                             "make :: proc() -> Int\n  big: Big\n  big.a[0] = 3\n  big.b[39] = 4\n  copy: Big = big\n  return sum(&copy)\nend\n"
+                             "got := make()\n";
+    rio_Limits l = rio_limitsFor(sizeof scratch);
+    l.slots = 2048; /* (memory's 1 MB: its top, where a big local goes, far past slot 2048) */
+    rio_init(&vm, mem, sizeof mem, code, 4096);
+    if (rio_compileWith(&vm, big, (uint32_t)strlen(big), scratch, sizeof scratch, &l) || rio_run(&vm)) {
+      printf("FAIL a big local, few slots: \"%s\"\n", rio_error(&vm)); fails++; n++;
+    } else n++;
+  }
   { /* REPL indenting: open blocks and brackets, minus ends (a string ends with its line) */
     static const struct { const char *src; int want; } ind[] = {
       {"f :: proc()\n", 1}, {"f :: proc()\n  if x\n", 2}, {"f :: proc()\n  if x\n  end\n", 1},
