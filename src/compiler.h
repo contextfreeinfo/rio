@@ -477,7 +477,8 @@ void rio_failAt(rio_Vm *vm, int line, int col, int width, const char *message);
    (rio_compileText), the first time only, then failed as rio_FAIL */
 enum { rio_Table_none, rio_Table_symbols, rio_Table_names, rio_Table_types, rio_Table_fields, rio_Table_procs, rio_Table_params,
        rio_Table_consts, rio_Table_slots, rio_Table_blocks, rio_Table_expr, rio_Table_modules, rio_Table_room,
-       rio_Table_private /* (not a table: a check that skipped a private proc it then needed: again, keeping them) */ };
+       rio_Table_private, /* (not a table: a check that skipped a private proc it then needed: again, keeping them) */
+       rio_Table_dropped /* (nor this: a proc the measuring check found nothing calls, called: again, keeping them) */ };
 #define rio_FAIL_FULL(result, table, message)                                                       \
   do {                                                                                              \
     if (vm->compiler && !vm->compiler->full && vm->errorKind == rio_ErrorKind_none) vm->compiler->full = (uint8_t)(table); \

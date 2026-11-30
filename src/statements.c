@@ -252,6 +252,7 @@ static void rio_forNext(rio_Vm *vm, rio_Block *b, rio_Expr *e, const char *name,
     int w, words = rio_typeWords(vm, param->type);
     for (w = 0; w < words; w++) rio_emit(vm, rio_Op_mov, (int)(param->addr / 4) + w, rio_constSlot(vm, 0), 0);
   }
+  rio_noteCall(vm, (int)(p - c->procDefs));
   rio_emit(vm, rio_Op_call, 0, 0, p->entry);
   if (p->callsValues) rio_callsValues(vm);
   { /* its result, copied out (the next call would overwrite it): nil ends the loop */
@@ -480,7 +481,16 @@ static void rio_endProc(rio_Vm *vm, rio_Block *b) {
   rio_Compiler *c = vm->compiler;
   rio_ProcDef *p = &c->procDefs[b->b];
   c->unreachable = 0;
-  rio_emit(vm, rio_Op_ret, 0, 0, 0);
+  if (rio_uncalled(vm, b->b)) { /* (nothing calls it: its code dropped now, its room the next code's) */
+    uint16_t entry[2];
+    vm->codeLen = p->entry;
+    for (; c->lineCount; c->lineCount--, c->poolCap += 4) { /* (its lines too: the newest, at the table's bottom) */
+      memcpy(entry, c->pool + c->poolCap, 4);
+      if (entry[0] < p->entry) break;
+    }
+    c->lastLine = 0xFFFFFFFFu; /* (the next code's line noted afresh) */
+  } else
+    rio_emit(vm, rio_Op_ret, 0, 0, 0);
   rio_patchJumps(vm, b->a, rio_label(vm));
   p->defined = 1;
   p->end = (uint16_t)vm->codeLen;

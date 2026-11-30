@@ -166,6 +166,10 @@ extern const uint8_t rio_wideOf[rio_Op_s_end - 128]; /* a short op's wide op */
 extern const char rio_shortKinds[rio_Op_s_end - 128][4];
 int rio_shortField(const char *kinds, int k);
 
+/* proc k is one nothing calls, compiled without its code (vm->dropBig, with skipBig) */
+static inline int rio_uncalled(const rio_Vm *vm, int k) { return vm->skipBig && k >= 0 && k < 1024 && vm->dropBig[k / 32] >> (k % 32) & 1; }
+void rio_noteCall(rio_Vm *vm, int k);
+
 /* the size in an instruction's b and c (a data word's, or zero's own) */
 static inline uint32_t rio_dataSize(const rio_Instr *in) { return (uint32_t)in->b | (uint32_t)in->c << 16; }
 

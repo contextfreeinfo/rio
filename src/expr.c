@@ -1189,6 +1189,7 @@ static void rio_finishCall(rio_Vm *vm, rio_PendingOp *m) {
     for (i = 0; i < p->typeParams; i++) /* each T: where its size is */
       rio_emit(vm, rio_Op_mov, (int)(c->params[p->firstParam + visible + i].addr / 4), rio_typeArg(vm, bound[i]), 0);
     c->valueCount = m->valueBase;
+    rio_noteCall(vm, (int)(p - c->procDefs));
     rio_emit(vm, rio_Op_call, 0, 0, p->entry);
     if (p->callsValues) rio_callsValues(vm);
     c->freeSlot = m->freeAtStart;

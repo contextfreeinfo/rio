@@ -673,6 +673,39 @@ int main(void) {
     rio_trackUsage(&vm, 0);
     if (freeWith + 1024 < freeWithout) { printf("FAIL a dropped proc's big local kept its room: %u free, %u without the proc\n", freeWith, freeWithout); fails++; }
   }
+  { /* procs nothing calls, among ones that do: the check measuring the program finds them, and the
+       compile drops each one's code as it ends, so a program that fits only without them fits (a
+       library's procs a program doesn't use, say); those called, between them and after them, run */
+    static char src[160 << 10];
+    static unsigned char room[96 << 10];
+    int len = 0, i;
+    for (i = 0; i < 300; i++) { /* (each calling the one before: none called from code that runs) */
+      len += sprintf(src + len, "dead%d :: proc(x: Int) -> Int\n  a := x * 3 + %d\n  b := a * a - x\n  if b > 100 do b -= a\n  return b + a * 2", i, i);
+      len += sprintf(src + len, i ? " + dead%d(b)\nend\n" : "\nend\n", i - 1);
+      if (i == 150) len += sprintf(src + len, "mid :: proc(x: Int) -> Int do return x * 2\n");
+    }
+    len += sprintf(src + len, "last :: proc(x: Int) -> Int do return mid(x) + 1\nif last(20) != 41 do log(1 / (last(20) - 41))\n");
+    rio_init(&vm, room, sizeof room, 0, 0);
+    n++;
+    if (rio_compile(&vm, src, (uint32_t)len)) { printf("FAIL procs nothing calls, dropped: %s\n", rio_error(&vm)); fails++; }
+    else if (rio_run(&vm)) { printf("FAIL procs nothing calls, dropped, run: %s\n", rio_error(&vm)); fails++; }
+  }
+  { /* a long program, all of it run: the slot map sized to the slots a check counted, not to the code
+       (packing the code takes 3 bytes each 8 instructions of it, not 2 an instruction), so a program
+       whose code fills the room fits */
+    static char src[160 << 10];
+    static unsigned char room[88 << 10];
+    int len = 0, i;
+    for (i = 0; i < 260; i++) {
+      len += sprintf(src + len, "live%d :: proc(x: Int) -> Int\n  a := x * 3 + %d\n  b := a * a - x\n  if b > 100 do b -= a\n  return b + a * 2", i, i);
+      len += sprintf(src + len, i ? " + live%d(b %% 7)\nend\n" : "\nend\n", i - 1);
+    }
+    len += sprintf(src + len, "if live259(1) == 0 do log(1)\n");
+    rio_init(&vm, room, sizeof room, 0, 0);
+    n++;
+    if (rio_compile(&vm, src, (uint32_t)len)) { printf("FAIL a long program's slot map: %s\n", rio_error(&vm)); fails++; }
+    else if (rio_run(&vm)) { printf("FAIL a long program's slot map, run: %s\n", rio_error(&vm)); fails++; }
+  }
   { /* explicit limits: tiny tables fail cleanly, and a scratch buffer too small for them is refused */
     static unsigned char scratch[1 << 16];
     static const char *many = "a := 1\nb := 2\nc := 3\nd := 4\ne := 5\nf := 6\ng := 7\nh := 8\n";

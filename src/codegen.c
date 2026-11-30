@@ -112,6 +112,25 @@ void rio_patchJumps(rio_Vm *vm, int list, int to) {
   }
 }
 
+/* a call to proc k from the code being compiled: noted, in the check measuring the program (to find
+   the procs nothing calls: rio_findUncalled); in the compile after, one it found nothing calls, called
+   from code that runs: it was wrong, so it's compiled again, keeping them all */
+void rio_noteCall(rio_Vm *vm, int k) {
+  rio_Compiler *c = vm->compiler;
+  uint16_t from = (uint16_t)(c->curProc < 0 ? 0xFFFF : c->curProc);
+  uint32_t i;
+  if (vm->calls && vm->callCount <= vm->callCap) {
+    for (i = vm->callCount; i-- > 0 && vm->calls[2 * i] == from;) /* (its calls so far: once each) */
+      if (vm->calls[2 * i + 1] == k) return;
+    if (vm->callCount == vm->callCap) { vm->callCount++; return; } /* (too many: none dropped) */
+    vm->calls[2 * vm->callCount] = from;
+    vm->calls[2 * vm->callCount + 1] = (uint16_t)k;
+    vm->callCount++;
+    return;
+  }
+  if (rio_uncalled(vm, k) && !rio_uncalled(vm, c->curProc)) rio_FAIL_FULL(, rio_Table_dropped, "a dropped proc called");
+}
+
 /* ------------------------------------------------------------------ storage */
 
 /* n slots from the first free one */
