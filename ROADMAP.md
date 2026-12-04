@@ -21,6 +21,24 @@ Rinc's and Studio's apps, would change with it.
 
 ## Next
 
+- **Big values by value, passed and returned by address (the user, 2026-12-03, after Odin's change):** a
+  value over 16 words can't be passed or returned (a &T parameter instead), and that limit has bitten
+  more than once. As Odin now does: a big value passed by value goes by address, and where the callee
+  could see it change (it's a global, or reachable through a reference, or its address is taken) the
+  caller copies it into its own frame and passes that copy, so no hidden aliasing; one that can't change
+  (a local not otherwise reached) goes as it is. Returned likewise: the caller gives the address of room
+  in its frame and the callee fills it in. Then `proc(v: Big)` and `-> Big` just work, and &T is for
+  writing. A language change: decided before 1.0. Measure what the copies cost on the board.
+- **Faster starts for big apps: done (2026-12-04)** (the user, 2026-11-30): a compile's hint
+  (rio_compileHint, rio_setCompileHint: its tables' sizes and the procs it never called, ~184 bytes the
+  host keeps), so the next compile of the program, its cached image gone (a new build, a library
+  changed), is one pass, not three. Music on the board: 4.2 s more than its cached image to start, now
+  1.8 s. A stale hint costs a try and is found out (a call, a callback or a host name it had dropped).
+  Next: the one pass itself (1.8 s for Music: reading its files from the card, the compile's own speed).
+- **A table filling hides the real error: done (2026-12-04)**: the measuring check grows its tables as a
+  compile does, and an error it finds is reported once, at its line; a full table in a try that's done
+  again no longer reports each statement after it (Rinc's Paint against an older library said "too many
+  procs" after a long pause, with hundreds of reports).
 - **Priorities (2026-11-14), in order** (what's open now; the items below are the history of this list):
   1. **A static (global) lifetime marker** (the user's idea): done (2026-11-14), below; next, using it
      in Cloudlamp's `say`, rinc's Song (one buffer) and tilemap.Map (arrays of its own, thing names as

@@ -240,6 +240,16 @@ int rio_compileWith(rio_Vm *vm, const char *src, uint32_t len, void *scratch, ui
    the window aside as it starts */
 int rio_compileStream(rio_Vm *vm, rio_SourceFn read, void *userData);
 void rio_setSourceWindow(rio_Vm *vm, uint32_t bytes);
+/* A compile's hint for the next compile of the same program: its tables' sizes and the procs nothing
+   called, so the next starts sized as it needs (one try, where a big program otherwise takes three: a
+   table filling, a check measuring, the try sized by it). rio_setCompileHint, before compiling, gives it
+   the host's buffer (cap bytes; rio_HINT_BYTES is enough): the last compile's hint in its first len (0:
+   none), and after a compile that works, this one's in its place (rio_compileHint: its length, or 0). Rio
+   keeps no room of its own for it. A stale one (the program changed) costs a try, and is found out:
+   never a wrong program */
+enum { rio_HINT_BYTES = 192 };
+void rio_setCompileHint(rio_Vm *vm, uint8_t *hint, uint32_t len, uint32_t cap);
+uint32_t rio_compileHint(rio_Vm *vm);
 /* A check: a source compiled for what it says, not to run: its first error, if any (rio_error,
    rio_errorInfo), and what it declares, in scratch's tables, for rio_complete (an editor's, a language
    server's). The program gets no memory: mem holds only the constants (4 bytes each; a few KB
@@ -421,6 +431,7 @@ struct rio_Vm {
   int skipBig;
   uint16_t *calls; /* (a measuring check's: each call's caller (0xFFFF: top-level code) and callee) */
   uint32_t callCount, callCap;
+  uint8_t *hint; uint32_t hintLen, hintCap; int hintMade; /* (rio_setCompileHint's buffer: in, then out) */
   uint32_t modulesAt, moduleCount; /* code ranges of modules, for naming files in errors */
   rio_Instr *code;         /* where the code is now: in mem, or the host's buffer */
   uint32_t codeCap, codeLen;

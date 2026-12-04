@@ -571,6 +571,16 @@ static void again(rio_Vm *v, rio_Val *a) {
   }
 }
 
+/* a source read through rio_compileStream, counting the passes over it (reads from its start) */
+typedef struct { const char *src; uint32_t len; int passes; } HintSrc;
+static int hintRead(void *ud, char *buf, uint32_t at, uint32_t n) {
+  HintSrc *h = (HintSrc *)ud;
+  if (at == 0) h->passes++;
+  if (at >= h->len) return 0;
+  if (n > h->len - at) n = h->len - at;
+  memcpy(buf, h->src + at, n);
+  return (int)n;
+}
 int main(void) {
   int i, fails = 0, n = (int)(sizeof cases / sizeof cases[0]), pass;
   for (pass = 0; pass < 2; pass++) /* with a code buffer, then with the code in mem */
@@ -705,6 +715,67 @@ int main(void) {
     n++;
     if (rio_compile(&vm, src, (uint32_t)len)) { printf("FAIL a long program's slot map: %s\n", rio_error(&vm)); fails++; }
     else if (rio_run(&vm)) { printf("FAIL a long program's slot map, run: %s\n", rio_error(&vm)); fails++; }
+  }
+  { /* an error past a table that filled, in a room too small to grow it: a program that fits only with its
+       unused procs dropped (as the dropped procs' case above), which needs a check finding no error. With
+       one, the check's error is said, at its line, once: not the table that filled, after compiling again
+       and again with no room (Rinc's Paint against an older library, 2026-11-30) */
+    static char src[160 << 10];
+    static unsigned char room[96 << 10];
+    int len = 0, i, line;
+    for (i = 0; i < 300; i++) {
+      len += sprintf(src + len, "dead%d :: proc(x: Int) -> Int\n  a := x * 3 + %d\n  b := a * a - x\n  if b > 100 do b -= a\n  return b + a * 2", i, i);
+      len += sprintf(src + len, i ? " + dead%d(b)\nend\n" : "\nend\n", i - 1);
+    }
+    line = 300 * 6 + 1;
+    len += sprintf(src + len, "nope()\n");
+    rio_init(&vm, room, sizeof room, 0, 0);
+    rio_setErrorFn(&vm, countError, &reported);
+    reported = 0;
+    n++;
+    if (!rio_compile(&vm, src, (uint32_t)len) || reported != 1 || !strstr(rio_error(&vm), "undefined name") || rio_errorInfo(&vm).line != line) {
+      printf("FAIL an error past a table that filled, in a small room: reported %d, line %d, \"%s\"\n", reported, rio_errorInfo(&vm).line, rio_error(&vm)); fails++;
+    }
+  }
+  { /* a compile's hint (rio_compileHint): the next compile of the program sized as it says, one pass over its
+       source where it took three (a table filling, the check measuring, the sized try); a stale one (another
+       program's, whose callback it had dropped) a try more, the program right all the same */
+    static char src[160 << 10], other[160 << 10];
+    static unsigned char room[96 << 10];
+    static uint8_t hint[rio_HINT_BYTES];
+    HintSrc h;
+    uint32_t hintLen, keptLen;
+    int len = 0, olen, i, first, hinted;
+    for (i = 0; i < 300; i++) { /* (the dropped procs' program; the other the same, its first proc a callback, called through a value: one the hint drops) */
+      len += sprintf(src + len, "dead%d :: proc(x: Int) -> Int\n  a := x * 3 + %d\n  b := a * a - x\n  if b > 100 do b -= a\n  return b + a * 2", i, i);
+      len += sprintf(src + len, i ? " + dead%d(b)\nend\n" : "\nend\n", i - 1);
+    }
+    olen = 0;
+    for (i = 0; i < 300; i++) {
+      olen += sprintf(other + olen, "dead%d :: %sproc(x: Int) -> Int\n  a := x * 3 + %d\n  b := a * a - x\n  if b > 100 do b -= a\n  return b + a * 2", i, i ? "" : "callback ", i);
+      olen += sprintf(other + olen, i ? " + dead%d(b)\nend\n" : "\nend\n", i - 1);
+    }
+    len += sprintf(src + len, "zero := 0\nlast :: proc(x: Int) -> Int do return x + 1\nif last(20) != 21 do log(1 / zero)\n");
+    olen += sprintf(other + olen, "zero := 0\nf: proc(x: Int) -> Int = dead0\nif f(1) != dead0(1) do log(1 / zero)\n");
+    rio_init(&vm, room, sizeof room, 0, 0);
+    rio_setCompileHint(&vm, hint, 0, sizeof hint); /* (none yet: the buffer for the one made) */
+    h.src = src; h.len = (uint32_t)len; h.passes = 0;
+    n++;
+    if (rio_compileStream(&vm, hintRead, &h)) { printf("FAIL a compile's hint, the first compile: %s\n", rio_error(&vm)); fails++; }
+    first = h.passes;
+    hintLen = rio_compileHint(&vm);
+    rio_init(&vm, room, sizeof room, 0, 0);
+    rio_setCompileHint(&vm, hint, hintLen, sizeof hint);
+    h.passes = 0;
+    if (!hintLen || rio_compileStream(&vm, hintRead, &h) || rio_run(&vm)) { printf("FAIL a compile's hint, used: %u bytes, %s\n", hintLen, rio_error(&vm)); fails++; }
+    hinted = h.passes;
+    keptLen = rio_compileHint(&vm); /* (made again, in place) */
+    if (hinted != 1 || first < 3) { printf("FAIL a compile's hint: %d passes with it, %d without\n", hinted, first); fails++; }
+    rio_init(&vm, room, sizeof room, 0, 0);
+    rio_setCompileHint(&vm, hint, keptLen, sizeof hint);
+    h.src = other; h.len = (uint32_t)olen; h.passes = 0;
+    n++;
+    if (rio_compileStream(&vm, hintRead, &h) || rio_run(&vm)) { printf("FAIL a stale hint: the program wrong, %s\n", rio_error(&vm)); fails++; }
   }
   { /* explicit limits: tiny tables fail cleanly, and a scratch buffer too small for them is refused */
     static unsigned char scratch[1 << 16];

@@ -481,7 +481,7 @@ static void rio_endProc(rio_Vm *vm, rio_Block *b) {
   rio_Compiler *c = vm->compiler;
   rio_ProcDef *p = &c->procDefs[b->b];
   c->unreachable = 0;
-  if (rio_uncalled(vm, b->b)) { /* (nothing calls it: its code dropped now, its room the next code's) */
+  if (rio_uncalled(vm, b->b) && !p->usedAsValue) { /* (nothing calls it: its code dropped now, its room the next code's; a callback kept, a value it may be) */
     uint16_t entry[2];
     vm->codeLen = p->entry;
     for (; c->lineCount; c->lineCount--, c->poolCap += 4) { /* (its lines too: the newest, at the table's bottom) */
