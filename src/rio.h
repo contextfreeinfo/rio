@@ -271,8 +271,9 @@ void rio_checkMainDeclsOnly(rio_Vm *vm, int on);
 
 int rio_run(rio_Vm *vm);                          /* runs top-level code */
 int rio_findProc(rio_Vm *vm, const char *name);   /* -1 if missing */
-rio_Val *rio_procArgs(rio_Vm *vm, int proc);      /* params, consecutive words in declaration order */
-rio_Val *rio_procResult(rio_Vm *vm, int proc);
+rio_Val *rio_procArgs(rio_Vm *vm, int proc);      /* params, consecutive words in declaration order (one over 16
+                                                     words: its address, docs/spec/host.md) */
+rio_Val *rio_procResult(rio_Vm *vm, int proc);    /* (a result over 16 words: the word for where it goes) */
 int rio_call(rio_Vm *vm, int proc);
 /* the instruction at pc (pcs count 4-byte units, from 0 to vm->codeLen), in the 8-byte form, operands as
    the vm runs them (a proc's slots from its frame): how many units it takes (its data word too), so

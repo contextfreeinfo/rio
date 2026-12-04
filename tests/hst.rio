@@ -28,3 +28,9 @@ Pos.at* :: static host proc(x, y: Int) -> Pos   # {x, y}: a static host proc, th
 box* :: host proc(pos, size: [2]Int, c: Int) -> Int   # a point and a size go as words: the host's i i i i i
 mid* :: host proc(a: [2]Float, f: Float) -> Float     # (f f f)
 span* :: host proc(a, b: Int) -> [2]Int           # {a + b, a * b}: its words back, as the host's >ii
+Grid* :: struct
+  cells: [20]Int
+  n: Int
+end
+gridOf* :: host proc(n: Int) -> Grid   # a big result (over 16 words): {cells[i] = n + i, n}, where the caller says
+gridSum* :: host proc(g: Grid) -> Int  # a big parameter, as any struct: its address and size; n + its cells

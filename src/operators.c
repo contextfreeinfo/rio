@@ -804,6 +804,7 @@ void rio_unaryOp(rio_Vm *vm, int op, rio_Expr *e) {
     if (e->kind == rio_ExprKind_const || e->access ||
         (e->kind == rio_ExprKind_static && (e->value < (int32_t)vm->constCap * 4 || rio_isTemp(vm, e))))
       rio_FAIL(, "& needs a variable, field or element that can be changed");
+    rio_noteChange(vm, e);
     e->access = rio_Access_ref;
     return;
   }

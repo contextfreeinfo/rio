@@ -250,10 +250,9 @@ static void rio_declareHostProc(rio_Vm *vm, const char *name, int nameLen, int i
   for (j = h = 0; j < ty->fieldCount; j++, h++) /* (the host's parameters, counting a spread one's words) */
     if (!rio_field(vm, ty->firstField + j)->offset && rio_spreadParam(vm, rio_field(vm, ty->firstField + j)->type, &cnt)) h += cnt - 1;
   same = h == def->paramCount;
-  if (def->resultLayout) { /* (a struct or union of at most 16 words, as a Rio proc may return, but with no views) */
+  if (def->resultLayout) { /* (a struct or union, as a Rio proc may return, but with no views) */
     same = same && (rk == rio_TypeKind_struct || rk == rio_TypeKind_union) && rio_layoutIs(vm, ty->elem, vm->ffi[i].sig + def->resultLayout - 1);
-    if (same && (rio_type(vm, ty->elem)->hasRefs || rio_isBig(rio_type(vm, ty->elem))))
-      rio_FAIL(, "a host proc returns what a proc may: no views in it, and at most 16 words");
+    if (same && rio_type(vm, ty->elem)->hasRefs) rio_FAIL(, "a host proc returns what a proc may, with no views in it");
   } else same = same && rio_hostTypeOk(vm, ty->elem, def->resultType);
   for (j = h = 0; same && j < ty->fieldCount; j++, h++) { /* (each declared parameter, at the host's parameter h) */
     rio_Param *p = &c->params[def->firstParam + h];
@@ -383,7 +382,7 @@ void rio_makeThunks(rio_Vm *vm) {
     e = rio_parseExprFrom(vm, call, n, c->line);
     if (rio_failed(vm)) return;
     if (def->resultType != rio_TypeId_void) {
-      rio_Expr d = rio_exprOf(rio_ExprKind_static, def->resultType, (int32_t)c->procDefs[proc].resultAt);
+      rio_Expr d = rio_resultPlace(vm, proc);
       rio_store(vm, &d, &e);
     }
     rio_finishProc(vm);

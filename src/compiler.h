@@ -133,8 +133,10 @@ typedef struct {
   uint8_t selfByRef;   /* a method on a struct: self is the receiver's address */
   uint8_t isStatic;    /* T.name :: static proc: on its type, with no self (called T.name()) */
   uint8_t shared;
-  uint8_t callsValues; /* it calls through a proc value, itself or through procs it calls (so it can't
-                          be a value: that could recurse) */
+  uint8_t callsValues : 1; /* it calls through a proc value, itself or through procs it calls (so it can't
+                              be a value: that could recurse) */
+  uint8_t changesParams : 1; /* it may change a by-address parameter (rio_noteChange): its callers copy what
+                                they pass it */
   uint8_t usedAsValue; /* bit 1: used as a proc value; bit 2: declared a callback (name :: callback proc), so it may be */
   uint16_t optional;   /* how many of its last parameters are optional (name?: T): left out, they're zero */
   /* a generic proc, proc[T, U](...): its type parameters, types firstTypeParam on; each a hidden last
@@ -198,6 +200,9 @@ typedef struct {
   uint16_t bitAt : 5;     /* a bitfield (bits not 0): bits wide, from bit bitAt of the word here */
   uint16_t bits : 5;
   uint16_t bitSigned : 1;
+  uint16_t byAddr : 1;    /* a place in a by-address parameter's memory (the current proc's; read through its
+                             slot): views of it are local, as of a copy's, and changing it marks the proc
+                             (plans/big-values.md) */
   int32_t value;      /* by kind: see rio_ExprKind */
   int32_t offset;     /* indirect: bytes past the address. (A const 0 with offset 1: xs[..<b]'s left-out start) */
 } rio_Expr;
@@ -373,6 +378,14 @@ typedef struct rio_Compiler {
   uint8_t *staticParams, *staticFields, *staticResults, *staticSelves;
   uint8_t *paramViews;    /* local slots that hold a view that came in through a parameter */
   int storingArgs;        /* storing call arguments: views may go to a callee */
+  uint16_t byAddrRefs[8]; /* references into a by-address parameter's memory (a for-each's element over it) */
+  int byAddrRefCount;
+  struct {
+    uint32_t at, size;
+    uint8_t busy;
+  } rooms[16];            /* big rooms (high memory) for copies and results, reused from statement to statement
+                             at the proc's own level (rio_bigRoom) */
+  int roomCount;
   int namingType;         /* parsing Name :: ...: a generic proc type may be named, proc[T](...) */
   int hostType;           /* parsing a host proc's type: a & parameter may be optional (left out, the host gets 0s) */
   int hostStatic;         /* in Type.name :: static host proc: a static host proc, the host's Type_name */
@@ -445,6 +458,7 @@ static inline rio_Expr rio_exprOf(int kind, int type, int32_t value) {
   e.bitAt = 0;
   e.bits = 0;
   e.bitSigned = 0;
+  e.byAddr = 0;
   e.type = (uint16_t)type;
   e.tempStart = 0;
   e.value = value;
@@ -547,6 +561,7 @@ void rio_layoutOf(rio_Vm *vm, int type, int bits, rio_HostText *o);
 int rio_findEnumValue(rio_Vm *vm, int type, const char *s, int n, int32_t *value);
 int rio_enumIndex(rio_Vm *vm, int type, int32_t value);
 int rio_isBig(const rio_Type *type);
+int rio_byAddress(const rio_Type *type);
 int rio_isAggregate(int kind);
 int rio_isViewKind(int kind);
 
@@ -591,6 +606,14 @@ int rio_isLocalMemory(rio_Vm *vm, const rio_Expr *e);
 void rio_markLocalView(rio_Vm *vm, uint32_t addr, int words, int on);
 void rio_markParamView(rio_Vm *vm, uint32_t addr, int words, int fromParam);
 void rio_needValue(rio_Vm *vm, rio_Expr *e);
+void rio_noteChange(rio_Vm *vm, const rio_Expr *e);
+int rio_isByAddrSlot(rio_Vm *vm, int slot);
+void rio_byAddrRef(rio_Vm *vm, int slot, int on);
+int rio_byAddressParam(rio_Vm *vm, const rio_Param *p);
+int rio_paramWords(rio_Vm *vm, const rio_Param *p);
+uint32_t rio_bigRoom(rio_Vm *vm, uint32_t bytes);
+rio_Expr rio_room(rio_Vm *vm, int type);
+int rio_takeRoom(rio_Vm *vm, const rio_Expr *e);
 int rio_descriptor(rio_Vm *vm, int type);
 int rio_printOperand(rio_Vm *vm, rio_Expr *e);
 void rio_toProcValue(rio_Vm *vm, rio_Expr *e, int type);
@@ -682,6 +705,7 @@ int rio_beginProcAt(rio_Vm *vm, int at, const char *name, int nameLen, int recei
 void rio_ffiProcValue(rio_Vm *vm, rio_Expr *e, int type);
 void rio_makeThunks(rio_Vm *vm);
 void rio_setProcResult(rio_Vm *vm, int proc, int type);
+rio_Expr rio_resultPlace(rio_Vm *vm, int proc);
 void rio_beginBody(rio_Vm *vm, int proc);
 void rio_methodDef(rio_Vm *vm, int receiver);
 void rio_structDef(rio_Vm *vm, const char *name, int nameLen);

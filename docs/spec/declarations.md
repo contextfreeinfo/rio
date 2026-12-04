@@ -87,9 +87,38 @@ The REPL is the exception: each line typed may declare a name again, as trying t
 
 Assigning, passing and returning copy values. To keep copies cheap and visible, a copy that isn't
 written out is limited to 16 words: a bigger `x := big` is an error. Write the type to copy on
-purpose, or take a view (`big[]`) or a reference (`&big`). Parameters and results are limited to 16
-words; pass bigger values as `&T` or `[]T`, and fill in a `&T` parameter instead of returning one.
-Plain assignment, `b = a`, copies any size.
+purpose, or take a view (`big[]`) or a reference (`&big`). Plain assignment, `b = a`, copies any size,
+and so does a call's result (`x := f()`).
+
+A parameter or result of any size is a value: the proc has its own, as if copied. A big one (over 16
+words) goes by address underneath, so it costs no copy when none is needed: the caller passes its own
+value's address when nothing could change it during the call, and a copy's when something could (the
+proc changes its parameter, or takes a reference or view of it; the value is a global, or reached
+through a reference or view; or another argument could reach it). A big result is filled in where the
+caller says. So `&T` is for a parameter the proc means to change, and a view of a parameter stays the
+proc's own, as it would be of a copy: it can't be returned or kept.
+
+```rio
+Grid :: struct
+  cells: [32]Int
+end
+sum :: proc(g: Grid) -> Int
+  t := 0
+  for c in g.cells do t += c
+  return t
+end
+filled :: proc(n: Int) -> Grid
+  g: Grid
+  for i in 0..<32 do g.cells[i] = n
+  return g
+end
+g := filled(2)
+log(sum(g), sum(filled(1)))
+```
+
+```output
+64 32
+```
 
 ```rio
 Big :: struct

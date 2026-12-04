@@ -281,4 +281,10 @@ int rio_isAggregate(int kind) {
 /* an aggregate too big to copy without being asked */
 int rio_isBig(const rio_Type *type) { return rio_isAggregate(type->kind) && type->size > rio_SMALL_WORDS * 4; }
 
+/* an aggregate passed and returned by address */
+int rio_byAddress(const rio_Type *type) {
+  return (type->kind == rio_TypeKind_array || type->kind == rio_TypeKind_struct || type->kind == rio_TypeKind_union) &&
+         type->size > rio_BY_ADDRESS_WORDS * 4;
+}
+
 #endif

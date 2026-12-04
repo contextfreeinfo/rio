@@ -86,7 +86,9 @@ clock :: host proc() -> Int  # error: doesn't match the host's clock: proc() -> 
 - **Struct parameters:** a struct goes to the host by address, and the host reads it in place, so it
   can hold anything a struct can, and be any size. The host's sig gives its layout: each field's name
   and what it is to C (an enum or a `Bool` is an `Int`), which the declaration's must be. The host
-  only borrows it, as it does views, for the call; it reads it as it is when the call is made:
+  only borrows it, as it does views, for the call; it reads it as it is when the call is made, and
+  doesn't change it (a C `const T *`: it may be the caller's own variable, as a big value passed by
+  value to a proc may be):
 
   ```rio fragment
   Pos* :: struct              # in pc.rio
@@ -137,8 +139,14 @@ clock :: host proc() -> Int  # error: doesn't match the host's clock: proc() -> 
 - **Results as points:** `pointerAt* :: host proc() -> [2]Int` is the host's `">ii"`: it writes the
   words back in order.
 - **Results:** a host proc returns what a proc may: an `Int`, `Float`, `String` or `Blob`, or a struct,
-  union or maybe of up to 16 words with no views in it (`>{...}`, `>Union{...}` in its sig). A struct
-  result may gain fields at its end, as a parameter may: an older image gets the fields it holds.
+  union or maybe of any size with no views in it (`>{...}`, `>Union{...}` in its sig): its first 2 words
+  are where it goes and its size (zeroed room the caller gives), and the host writes it there
+  (`rio_putStruct`). A struct result may gain fields at its end, as a parameter may: an older image gets
+  the fields it holds.
+- **Calling a proc from the host** (`rio_call`): a parameter over 16 words (a struct, array or union) is
+  one word in `rio_procArgs`, the address of the value, which the proc treats as its own (the host keeps
+  it there, unchanged by anything else, until the call returns); for a result over 16 words, the word
+  `rio_procResult` points to takes the address of room for it, and the proc fills it in.
 
   ```rio fragment
   mouse* :: host proc() -> Mouse          # in pc.rio: rather than taking &Mouse

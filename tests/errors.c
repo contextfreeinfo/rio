@@ -70,7 +70,7 @@ static const Case cases[] = {
   {"for i in 0..<2\n  for i in 0..<2\n  end\nend\n", 0, 0, 0, rio_ErrorKind_compile, 2, 3, -1, "declared already, as a local still in scope"},
   {"x := 1\nf :: proc()\n  x := 2\n  max := 3\n  for i in 0..<x do log(i)\n  for i in 0..<max do log(i)\nend\n", 0, 0, 0, rio_ErrorKind_none, 0, 0, 0, ""},
   {"B :: struct\n  h: Int\nend\nf :: proc(b: &B)\nend\nv: B\nf(v)\n", 0, 0, 0, rio_ErrorKind_compile, 7, 4, 1, "this parameter is a reference: pass &x"},
-  {"L :: struct\n  t: [9]String\nend\nf :: proc(l: L)\nend\n", 0, 0, 0, rio_ErrorKind_compile, 4, 15, 1, "a big value (over 16 words) goes by reference"},
+  {"L :: struct\n  t: [9]String\nend\nf :: proc(l: L) -> String\n  return l.t[0]\nend\nx: L\nlog(f(x))\n", 0, 0, 0, rio_ErrorKind_none, 0, 0, 0, ""},
   /* maybes: ?T */
   {"x: ??Int\n", 0, 0, 0, rio_ErrorKind_compile, 1, 6, -1, "this can already be nil"},
   {"U :: union\n  nil\n  Int\nend\nx: ?U\n", 0, 0, 0, rio_ErrorKind_compile, 5, 5, -1, "this can already be nil"},
@@ -129,8 +129,11 @@ static const Case cases[] = {
   {"v: [2]Float\nv.xy = v\n", 0, 0, 0, rio_ErrorKind_compile, 2, -1, -1, "cannot assign"},
   {"big: [100]Int\nc := big\n", 0, 0, 0, rio_ErrorKind_compile, 2, -1, -1, "this copies a big array (over 16 words)"},
   {"B :: struct\n  xs: [20]Int\nend\nb: B\nc := b\n", 0, 0, 0, rio_ErrorKind_compile, 5, -1, -1, "this copies a big struct (over 16 words)"},
-  {"f :: proc(g: [17]Int)\nend\n", 0, 0, 0, rio_ErrorKind_compile, 1, -1, -1, "a big value (over 16 words) goes by reference"},
-  {"f :: proc() -> [17]Int\nend\n", 0, 0, 0, rio_ErrorKind_compile, 1, -1, -1, "a big value (over 16 words) can't be returned"},
+  /* a big value by value is the callee's, as a copy is, though it came by address: its views stay in */
+  {"B :: struct\n  xs: [20]Int\nend\nf :: proc(b: B) -> []Int\n  return b.xs[]\nend\n", 0, 0, 0, rio_ErrorKind_compile, 5, 15, -1, "this returns a view of the proc's own memory"},
+  {"g: []Int\nf :: proc(b: [20]Int)\n  g = b[]\nend\n", 0, 0, 0, rio_ErrorKind_compile, 3, 9, -1, "this view of the proc's own memory would outlive the call"},
+  {"f :: proc() -> [17]Int\nend\n", 0, 0, 0, rio_ErrorKind_compile, 2, -1, -1, "missing return"},
+  {"B :: struct\n  xs: [20]Int\nend\nf :: proc(b: B) -> B do return b\nb: B\nb.xs[3] = 2\nc := f(f(b))\nassert(c.xs[3] == 2)\n", 0, 0, 0, rio_ErrorKind_none, 0, 0, 0, ""},
   {"buf: [4]Int\nf :: proc(o: [..]Int)\nend\nf(buf)\n", 0, 0, 0, rio_ErrorKind_compile, 4, -1, -1, "a builder view needs somewhere to keep its length"},
   {"t: Blob[..] = \"abc\"\n", 0, 0, 0, rio_ErrorKind_compile, 1, -1, -1, "can't build on read-only data"},
   {"fs: [4]Float\nb: [..]Int = fs\n", 0, 0, 0, rio_ErrorKind_compile, 2, -1, -1, "type mismatch"},

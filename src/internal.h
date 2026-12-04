@@ -268,9 +268,17 @@ typedef enum {
 } rio_TypeId;
 
 /* up to this many words, an array or struct lives in slots and is copied without being asked (x := v,
-   by-value params and returns, array arithmetic temporaries); bigger ones need &T, []T or a written
-   type */
+   array arithmetic temporaries); bigger ones need []T or a written type */
 #define rio_SMALL_WORDS 16
+/* over this many words, an aggregate passed or returned by value goes by address (plans/big-values.md):
+   a parameter is the address of the caller's value or of a copy, a result is filled in where the caller
+   says. The same at any setting, only faster or slower */
+#ifndef rio_BY_ADDRESS_WORDS
+#define rio_BY_ADDRESS_WORDS 16
+#endif
+#if rio_BY_ADDRESS_WORDS > rio_SMALL_WORDS
+#error "rio_BY_ADDRESS_WORDS is at most rio_SMALL_WORDS: a value too big for a temporary goes by address"
+#endif
 
 /* "none" for 16-bit jump lists, slots and pcs */
 #define rio_NONE 0xFFFF

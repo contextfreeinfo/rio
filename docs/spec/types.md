@@ -427,8 +427,8 @@ value, a union's first type, and structs and arrays of zeros.
 ## Small and big values
 
 Values up to 16 words (64 bytes) are small: vectors, colors, 4x4 matrices, most structs. Bigger ones
-can't be copied without saying so, passed by value or returned. See
-[copies](declarations.md#copies).
+can't be copied without saying so (see [copies](declarations.md#copies)), but they're passed and
+returned by value like any other: underneath, by address (see [procs](declarations.md#procs)).
 
 ## Where views can live
 

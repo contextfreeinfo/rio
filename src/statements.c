@@ -174,12 +174,14 @@ static void rio_forEach(rio_Vm *vm, rio_Block *b, rio_Expr *e, const char *name,
                         int pointer, int end, int index) {
   rio_Compiler *c = vm->compiler;
   rio_Type *ty;
-  int s, size, sizeSlot, readOnly, indexType = rio_TypeId_int, local, fromParam;
+  int s, size, sizeSlot, readOnly, indexType = rio_TypeId_int, local, fromParam, byAddr;
   rio_needValue(vm, e);
   ty = rio_type(vm, e->type);
   local = ty->kind == rio_TypeKind_array && rio_isViewKind(rio_type(vm, ty->elem)->kind) /* (what reading through */
               ? e->localView : rio_isLocalView(vm, e);                                   /* the element may view) */
   fromParam = e->fromParam;
+  byAddr = e->byAddr;
+  if (ty->kind == rio_TypeKind_builder) rio_noteChange(vm, e); /* (its elements, through a view) */
   if (ty->kind == rio_TypeKind_builder || ty->kind == rio_TypeKind_builderView) { /* the elements there when the loop starts */
     int builder = rio_toSlot3(vm, e), view = rio_allocSlots(vm, 2);
     rio_emit(vm, rio_Op_lview, view, builder, 0);
@@ -204,6 +206,7 @@ static void rio_forEach(rio_Vm *vm, rio_Block *b, rio_Expr *e, const char *name,
   if (c->curProc >= 0) {
     rio_markLocalView(vm, (uint32_t)pointer * 4, 1, local);
     rio_markParamView(vm, (uint32_t)pointer * 4, 1, fromParam);
+    rio_byAddrRef(vm, pointer, byAddr && ty->kind == rio_TypeKind_array); /* (an array's element: still its memory) */
   }
   rio_addSymbol(vm, name, nameLen, readOnly ? rio_SymKind_readOnlyRef : rio_SymKind_ref, ty->elem, pointer);
   if (indexName) rio_addSymbol(vm, indexName, indexLen, rio_SymKind_var, indexType, index * 4);
@@ -238,6 +241,7 @@ static void rio_forNext(rio_Vm *vm, rio_Block *b, rio_Expr *e, const char *name,
     rio_store(vm, &held, e);
     *e = held;
   }
+  rio_noteChange(vm, e); /* (stepped in place) */
   local = from = 0;
   rio_placeMarks(vm, e, &local, &from);
   addr = rio_allocSlots(vm, 1); /* (where it is, kept: each turn passes it as self) */
@@ -250,14 +254,22 @@ static void rio_forNext(rio_Vm *vm, rio_Block *b, rio_Expr *e, const char *name,
   for (i = 1; i < p->paramCount; i++) { /* (its optional parameters: zero) */
     rio_Param *param = &c->params[p->firstParam + i];
     int w, words = rio_typeWords(vm, param->type);
+    if (rio_byAddressParam(vm, param)) { /* (by address: zeroed room's) */
+      uint32_t room = rio_bigRoom(vm, rio_type(vm, param->type)->size);
+      rio_emit(vm, rio_Op_zero, rio_addrConst(vm, room, rio_type(vm, param->type)->size), (int)(rio_type(vm, param->type)->size & 0xFFFF),
+               (int)(rio_type(vm, param->type)->size >> 16));
+      rio_emit(vm, rio_Op_mov, (int)(param->addr / 4), rio_addrConst(vm, room, rio_type(vm, param->type)->size), 0);
+      continue;
+    }
     for (w = 0; w < words; w++) rio_emit(vm, rio_Op_mov, (int)(param->addr / 4) + w, rio_constSlot(vm, 0), 0);
   }
+  if (rio_byAddress(rt)) rio_emit(vm, rio_Op_mov, (int)(p->resultAt / 4), rio_addrConst(vm, (uint32_t)res * 4, rt->size), 0); /* (filled in there) */
   rio_noteCall(vm, (int)(p - c->procDefs));
   rio_emit(vm, rio_Op_call, 0, 0, p->entry);
   if (p->callsValues) rio_callsValues(vm);
   { /* its result, copied out (the next call would overwrite it): nil ends the loop */
     rio_Expr src = rio_exprOf(rio_ExprKind_static, p->resultType, (int32_t)p->resultAt), dst = rio_exprOf(rio_ExprKind_static, p->resultType, res * 4);
-    rio_store(vm, &dst, &src);
+    if (!rio_byAddress(rt)) rio_store(vm, &dst, &src);
     rio_resultMarks(vm, &dst, local, from);
   }
   b->kind = rio_Block_next;
@@ -496,6 +508,7 @@ static void rio_endProc(rio_Vm *vm, rio_Block *b) {
   p->end = (uint16_t)vm->codeLen;
   p->frameEnd = (uint16_t)c->slotHigh;
   c->curProc = -1;
+  c->roomCount = c->byAddrRefCount = 0; /* (its rooms are its own) */
   c->symCount = b->symCount;
   c->nameBytes = b->nameBytes;
   c->liveSlots = c->freeSlot = c->slotHigh;
@@ -601,7 +614,7 @@ static void rio_returnStatement(rio_Vm *vm) {
   rio_next(vm);
   p = &c->procDefs[c->curProc];
   if (p->resultType != rio_TypeId_void) {
-    rio_Expr d = rio_exprOf(rio_ExprKind_static, p->resultType, (int32_t)p->resultAt), e;
+    rio_Expr d = rio_resultPlace(vm, c->curProc), e;
     if (c->tok.kind == rio_Tok_if || c->tok.kind == rio_Tok_switch) { /* return if ...: each branch's value, returned */
       rio_valueBlock(vm, rio_Value_return, &d, -1, 0, 0);
       return;
@@ -984,6 +997,7 @@ static void rio_expressionStatement(rio_Vm *vm) {
   if ((l.kind != rio_ExprKind_static && l.kind != rio_ExprKind_indirect) || l.access ||
       (l.kind == rio_ExprKind_static && l.value < (int32_t)vm->constCap * 4))
     rio_FAIL(, "cannot assign to this");
+  rio_noteChange(vm, &l);
   if (c->tok.kind == '=') {
     rio_next(vm);
     if (c->tok.kind == rio_Tok_if || c->tok.kind == rio_Tok_switch) { /* x = if ...: each branch's value, into x */
@@ -1143,6 +1157,10 @@ void rio_statement(rio_Vm *vm) {
   c->stmtCol = c->tok.col;
   c->freeSlot = c->liveSlots;
   c->isTestCount = 0; /* (x is T tests narrow within their statement: none from before) */
+  if (c->blockCount == (c->curProc >= 0)) { /* (at the proc's own level: no statement before is still using its rooms) */
+    int i;
+    for (i = 0; i < c->roomCount; i++) c->rooms[i].busy = 0;
+  }
   if (t == rio_Tok_id && c->peek.kind == ':' && !c->peek.newline && rio_peekAfterNext(vm) == rio_Tok_for) { /* outer: for ... */
     if (rio_findLabel(vm, c->tok.text, c->tok.len) >= 0) rio_FAIL_AT_TOKEN(, "a loop with this label is already open here");
     if (c->tok.len > (int)sizeof c->blocks[0].label) rio_FAIL_AT_TOKEN(, "label too long");

@@ -261,8 +261,9 @@ int rio_beginProcAt(rio_Vm *vm, int at, const char *name, int nameLen, int recei
   p->bigBytes = 0;
   p->shared = 0;
   p->bigTop = vm->top;
-  p->callsValues = p->usedAsValue = 0;
+  p->callsValues = p->usedAsValue = p->changesParams = 0;
   p->optional = 0;
+  c->byAddrRefCount = c->roomCount = 0;
   p->typeParams = p->viewTypes = 0;
   p->selfType = 0;
   p->isStatic = (uint8_t)isStatic;
@@ -276,13 +277,15 @@ int rio_beginProcAt(rio_Vm *vm, int at, const char *name, int nameLen, int recei
      frame sharing moves a proc's slots, and must not move a dead top-level block's with them */
   c->liveSlots = c->freeSlot = c->slotHigh;
   p->frameStart = (uint16_t)c->liveSlots;
-  if (receiver >= 0) { /* self: a struct receiver by address, other receivers as a copy */
-    int addr = rio_allocSlots(vm, p->selfByRef ? 1 : rio_typeWords(vm, receiver)) * 4;
+  if (receiver >= 0) { /* self: a struct receiver by address, other receivers as a copy (a big one by address too) */
+    int byAddr = !p->selfByRef && rio_byAddress(rio_type(vm, receiver));
+    int addr = rio_allocSlots(vm, p->selfByRef || byAddr ? 1 : rio_typeWords(vm, receiver)) * 4;
     if (c->paramCount >= (int)c->limits.params) rio_FAIL_FULL(-1, rio_Table_params, "too many parameters");
     rio_addParam(vm, p->selfByRef ? rio_TypeId_int : receiver, 0, addr);
     if (p->selfByRef) rio_markParamView(vm, (uint32_t)addr, 1, 1); /* (the caller's place, or views from it: borrowed) */
+    else if (byAddr) rio_markParamView(vm, (uint32_t)addr, 1, rio_type(vm, receiver)->hasRefs);
     else rio_markHeld(vm, receiver, (uint32_t)addr, 0, 1);
-    rio_addSymbol(vm, "self", 4, p->selfByRef ? rio_SymKind_ref : rio_SymKind_var, receiver, p->selfByRef ? addr / 4 : addr);
+    rio_addSymbol(vm, "self", 4, p->selfByRef || byAddr ? rio_SymKind_ref : rio_SymKind_var, receiver, p->selfByRef || byAddr ? addr / 4 : addr);
     p->paramCount++;
   }
   return index;
@@ -293,17 +296,16 @@ int rio_beginProcAt(rio_Vm *vm, int at, const char *name, int nameLen, int recei
 void rio_procParam(rio_Vm *vm, int proc, const char *name, int nameLen, int type, int how) {
   rio_Compiler *c = vm->compiler;
   rio_Type *ty = rio_type(vm, type);
-  int addr, isRef = how & 1;
+  int addr, isRef = how & 1, byAddr = !isRef && rio_byAddress(ty);
   if (how & 2) {
     if (isRef) rio_FAIL(, "a & parameter can't be optional: it needs a place");
     c->procDefs[proc].optional++;
   } else if (c->procDefs[proc].optional) rio_FAIL(, rio_msgOptionalLast);
   if (ty->kind == rio_TypeKind_void) rio_FAIL(, "invalid parameter type");
   if (!isRef && ty->kind == rio_TypeKind_builder) rio_FAIL(, "invalid parameter type (pass builders as [..]T)");
-  if (!isRef && rio_isBig(ty)) rio_FAIL(, "a big value (over 16 words) goes by reference: use &T, or []T for an array");
   if (ty->kind == rio_TypeKind_param && !isRef) rio_FAIL(, "a T goes by reference: x: &T, or xs: []T");
-  addr = rio_allocSlots(vm, isRef ? 1 : rio_typeWords(vm, type)) * 4; /* a & parameter is one word holding the address,
-                                                                     read through like self */
+  addr = rio_allocSlots(vm, isRef || byAddr ? 1 : rio_typeWords(vm, type)) * 4; /* a & parameter is one word holding the
+                                                                     address, read through like self; a big one by value too */
   if (c->paramCount >= (int)c->limits.params) rio_FAIL_FULL(, rio_Table_params, "too many parameters");
   rio_addParam(vm, isRef ? rio_TypeId_int : type, isRef ? type : 0, addr);
   if (how & 4) { /* static: what it views lasts, so it's kept as a global's view is */
@@ -311,19 +313,28 @@ void rio_procParam(rio_Vm *vm, int proc, const char *name, int nameLen, int type
     rio_bitSet(c->staticParams, (uint32_t)(c->paramCount - 1));
   }
   if (isRef) rio_markParamView(vm, (uint32_t)addr, 1, 1); /* (the caller's place, or views from the caller: borrowed) */
+  else if (byAddr) rio_markParamView(vm, (uint32_t)addr, 1, ty->hasRefs && !(how & 4)); /* (its own, as a copy: views in
+                                                                                         it from the caller) */
   else rio_markHeld(vm, type, (uint32_t)addr, 0, !(how & 4));
-  rio_addSymbol(vm, name, nameLen, isRef ? rio_SymKind_ref : rio_SymKind_var, type, isRef ? addr / 4 : addr);
+  rio_addSymbol(vm, name, nameLen, isRef || byAddr ? rio_SymKind_ref : rio_SymKind_var, type, isRef || byAddr ? addr / 4 : addr);
   c->procDefs[proc].paramCount++;
 }
 
-/* the result of the proc being begun */
+/* the result of the proc being begun: in its slots, or by address (a hidden last parameter, after the
+   others: where the caller wants it) */
 void rio_setProcResult(rio_Vm *vm, int proc, int type) {
   rio_ProcDef *p = &vm->compiler->procDefs[proc];
   rio_Type *ty = rio_type(vm, type);
   p->resultType = (uint16_t)type;
   if (ty->kind == rio_TypeKind_builder) rio_FAIL(, "invalid return type");
-  if (rio_isBig(ty)) rio_FAIL(, "a big value (over 16 words) can't be returned: fill in a &T parameter instead");
-  p->resultAt = (uint32_t)rio_allocSlots(vm, rio_typeWords(vm, type)) * 4;
+  p->resultAt = (uint32_t)rio_allocSlots(vm, rio_byAddress(ty) ? 1 : rio_typeWords(vm, type)) * 4;
+}
+
+/* where proc's result goes, for its return: its slots, or through the hidden parameter */
+rio_Expr rio_resultPlace(rio_Vm *vm, int proc) {
+  rio_ProcDef *p = &vm->compiler->procDefs[proc];
+  if (rio_byAddress(rio_type(vm, p->resultType))) return rio_exprOf(rio_ExprKind_indirect, p->resultType, (int32_t)(p->resultAt / 4));
+  return rio_exprOf(rio_ExprKind_static, p->resultType, (int32_t)p->resultAt);
 }
 
 /* after its parameters and result: the body starts here */
@@ -959,6 +970,10 @@ static void rio_declare(rio_Vm *vm, const char *name, int nameLen, int type, rio
     rio_FAIL(, k == rio_TypeKind_builder ? "a builder holding slices or strings must be global"
                                          : "a big struct, array or union (over 16 words) holding slices or strings must be global");
   big = rio_isBig(ty);
+  if (big && has && e.type == type && rio_takeRoom(vm, &e)) { /* (a big result's room: the variable's now) */
+    rio_addSymbol(vm, name, nameLen, rio_SymKind_var, type, e.value);
+    return;
+  }
   if (big) addr = rio_allocHigh(vm, ty->size);
   else {
     int isView = k == rio_TypeKind_slice || k == rio_TypeKind_builderView;
@@ -1031,7 +1046,7 @@ void rio_declareVar(rio_Vm *vm) {
     if (type >= 0) rio_FAIL(, "a reference takes its type from its place: write name := &x");
     if (c->exporting) rio_FAIL(, "a reference can't be exported");
     e.access = 0;
-    local = rio_isLocalMemory(vm, &e) || rio_isLocalView(vm, &e);
+    local = rio_isLocalMemory(vm, &e) || rio_isLocalView(vm, &e) || e.byAddr;
     fromParam = e.fromParam;
     s = rio_toAddrSlot(vm, &e);
     c->freeSlot = c->liveSlots;
@@ -1041,6 +1056,7 @@ void rio_declareVar(rio_Vm *vm) {
     if (c->curProc >= 0) { /* (its slot's marks: what reading through it may view) */
       rio_markLocalView(vm, (uint32_t)d * 4, 1, local);
       rio_markParamView(vm, (uint32_t)d * 4, 1, fromParam);
+      rio_byAddrRef(vm, d, e.byAddr);
     }
     rio_addSymbol(vm, name, nameLen, rio_SymKind_ref, e.type, d);
     return;

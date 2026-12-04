@@ -257,7 +257,7 @@ int rio_isLocalMemory(rio_Vm *vm, const rio_Expr *e) {
 
 int rio_isLocalView(rio_Vm *vm, const rio_Expr *e) {
   int k = rio_type(vm, e->type)->kind;
-  return e->localView || ((k == rio_TypeKind_array || k == rio_TypeKind_builder) && rio_isLocalMemory(vm, e));
+  return e->localView || ((k == rio_TypeKind_array || k == rio_TypeKind_builder) && (rio_isLocalMemory(vm, e) || e->byAddr));
 }
 
 /* a slot's view mark (bits: localViews or paramViews), read and written only within the slots the sets are
@@ -369,10 +369,13 @@ void rio_resultMarks(rio_Vm *vm, rio_Expr *r, int local, int from) {
   if (rio_isAggregate(ty->kind) && vm->compiler->curProc >= 0) rio_markHeld(vm, r->type, (uint32_t)r->value, local, from);
 }
 
-/* addr is in the result of the proc being compiled */
-static int rio_isResult(rio_Vm *vm, uint32_t addr) {
+/* e is the result of the proc being compiled, or in it */
+static int rio_isResult(rio_Vm *vm, const rio_Expr *e) {
   rio_ProcDef *p = &vm->compiler->procDefs[vm->compiler->curProc];
-  return p->resultType != rio_TypeId_void && addr >= p->resultAt && addr < p->resultAt + (uint32_t)rio_typeWords(vm, p->resultType) * 4;
+  uint32_t addr = (uint32_t)e->value;
+  if (p->resultType == rio_TypeId_void) return 0;
+  if (rio_byAddress(rio_type(vm, p->resultType))) return e->kind == rio_ExprKind_indirect && addr == p->resultAt / 4; /* (through its slot) */
+  return e->kind == rio_ExprKind_static && addr >= p->resultAt && addr < p->resultAt + (uint32_t)rio_typeWords(vm, p->resultType) * 4;
 }
 
 /* a value returned (as itself, or wrapped in the result's union) mustn't view the proc's own memory, which
@@ -404,7 +407,7 @@ static void rio_storeView(rio_Vm *vm, const rio_Expr *dst, const rio_Expr *src) 
   rio_Expr held = *src;
   int holds = rio_isAggregate(rio_type(vm, dst->type)->kind), isLocal, newLocal;
   if (c->curProc < 0 || c->storingArgs) return;
-  if (dst->kind == rio_ExprKind_static && rio_isResult(vm, (uint32_t)dst->value)) return; /* (rio_checkReturned's) */
+  if (rio_isResult(vm, dst)) return; /* (rio_checkReturned's) */
   if (holds) rio_slotMarks(vm, &held);
   isLocal = holds ? held.localView : rio_isLocalView(vm, src);
   src = &held;
@@ -439,8 +442,94 @@ static void rio_storeView(rio_Vm *vm, const rio_Expr *dst, const rio_Expr *src) 
 /* a value in the compiler's temporary slots (a call's or an expression's result), or a literal kept with
    the constants: a computed value, not a variable */
 int rio_isTemp(rio_Vm *vm, const rio_Expr *e) {
-  return e->kind == rio_ExprKind_static &&
-         ((e->access & rio_Access_literal) || ((uint32_t)e->value >= vm->compiler->liveSlots * 4 && (uint32_t)e->value < vm->top));
+  rio_Compiler *c = vm->compiler;
+  int i;
+  if (e->kind != rio_ExprKind_static) return 0;
+  if ((e->access & rio_Access_literal) || ((uint32_t)e->value >= c->liveSlots * 4 && (uint32_t)e->value < vm->top)) return 1;
+  for (i = 0; i < c->roomCount; i++) /* (a big room in use: a copy's or a result's) */
+    if (c->rooms[i].busy && (uint32_t)e->value >= c->rooms[i].at && (uint32_t)e->value < c->rooms[i].at + c->rooms[i].size) return 1;
+  return 0;
+}
+
+/* ------------------------------------------------------------------ by address (plans/big-values.md) */
+
+/* e is changed, or a reference or a view of it is made: when it's a by-address parameter's place, the
+   proc may change its parameters, so its callers copy what they pass it */
+void rio_noteChange(rio_Vm *vm, const rio_Expr *e) {
+  rio_Compiler *c = vm->compiler;
+  if (e->byAddr && c->curProc >= 0) c->procDefs[c->curProc].changesParams = 1;
+}
+
+/* a parameter passed by address: not a & one, of a type that goes so */
+int rio_byAddressParam(rio_Vm *vm, const rio_Param *p) { return !p->refType && rio_byAddress(rio_type(vm, p->type)); }
+
+/* the words a parameter takes in its proc's frame */
+int rio_paramWords(rio_Vm *vm, const rio_Param *p) { return p->refType || rio_byAddressParam(vm, p) ? 1 : rio_typeWords(vm, p->type); }
+
+/* the slot holds where the current proc's by-address memory is: a parameter's, or a reference into one */
+int rio_isByAddrSlot(rio_Vm *vm, int slot) {
+  rio_Compiler *c = vm->compiler;
+  rio_ProcDef *p;
+  int i;
+  if (c->curProc < 0) return 0;
+  p = &c->procDefs[c->curProc];
+  for (i = 0; i < p->paramCount; i++)
+    if ((int)(c->params[p->firstParam + i].addr / 4) == slot && rio_byAddressParam(vm, &c->params[p->firstParam + i])) return 1;
+  for (i = 0; i < c->byAddrRefCount; i++)
+    if (c->byAddrRefs[i] == slot) return 1;
+  return 0;
+}
+
+/* the slot, a reference's, now holds where by-address memory is (on), or something else */
+void rio_byAddrRef(rio_Vm *vm, int slot, int on) {
+  rio_Compiler *c = vm->compiler;
+  int i;
+  for (i = 0; i < c->byAddrRefCount && c->byAddrRefs[i] != slot; i++) {}
+  if (!on && i < c->byAddrRefCount) c->byAddrRefs[i] = c->byAddrRefs[--c->byAddrRefCount];
+  else if (on && i == c->byAddrRefCount) {
+    if (i < (int)(sizeof c->byAddrRefs / sizeof c->byAddrRefs[0])) c->byAddrRefs[c->byAddrRefCount++] = (uint16_t)slot;
+    else if (c->curProc >= 0) c->procDefs[c->curProc].changesParams = 1; /* (too many to follow: as if changed) */
+  }
+}
+
+/* high memory for a copy or a result, for this statement: a room the proc had and isn't using, or a new
+   one (rooms are free again at the next statement at the proc's own level: rio_statement) */
+uint32_t rio_bigRoom(rio_Vm *vm, uint32_t bytes) {
+  rio_Compiler *c = vm->compiler;
+  uint32_t at;
+  int i;
+  bytes = rio_align4(bytes);
+  for (i = 0; i < c->roomCount; i++)
+    if (!c->rooms[i].busy && c->rooms[i].size >= bytes) {
+      c->rooms[i].busy = 1;
+      return c->rooms[i].at;
+    }
+  at = rio_allocHigh(vm, bytes);
+  if (c->roomCount < (int)(sizeof c->rooms / sizeof c->rooms[0]) && !rio_failed(vm)) { /* (past them: kept for good) */
+    c->rooms[c->roomCount].at = at;
+    c->rooms[c->roomCount].size = bytes;
+    c->rooms[c->roomCount++].busy = 1;
+  }
+  return at;
+}
+
+/* e, a big room's value, becomes a variable's for good: 1 (the room is no longer reused), else 0 */
+int rio_takeRoom(rio_Vm *vm, const rio_Expr *e) {
+  rio_Compiler *c = vm->compiler;
+  int i;
+  for (i = 0; i < c->roomCount && e->kind == rio_ExprKind_static; i++)
+    if (c->rooms[i].busy && c->rooms[i].at == (uint32_t)e->value) {
+      c->rooms[i] = c->rooms[--c->roomCount];
+      return 1;
+    }
+  return 0;
+}
+
+/* room for a value of this type passed or returned by address: temporaries, or a big room */
+rio_Expr rio_room(rio_Vm *vm, int type) {
+  int words = rio_typeWords(vm, type);
+  if (words <= rio_SMALL_WORDS) return rio_exprOf(rio_ExprKind_static, type, rio_allocSlots(vm, words) * 4);
+  return rio_exprOf(rio_ExprKind_static, type, (int32_t)rio_bigRoom(vm, rio_type(vm, type)->size));
 }
 
 /* ------------------------------------------------------------------ literals of constants */
@@ -747,10 +836,13 @@ void rio_coerce(rio_Vm *vm, rio_Expr *e, int type) {
   }
   if (fromKind == rio_TypeKind_array && toKind == rio_TypeKind_slice && rio_sliceOf(vm, rio_type(vm, from)->elem) == type) {
     if (rio_isTemp(vm, e)) rio_FAIL(, "a computed array has no home to view: store it in a variable first");
+    rio_noteChange(vm, e);
     return;
   }
-  if (fromKind == rio_TypeKind_builder && toKind == rio_TypeKind_builderView && rio_type(vm, type)->elem == rio_type(vm, from)->elem)
+  if (fromKind == rio_TypeKind_builder && toKind == rio_TypeKind_builderView && rio_type(vm, type)->elem == rio_type(vm, from)->elem) {
+    rio_noteChange(vm, e);
     return;
+  }
   if ((fromKind == rio_TypeKind_array || fromKind == rio_TypeKind_slice) && toKind == rio_TypeKind_builderView)
     rio_FAIL(, "a builder view needs somewhere to keep its length: declare one first, name: [..]T = array");
   if (fromKind == rio_TypeKind_union && rio_type(vm, from)->elem == type) rio_FAIL(, "this may be nil: check first (if x is T, then x is a T there)");
@@ -1004,6 +1096,7 @@ static void rio_storeScalar(rio_Vm *vm, rio_Expr *dst, rio_Expr *src, int kind) 
 void rio_store(rio_Vm *vm, rio_Expr *dst, rio_Expr *src) {
   rio_Type *ty = rio_type(vm, dst->type);
   int k = ty->kind;
+  rio_noteChange(vm, dst);
   if (k == rio_TypeKind_slice || k == rio_TypeKind_builderView || (rio_isAggregate(k) && ty->hasRefs)) rio_storeView(vm, dst, src);
   if (k == rio_TypeKind_union && rio_storeIntoUnion(vm, dst, src)) return; /* a value of one of its types: wrapped */
   rio_coerce(vm, src, dst->type);

@@ -532,14 +532,15 @@ void rio_fillRuntimeProc(rio_Vm *vm, rio_Proc *out, int proc) {
   rio_ProcDef *p = &c->procDefs[proc];
   uint32_t paramWords = 0;
   int j;
-  for (j = 0; j < p->paramCount; j++) paramWords += (uint32_t)rio_typeWords(vm, c->params[p->firstParam + j].type);
+  for (j = 0; j < p->paramCount; j++) paramWords += (uint32_t)rio_paramWords(vm, &c->params[p->firstParam + j]);
   out->entry = p->entry;
   out->end = p->end;
   out->frameStart = p->frameStart;
   out->frameEnd = p->frameEnd;
+  if (p->resultType && rio_byAddress(rio_type(vm, p->resultType))) paramWords++; /* (where it goes: a parameter, after them) */
   out->paramsEnd = (uint16_t)(p->frameStart + paramWords);
   out->result = (uint16_t)(p->resultAt / 4);
-  out->resultWords = (uint8_t)(p->resultType ? rio_typeWords(vm, p->resultType) : 0);
+  out->resultWords = (uint8_t)(p->resultType && !rio_byAddress(rio_type(vm, p->resultType)) ? rio_typeWords(vm, p->resultType) : 0);
 }
 
 

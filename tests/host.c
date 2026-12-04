@@ -88,6 +88,20 @@ static void Pos_at(rio_Vm *v, rio_Val *a) { /* (hst.Pos.at, a static host proc: 
   p.y = a[3].i;
   rio_putStruct(v, a, &p, sizeof p);
 }
+static void gridOf(rio_Vm *v, rio_Val *a) { /* (n -> hst.Grid: over 16 words, where it goes in a[0], a[1]) */
+  hst_Grid g;
+  int i;
+  for (i = 0; i < 20; i++) g.cells[i] = a[2].i + i;
+  g.n = a[2].i;
+  rio_putStruct(v, a, &g, sizeof g);
+}
+static void gridSum(rio_Vm *v, rio_Val *a) { /* (g: hst.Grid -> Int) */
+  hst_Grid g;
+  int i, s;
+  rio_getStruct(v, a, &g, sizeof g);
+  for (s = g.n, i = 0; i < 20; i++) s += g.cells[i];
+  a[0].i = s;
+}
 static void find(rio_Vm *v, rio_Val *a) { /* (i -> ?Int) */
   hst_find_Result r;
   r.has = a[2].i > 0;
@@ -342,6 +356,11 @@ int main(int argc, char **argv) {
      "hst.mark({x = 1, y = 2}, sq(3) + sq(4))\nhst.mark(pos(3), sq(2))\nlog(hst.draw(sq(2), {at = pos(sq(2)), lean = sq(2) - 20}))\n",
      "mark 1 2 25\nmark 3 9 4\n4: 4 16 0 0 0 -16 0  0 0\n40\n");
   OK("import hst\np := hst.Pos{x = 5, y = 6}\nr := &p\nhst.mark(r, 1)\n", "mark 5 6 1\n"); /* (through a reference) */
+  /* big values: a result over 16 words, filled in where the caller says; a big parameter (by value, so by
+     address on the Rio side too) passed on; and both through a proc value */
+  OK("import hst\ng := hst.gridOf(2)\nlog(g.n, g.cells[19], hst.gridSum(g), hst.gridSum(hst.gridOf(1)))\n", "2 21 232 211\n");
+  OK("import hst\nf :: proc(g: hst.Grid) -> Int do return hst.gridSum(g) + g.n\nlog(f(hst.gridOf(0)))\n", "190\n");
+  OK("import hst\ns: proc(hst.Grid) -> Int = hst.gridSum\nm: proc(Int) -> hst.Grid = hst.gridOf\nlog(s(m(1)), m(3).cells[0])\n", "211 3\n");
   BAD("import hst\nlog(hst.draw(1, hst.Pos{}))\n", 0, 2, "type mismatch");
   BAD("import hsx\n", "hsx.rio", 4, "doesn't match the host's hsx.add: proc(Int, Int) -> Int");
   BAD("import hsw\n", "hsw.rio", 5, "doesn't match the host's hsw.f: proc({a:Int,b:Int})");
@@ -409,7 +428,7 @@ int main(int argc, char **argv) {
   OK("import hst\nf :: proc(n: Int) -> Int\n  s := 0\n  for i in 0..<n\n    p := hst.where(i, hst.where(1).y)\n    s += p.y\n    v := hst.find(i)\n    if v is Int\n      s += v * 100\n    end\n  end\n  return s\nend\nlog(f(3))\n",
      "912\n");
   BAD("import hsq\n", "hsq.rio", 4, "doesn't match the host's hsq.f: proc(Int) -> {a:Int}");
-  BAD("import hsv2\n", "hsv2.rio", 4, "a host proc returns what a proc may: no views in it, and at most 16 words");
+  BAD("import hsv2\n", "hsv2.rio", 4, "a host proc returns what a proc may, with no views in it");
   /* host procs as proc values: a struct passed, a struct or maybe returned, an optional left out, as when
      called by name; one proc each, however many times they're used */
   OK("import hst\ndrawing: proc(id: Int, o?: hst.Opts) -> Int = hst.draw\nw := hst.where\nf: proc(i: Int) -> ?Int = hst.find\n"

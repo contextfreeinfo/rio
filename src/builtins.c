@@ -1003,6 +1003,8 @@ static void rio_rangeCall(rio_Vm *vm, rio_PendingOp *call) {
 
 void rio_finishBuiltinCall(rio_Vm *vm, rio_PendingOp *call) {
   int id = call->b;
+  if (call->argCount && ((id >= rio_Builtin_push && id <= rio_Builtin_print) || id == rio_Builtin_pack || id == rio_Builtin_setInt))
+    rio_noteChange(vm, &vm->compiler->values[call->valueBase]); /* (a method that may change its receiver) */
   if (id == rio_Builtin_rangeLen || id == rio_Builtin_rangeHas) rio_rangeCall(vm, call);
   else if (id == rio_Builtin_min || id == rio_Builtin_max) rio_minMaxCall(vm, call);
   else if (id == rio_Builtin_clamp) rio_clampCall(vm, call);

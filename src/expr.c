@@ -175,6 +175,7 @@ rio_Expr rio_symbolExpr(rio_Vm *vm, int sym) {
     if (c->curProc >= 0) { /* (its slot's marks: what its place may view, and whether it's the proc's own memory) */
       e.localView = (uint8_t)rio_bitGet(c->localViews, (uint32_t)y->value);
       e.fromParam = (uint8_t)rio_bitGet(c->paramViews, (uint32_t)y->value);
+      e.byAddr = (uint8_t)rio_isByAddrSlot(vm, y->value);
     }
     return e;
   case rio_SymKind_ffi:
@@ -517,6 +518,7 @@ static void rio_slice(rio_Vm *vm, rio_Expr *o, rio_Expr *lo, rio_Expr *hi, int i
   ty = rio_type(vm, o->type);
   localView = rio_isLocalView(vm, o);
   fromParam = o->fromParam;
+  if (ty->kind == rio_TypeKind_array || ty->kind == rio_TypeKind_builder) rio_noteChange(vm, o); /* (a view of it) */
   if (ty->kind == rio_TypeKind_builder || ty->kind == rio_TypeKind_builderView) { /* a slice of the live elements */
     int builder = rio_toSlot3(vm, o), view = rio_allocSlots(vm, 2), tempStart = o->tempStart;
     rio_emit(vm, rio_Op_lview, view, builder, 0);
@@ -1140,6 +1142,41 @@ static int rio_typeArg(rio_Vm *vm, int t) {
   return rio_constSlot(vm, (uint32_t)rio_findConsts(vm, v, 2, 0) * 4);
 }
 
+/* Argument i of call m, for a by-address parameter (its slot): the argument's own address, or a copy's,
+   when the callee may change it (changes), the argument isn't the caller's alone (a global, or reached
+   through a reference or a view), or another argument may reach the caller's own memory (a reference, a
+   view, or a value holding a view of it): the callee then sees a copy, whatever it or anything else
+   does. Left out: zeroed room. params: the callee's (selfByRef: the first is self's address); none
+   through a proc value, which copies. (plans/big-values.md) */
+static void rio_byAddressArg(rio_Vm *vm, rio_PendingOp *m, int i, int slot, int type, const rio_Param *params, int changes, int selfByRef) {
+  rio_Compiler *c = vm->compiler;
+  rio_Expr *arg = &c->values[m->valueBase + i];
+  int copy = changes, j;
+  if (i >= m->argCount) {
+    rio_Expr room = rio_room(vm, type);
+    rio_emit(vm, rio_Op_zero, rio_toAddrSlot(vm, &room), (int)(rio_type(vm, type)->size & 0xFFFF), (int)(rio_type(vm, type)->size >> 16));
+    rio_emit(vm, rio_Op_mov, slot, rio_toAddrSlot(vm, &room), 0);
+    return;
+  }
+  if (!copy) copy = rio_valueType(arg->type) != type || !(rio_isTemp(vm, arg) || rio_isLocalMemory(vm, arg) || arg->byAddr); /* (another
+                                                                                                  type: wrapped in the union, or a mismatch) */
+  for (j = 0; j < m->argCount && !copy && params; j++) {
+    rio_Expr *o = &c->values[m->valueBase + j];
+    int k = rio_type(vm, params[j].refType ? params[j].refType : params[j].type)->kind;
+    if (j == i) continue;
+    if (params[j].refType || (!j && selfByRef)) copy = rio_isLocalMemory(vm, o) || o->byAddr || o->localView; /* (&x, self) */
+    else copy = o->localView || ((k == rio_TypeKind_slice || k == rio_TypeKind_builderView) && rio_isLocalView(vm, o));
+  }
+  if (copy || !params) {
+    rio_Expr room = rio_room(vm, type);
+    c->storingArgs = 1;
+    rio_store(vm, &room, arg);
+    c->storingArgs = 0;
+    *arg = room;
+  }
+  rio_emit(vm, rio_Op_mov, slot, rio_toAddrSlot(vm, arg), 0);
+}
+
 /* a call's arguments are all there: make it, and push its result */
 static void rio_finishCall(rio_Vm *vm, rio_PendingOp *m) {
   rio_Compiler *c = vm->compiler;
@@ -1157,6 +1194,15 @@ static void rio_finishCall(rio_Vm *vm, rio_PendingOp *m) {
       rio_Param *param = &c->params[p->firstParam + i];
       int type = p->typeParams ? rio_bindType(vm, m->b, param->type, bound) : param->type;
       rio_Expr dst = rio_exprOf(rio_ExprKind_static, type, (int32_t)param->addr), *arg = &c->values[m->valueBase + i];
+      if (!param->refType && rio_byAddress(rio_type(vm, type)) && !(!i && p->selfByRef)) {
+        if (i < m->argCount) {
+          rio_slotMarks(vm, arg);
+          resultLocal |= rio_isLocalView(vm, arg); /* (a view it returns may view what went in) */
+          resultFrom |= arg->fromParam;
+        }
+        rio_byAddressArg(vm, m, i, (int)(param->addr / 4), type, &c->params[p->firstParam], p->changesParams, p->selfByRef);
+        continue;
+      }
       if (i >= m->argCount) { /* (left out: zero) */
         rio_zeroSlots(vm, (int)(param->addr / 4), rio_typeWords(vm, type));
         continue;
@@ -1171,6 +1217,7 @@ static void rio_finishCall(rio_Vm *vm, rio_PendingOp *m) {
           *arg = copy;
         }
         rio_placeMarks(vm, arg, &resultLocal, &resultFrom);
+        rio_noteChange(vm, arg); /* (a method may change self) */
         rio_emit(vm, rio_Op_mov, (int)(dst.value / 4), rio_toAddrSlot(vm, arg), 0);
         continue;
       }
@@ -1188,6 +1235,21 @@ static void rio_finishCall(rio_Vm *vm, rio_PendingOp *m) {
     }
     for (i = 0; i < p->typeParams; i++) /* each T: where its size is */
       rio_emit(vm, rio_Op_mov, (int)(c->params[p->firstParam + visible + i].addr / 4), rio_typeArg(vm, bound[i]), 0);
+    if (p->resultType != rio_TypeId_void && rio_byAddress(rio_type(vm, resultType))) { /* where it goes: room here, past the
+                                                                                     arguments (none passed by address is it) */
+      rio_Expr room = rio_room(vm, resultType);
+      uint32_t end = c->freeSlot;
+      rio_emit(vm, rio_Op_mov, (int)(p->resultAt / 4), rio_toAddrSlot(vm, &room), 0);
+      c->valueCount = m->valueBase;
+      rio_noteCall(vm, (int)(p - c->procDefs));
+      rio_emit(vm, rio_Op_call, 0, 0, p->entry);
+      if (p->callsValues) rio_callsValues(vm);
+      c->freeSlot = end; /* (the room kept, if it's temporaries) */
+      if (rio_bitGet(c->staticResults, (uint32_t)m->b)) resultLocal = resultFrom = 0;
+      rio_resultMarks(vm, &room, resultLocal, resultFrom);
+      rio_pushResult(vm, room, m->freeAtStart);
+      return;
+    }
     c->valueCount = m->valueBase;
     rio_noteCall(vm, (int)(p - c->procDefs));
     rio_emit(vm, rio_Op_call, 0, 0, p->entry);
@@ -1212,8 +1274,9 @@ static void rio_finishCall(rio_Vm *vm, rio_PendingOp *m) {
     if (!rio_argsOk(m, type->fieldCount, (int)type->count)) rio_FAIL(, "wrong number of arguments");
     for (i = 0; i < type->fieldCount; i++) {
       rio_Field *f = rio_field(vm, type->firstField + i);
-      words += f->offset ? 1 : rio_typeWords(vm, f->type);
+      words += f->offset || rio_byAddress(rio_type(vm, f->type)) ? 1 : rio_typeWords(vm, f->type);
     }
+    if (rio_byAddress(rio_type(vm, type->elem))) words++; /* (where its result goes, after them) */
     base = rio_allocSlots(vm, words ? words : 1);
     int resultLocal = 0, resultFrom = 0;
     for (i = 0; i < type->fieldCount; i++) {
@@ -1226,7 +1289,18 @@ static void rio_finishCall(rio_Vm *vm, rio_PendingOp *m) {
           *arg = copy;
         }
         rio_placeMarks(vm, arg, &resultLocal, &resultFrom);
+        rio_noteChange(vm, arg);
         rio_emit(vm, rio_Op_mov, base + at, rio_toAddrSlot(vm, arg), 0);
+        at++;
+        continue;
+      }
+      if (rio_byAddress(rio_type(vm, paramType))) { /* (the callee isn't known: a copy) */
+        if (i < m->argCount) {
+          rio_slotMarks(vm, arg);
+          resultLocal |= rio_isLocalView(vm, arg);
+          resultFrom |= arg->fromParam;
+        }
+        rio_byAddressArg(vm, m, i, base + at, paramType, 0, 1, 0);
         at++;
         continue;
       }
@@ -1242,6 +1316,18 @@ static void rio_finishCall(rio_Vm *vm, rio_PendingOp *m) {
       rio_store(vm, &dst, &c->values[m->valueBase + i]);
       c->storingArgs = 0;
       at += rio_typeWords(vm, paramType);
+    }
+    if (rio_byAddress(rio_type(vm, type->elem))) { /* filled in where it says */
+      rio_Expr room = rio_room(vm, type->elem);
+      uint32_t end = c->freeSlot;
+      rio_emit(vm, rio_Op_mov, base + at, rio_toAddrSlot(vm, &room), 0);
+      c->valueCount = m->valueBase;
+      rio_emit(vm, rio_Op_calli, m->b, base, words);
+      rio_callsValues(vm);
+      c->freeSlot = end;
+      rio_resultMarks(vm, &room, resultLocal, resultFrom);
+      rio_pushResult(vm, room, m->freeAtStart);
+      return;
     }
     c->valueCount = m->valueBase;
     rio_emit(vm, rio_Op_calli, m->b, base, words);
@@ -1265,18 +1351,24 @@ static void rio_finishCall(rio_Vm *vm, rio_PendingOp *m) {
       c->freeSlot = (uint32_t)(m->freeAtStart + m->c);
       rio_zeroSlots(vm, rio_allocSlots(vm, vm->ffi[m->b].argWords - m->c), vm->ffi[m->b].argWords - m->c);
     }
-    if (f->resultLayout) { /* a struct or union, zeroed above the arguments, and where it is first: the host writes it */
-      int words = rio_typeWords(vm, f->resultType), size = (int)rio_type(vm, f->resultType)->size, dest;
-      uint32_t v[2];
+    if (f->resultLayout) { /* a struct or union, zeroed above the arguments (or in a big room, over 16 words), and where it
+                              is first: the host writes it */
+      int words = rio_typeWords(vm, f->resultType), size = (int)rio_type(vm, f->resultType)->size;
+      uint32_t v[2], dest;
       c->freeSlot = (uint32_t)(m->freeAtStart + vm->ffi[m->b].argWords);
       if (c->freeSlot < (uint32_t)m->punAt) c->freeSlot = (uint32_t)m->punAt;
-      dest = rio_allocSlots(vm, words);
-      rio_zeroSlots(vm, dest, words);
-      v[0] = rio_expose(vm, (uint32_t)dest * 4, (uint32_t)size);
+      if (words > rio_SMALL_WORDS) {
+        dest = rio_bigRoom(vm, (uint32_t)size);
+        rio_emit(vm, rio_Op_zero, rio_addrConst(vm, dest, (uint32_t)size), size & 0xFFFF, size >> 16);
+      } else {
+        dest = (uint32_t)rio_allocSlots(vm, words) * 4;
+        rio_zeroSlots(vm, (int)(dest / 4), words);
+      }
+      v[0] = rio_expose(vm, dest, (uint32_t)size);
       v[1] = (uint32_t)size;
       rio_emit(vm, rio_Op_mov2, m->freeAtStart, rio_findConsts(vm, v, 2, 1), 0);
       rio_emit(vm, rio_Op_ffi, m->freeAtStart, 0, m->b);
-      rio_pushResult(vm, rio_exprOf(rio_ExprKind_static, f->resultType, dest * 4), m->freeAtStart);
+      rio_pushResult(vm, rio_exprOf(rio_ExprKind_static, f->resultType, (int32_t)dest), m->freeAtStart);
       return;
     }
     rio_emit(vm, rio_Op_ffi, m->freeAtStart, 0, m->b);

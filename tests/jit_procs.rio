@@ -86,6 +86,32 @@ for i in 0..<8
 end
 check(abs(h - 8.0) < 0.001, "sin, cos, atan2, atan, pow, exp, ln")
 
+# big values by value: a loop reading through a by-address parameter, and loops calling procs that take
+# and return them (by address: the slots around the calls stay right)
+Big :: struct
+  xs: [24]Int
+  n: Int
+end
+big_sum :: proc(b: Big) -> Int
+  s := b.n
+  for i in 0..<24
+    s += b.xs[i]
+  end
+  return s
+end
+big_step :: proc(b: Big, k: Int) -> Big
+  b.n += k
+  b.xs[k] = k
+  return b
+end
+bg: Big
+bt := 0
+for i in 0..<10
+  bg = big_step(bg, i % 24)
+  bt += big_sum(bg)
+end
+check(bg.n == 45 and bt == 330 and big_sum(bg) == 45 + 45, "a big value passed and returned in a loop")
+
 # log inside native loops and procs
 show :: proc(i: Int, x: Float)
   log("show", i, x, i > 2)

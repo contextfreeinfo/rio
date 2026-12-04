@@ -21,14 +21,15 @@ Rinc's and Studio's apps, would change with it.
 
 ## Next
 
-- **Big values by value, passed and returned by address (the user, 2026-12-03, after Odin's change):** a
-  value over 16 words can't be passed or returned (a &T parameter instead), and that limit has bitten
-  more than once. As Odin now does: a big value passed by value goes by address, and where the callee
-  could see it change (it's a global, or reachable through a reference, or its address is taken) the
-  caller copies it into its own frame and passes that copy, so no hidden aliasing; one that can't change
-  (a local not otherwise reached) goes as it is. Returned likewise: the caller gives the address of room
-  in its frame and the callee fills it in. Then `proc(v: Big)` and `-> Big` just work, and &T is for
-  writing. A language change: decided before 1.0. Measure what the copies cost on the board.
+- **Big values by value: done (2026-12-04, plans/big-values.md).** A value over 16 words is passed and
+  returned by value; underneath, by address: the caller passes its own value's address, or a copy's when
+  the callee changes its parameter (or takes a reference or view of it), the value is a global or
+  reached through a reference or view, or another argument could reach it; a big result is filled in
+  where the caller says (a hidden parameter), and `x := f()` takes that room as x. Host procs: struct
+  results of any size (no views). The threshold is `rio_BY_ADDRESS_WORDS`, 16: measured at 4, 8 and 16,
+  16 was fastest in the VM, and 4 halved the C backend's speed (an address taken keeps slots out of C
+  locals and frames from sharing). Left: what the copies cost on the board; a method that doesn't change
+  self needn't count as changing a parameter called on (now it does, so its caller copies).
 - **Faster starts for big apps: done (2026-12-04)** (the user, 2026-11-30): a compile's hint
   (rio_compileHint, rio_setCompileHint: its tables' sizes and the procs it never called, ~184 bytes the
   host keeps), so the next compile of the program, its cached image gone (a new build, a library
@@ -203,13 +204,6 @@ In this order:
     `core.rio`, since declaring them would need constraints.
   - **Sort and find in Rio:** a small library of them, now that they can be written. Not yet.
   - **No constraints, ever:** decided. Type-specific behavior comes in as procs.
-- **Returning any value:** a proc returns a value of up to 16 words, views in it or not (host procs
-  return no views). What's left, when something needs it:
-  - **Big values** (over 16 words): the caller passes an address for the proc to fill in, and `return`
-    writes through it. `x := f()` and `x = f()` fill x itself, so nothing is copied (and no type need
-    be written to copy it); elsewhere, the result goes in a temporary kept in the caller's frame, one
-    for each such call.
-
 - **Faster compiling and checking:** an editor checks code as it's edited (rinc's, `rio lsp`), so
   compile time matters now: 4 ms for ~2,600 lines on a desktop, but ~600 ms of compiling on the RP2350
   (profiled on the board: bench/compile-profile.md). Of a 763 ms check: the lexer ~150 ms of its own
@@ -232,10 +226,6 @@ In this order:
   chart is a real one.
 
 ## Maybe
-
-- Bigger values by value (the user, 2026-11-20: sometime): more than 16 words passed and returned by value,
-  or a big value passed by value as an address underneath (copied only if changed), so a struct like
-  rinc's pc.Text (a Font in it) needn't be trimmed to fit (its line went, for Font.line, at 16 words).
 
 - **A declaration before a condition** (the user, 2026-11-14), as Go's `if a := b(); a.ready`: a value
   fetched, then something about it tested, the name kept to the statement; for `switch` and loops too
