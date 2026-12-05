@@ -21,6 +21,7 @@ typedef struct {
   char detail[rio_CPL_DETAIL];
   int detailLen;
   int seenAt[rio_CPL_SEEN], seenLen[rio_CPL_SEEN], seenCount;
+  int nest; /* (how deep in working out types from the text: x := y, y := ...; a few at most) */
 } rio_Cpl;
 
 static int rio_cplWordChar(int ch) { return rio_isAlpha(ch) || rio_isDigit(ch); }
@@ -233,12 +234,14 @@ static void rio_cplSymbols(rio_Cpl *k, int which, int arg) {
 enum { rio_Is_nothing, rio_Is_value, rio_Is_type, rio_Is_module, rio_Is_call, rio_Is_slice };
 typedef struct {
   int is, type;
+  int sym, self; /* (a call: its symbol's index + 1, and whether it's on a value, its self not an argument) */
 } rio_CplIs;
 
 static rio_CplIs rio_cplIs(int is, int type) {
   rio_CplIs r;
   r.is = is;
   r.type = type;
+  r.sym = r.self = 0;
   return r;
 }
 
@@ -251,18 +254,26 @@ static int rio_cplSliceOf(rio_Cpl *k, int elem) {
   return 0;
 }
 
+static rio_CplIs rio_cplCall(int type, int i) {
+  rio_CplIs r = rio_cplIs(rio_Is_call, type);
+  r.sym = i + 1;
+  return r;
+}
+
 static rio_CplIs rio_cplOfSymbol(rio_Cpl *k, int i) {
   rio_Symbol *y = &k->c->syms[i];
   switch (y->kind) {
   case rio_SymKind_type: return rio_cplIs(rio_Is_type, y->type);
   case rio_SymKind_module: return rio_cplIs(rio_Is_module, y->value);
-  case rio_SymKind_proc: case rio_SymKind_method: return rio_cplIs(rio_Is_call, k->c->procDefs[y->value].resultType);
+  case rio_SymKind_proc: case rio_SymKind_method: return rio_cplCall(k->c->procDefs[y->value].resultType, i);
   case rio_SymKind_ffi:
-    return rio_cplIs(rio_Is_call, y->type ? rio_type(k->vm, y->type)->elem : y->value >= 0 ? k->c->ffi[y->value].resultType : 0);
+    return rio_cplCall(y->type ? rio_type(k->vm, y->type)->elem : y->value >= 0 ? k->c->ffi[y->value].resultType : 0, i);
   case rio_SymKind_builtin: return rio_cplIs(rio_Is_nothing, 0);
   default: return rio_cplIs(rio_Is_value, y->type);
   }
 }
+
+static rio_CplIs rio_cplChain(rio_Cpl *k, const char *from, const char *dot);
 
 /* is [p, e) a declaration of name in the text: name := ..., name: ..., name :: ...; its type if the text
    says (name: T, name: &T, name := T{...}, name := T.make(...)) */
@@ -305,7 +316,7 @@ static const char *rio_cplBrackets(const char *p, const char *end, int *kind, ui
    last T.name :: proc */
 static int rio_cplTextType(rio_Cpl *k, const char *name, int n, const char *end) {
   const char *p = k->text, *best = 0;
-  int self = n == 4 && !memcmp(name, "self", 4), isSelf = 0, i, kinds[4], depth, type;
+  int self = n == 4 && !memcmp(name, "self", 4), isSelf = 0, assign = 0, i, kinds[4], depth, type;
   uint32_t counts[4];
   for (; p + n <= end; p++) {
     const char *q;
@@ -325,9 +336,27 @@ static int rio_cplTextType(rio_Cpl *k, const char *name, int n, const char *end)
     }
     if (memcmp(p, name, (size_t)n) || (p + n < end && rio_cplWordChar(p[n]))) continue;
     q = p + n + rio_cplSkipSpace(p + n, end);
-    if (q < end && *q == ':' && (q + 1 >= end || q[1] != ':')) best = q + 1 + (q + 1 < end && q[1] == '=');
+    if (q < end && *q == ':' && (q + 1 >= end || q[1] != ':')) {
+      assign = q + 1 < end && q[1] == '=';
+      best = q + 1 + assign;
+    }
   }
   if (!best) return 0;
+  if (assign && !isSelf) { /* name := an expression: a type's literal or T.make() (below), else a value's chain */
+    const char *e = best + rio_cplSkipSpace(best, end), *w = e;
+    while (w < end && rio_cplWordChar(*w)) w++;
+    if (w == e || !(*e >= 'A' && *e <= 'Z') || (i = rio_lookup(k->vm, e, (int)(w - e))) < 0 || k->c->syms[i].kind != rio_SymKind_type) {
+      rio_CplIs r = rio_cplIs(rio_Is_nothing, 0);
+      for (w = e; w < end && *w != '\n' && *w != '\r' && *w != '#' && *w != ';'; w++) {}
+      while (w > e && (w[-1] == ' ' || w[-1] == '\t')) w--;
+      if (w > e && k->nest < 4) {
+        k->nest++;
+        r = rio_cplChain(k, e, w);
+        k->nest--;
+      }
+      return r.is == rio_Is_value ? r.type : r.is == rio_Is_slice ? -r.type : 0;
+    }
+  }
   if (!isSelf) {
     best += rio_cplSkipSpace(best, end);
     if (best < end && *best == '&') best++;
@@ -404,7 +433,10 @@ static rio_CplIs rio_cplChain(rio_Cpl *k, const char *from, const char *dot) {
       else if (r.is == rio_Is_type) r = (i = rio_lookupMethod(k->vm, r.type, s, n)) >= 0 ? rio_cplOfSymbol(k, i) : rio_cplIs(rio_Is_nothing, 0);
       else if (r.is != rio_Is_value) r.is = rio_Is_nothing;
       else if ((f = rio_findField(k->vm, ty, s, n)) >= 0) r.type = rio_field(k->vm, ty->firstField + f)->type;
-      else if ((i = rio_lookupMethod(k->vm, rio_valueType(r.type), s, n)) >= 0) r = rio_cplOfSymbol(k, i);
+      else if ((i = rio_lookupMethod(k->vm, rio_valueType(r.type), s, n)) >= 0) {
+        r = rio_cplOfSymbol(k, i);
+        r.self = 1;
+      }
       else if ((n == 3 && (!memcmp(s, "len", 3) || !memcmp(s, "cap", 3))) || (n == 5 && !memcmp(s, "toInt", 5)) || (n == 6 && !memcmp(s, "getInt", 6)))
         r = rio_cplIs(rio_Is_call, rio_TypeId_int);
       else if (n == 7 && !memcmp(s, "toFloat", 7)) r = rio_cplIs(rio_Is_call, rio_TypeId_float);
@@ -443,6 +475,146 @@ static const char *rio_cplChainStart(const char *text, const char *dot) {
     return p;
   }
   return 0;
+}
+
+/* the bracket open at p (the innermost not closed before it), or 0 */
+static const char *rio_cplOpen(const char *text, const char *p) {
+  int depth = 0;
+  while (p > text) {
+    p--;
+    if (*p == ')' || *p == ']' || *p == '}') depth++;
+    else if ((*p == '(' || *p == '[' || *p == '{') && !depth--) return p;
+  }
+  return 0;
+}
+
+/* a call's argument arg: the type it takes (0: not known) */
+static int rio_cplArgType(rio_Cpl *k, rio_CplIs r, int arg) {
+  rio_Symbol *y;
+  if (r.is == rio_Is_value && rio_type(k->vm, r.type)->kind == rio_TypeKind_proc) { /* (a proc held in a value) */
+    rio_Type *ty = rio_type(k->vm, r.type);
+    return arg < ty->fieldCount ? rio_field(k->vm, ty->firstField + arg)->type : 0;
+  }
+  if (r.is != rio_Is_call || !r.sym) return 0;
+  y = &k->c->syms[r.sym - 1];
+  if (y->kind == rio_SymKind_proc || y->kind == rio_SymKind_method) {
+    rio_ProcDef *d = &k->c->procDefs[y->value];
+    int j = arg + (y->kind == rio_SymKind_method && !d->isStatic); /* (a method's self: first, not an argument) */
+    rio_Param *q = &k->c->params[d->firstParam + j];
+    return j < d->paramCount ? (q->refType ? q->refType : q->type) : 0;
+  }
+  if (y->kind != rio_SymKind_ffi) return 0;
+  if (y->type) {
+    rio_Type *ty = rio_type(k->vm, y->type);
+    return arg < ty->fieldCount ? rio_field(k->vm, ty->firstField + arg)->type : 0;
+  }
+  if (y->value >= 0 && arg < k->c->ffi[y->value].paramCount) {
+    rio_Param *q = &k->c->params[k->c->ffi[y->value].firstParam + arg];
+    return q->refType && q->refType != rio_REF_LAYOUT ? q->refType : q->type;
+  }
+  return 0;
+}
+
+static int rio_cplWant(rio_Cpl *k, const char *p);
+
+/* the type of the literal whose { is at o: T{, else what's expected there (0: not known) */
+static int rio_cplBraceType(rio_Cpl *k, const char *o) {
+  if (o > k->text && rio_cplWordChar(o[-1])) {
+    const char *from = rio_cplChainStart(k->text, o);
+    rio_CplIs r = from ? rio_cplChain(k, from, o) : rio_cplIs(rio_Is_nothing, 0);
+    return r.is == rio_Is_type ? r.type : 0;
+  }
+  return rio_cplWant(k, o);
+}
+
+/* the type an expression at p is to be, when what's before it says (0: not known): x = (x's), name: T =,
+   a call's argument (its parameter's), a struct literal's name = (that field's), an array literal's
+   element */
+static int rio_cplWant(rio_Cpl *k, const char *p) {
+  const char *b = p, *o;
+  int type = 0;
+  if (k->nest >= 4) return 0;
+  k->nest++;
+  while (b > k->text && (b[-1] == ' ' || b[-1] == '\t' || b[-1] == '\n' || b[-1] == '\r')) b--;
+  if (b - k->text >= 2 && b[-1] == '=' && !strchr("=!<>:+-*/%", b[-2])) {
+    const char *e = b - 1, *s, *t, *from;
+    while (e > k->text && (e[-1] == ' ' || e[-1] == '\t')) e--;
+    for (s = e; s > k->text && rio_cplWordChar(s[-1]); s--) {}
+    for (t = s; t > k->text && (t[-1] == ' ' || t[-1] == '\t' || t[-1] == '\n' || t[-1] == '\r'); t--) {}
+    o = t > k->text && t[-1] == '{' ? t - 1 : t > k->text && t[-1] == ',' ? rio_cplOpen(k->text, t - 1) : 0;
+    if (s < e && o && *o == '{') { /* name = in a struct's literal: that field's */
+      int st = rio_cplBraceType(k, o), f;
+      rio_Type *ty = st ? rio_type(k->vm, st) : 0;
+      if (ty && ty->kind == rio_TypeKind_struct && (f = rio_findField(k->vm, ty, s, (int)(e - s))) >= 0) type = rio_field(k->vm, ty->firstField + f)->type;
+    } else if ((from = rio_cplChainStart(k->text, e)) != 0) { /* x = (a value's), name: T = (a type) */
+      rio_CplIs r = rio_cplChain(k, from, e);
+      if (r.is == rio_Is_value || r.is == rio_Is_type) type = r.type;
+    }
+  } else if (b > k->text && (b[-1] == '(' || b[-1] == ',' || b[-1] == '{')) {
+    o = b[-1] == ',' ? rio_cplOpen(k->text, b - 1) : b - 1;
+    if (o && *o == '(' && o > k->text && rio_cplWordChar(o[-1])) { /* a call's argument: its parameter's */
+      const char *from = rio_cplChainStart(k->text, o), *q;
+      int arg = 0, depth = 0;
+      for (q = o + 1; q < b; q++) {
+        depth += *q == '(' || *q == '[' || *q == '{';
+        depth -= *q == ')' || *q == ']' || *q == '}';
+        arg += !depth && *q == ',';
+      }
+      if (from) type = rio_cplArgType(k, rio_cplChain(k, from, o), arg);
+    } else if (o && *o == '{') { /* an array's (or builder's) literal: its element's */
+      int lt = rio_cplBraceType(k, o);
+      rio_Type *ty = lt ? rio_type(k->vm, lt) : 0;
+      if (ty && ty->kind != rio_TypeKind_struct && ty->kind != rio_TypeKind_enum && ty->kind != rio_TypeKind_union && ty->kind != rio_TypeKind_proc && ty->elem)
+        type = rio_valueType(ty->elem);
+    }
+  }
+  k->nest--;
+  return type;
+}
+
+/* is name = already in the struct literal from o (its {) to e, at its own level */
+static int rio_cplNamed(const char *o, const char *e, const char *name, int n) {
+  const char *p;
+  int depth = 0;
+  for (p = o + 1; p < e; p++) {
+    const char *t = p;
+    if (*p == '(' || *p == '[' || *p == '{') depth++;
+    else if (*p == ')' || *p == ']' || *p == '}') depth--;
+    if (depth || !rio_cplWordChar(*p) || rio_cplWordChar(p[-1])) continue;
+    while (t > o + 1 && (t[-1] == ' ' || t[-1] == '\t' || t[-1] == '\n' || t[-1] == '\r')) t--;
+    if (t[-1] != '{' && t[-1] != ',') continue;
+    if (e - p > n && !memcmp(p, name, (size_t)n) && !rio_cplWordChar(p[n])) {
+      const char *q = p + n + rio_cplSkipSpace(p + n, e);
+      if (q < e && *q == '=' && (q + 1 >= e || q[1] != '=')) return 1;
+    }
+  }
+  return 0;
+}
+
+/* a struct's fields, in its literal (from o, its {, to e): the ones not named yet */
+static void rio_cplFields(rio_Cpl *k, int type, const char *o, const char *e) {
+  rio_Type *ty = rio_type(k->vm, type);
+  int j, sym = rio_cplTypeSym(k, type);
+  for (j = 0; j < ty->fieldCount; j++) {
+    rio_Field *f = rio_field(k->vm, ty->firstField + j);
+    if (rio_cplNamed(o, e, k->c->names + f->name, f->nameLen)) continue;
+    rio_cplType(k, f->type);
+    rio_cplAt(k, sym ? k->c->syms[sym - 1].file : 0, f->line, -1);
+    rio_cplOffer(k, k->c->names + f->name, f->nameLen, rio_Item_field);
+  }
+}
+
+/* an enum's values (.value, where one's expected) */
+static void rio_cplEnumValues(rio_Cpl *k, int type) {
+  rio_Type *ty = rio_type(k->vm, type);
+  int j, sym = rio_cplTypeSym(k, type);
+  for (j = 0; j < ty->fieldCount; j++) {
+    rio_Field *f = rio_field(k->vm, ty->firstField + j);
+    k->detailLen = 0;
+    rio_cplTypeFlat(k, type);
+    rio_cplAt(k, sym ? k->c->syms[sym - 1].file : 0, f->line, -1);
+    rio_cplOffer(k, k->c->names + f->name, f->nameLen, rio_Item_value);
+  }
 }
 
 static void rio_cplNames(rio_Cpl *k, const char *const *names, int kind, const char *detail) {
@@ -671,10 +843,27 @@ static int rio_cplRun(rio_Vm *vm, const char *text, uint32_t at, rio_CompleteFn 
   if (word > text && word[-1] == '.' && (word - text < 2 || word[-2] != '.')) { /* x., Type., module.: what x is has */
     const char *from = k.c ? rio_cplChainStart(text, word - 1) : 0;
     rio_CplIs r = from ? rio_cplChain(&k, from, word - 1) : rio_cplIs(rio_Is_nothing, 0);
+    if (!from && k.c && (word - 1 == text || !rio_cplWordChar(word[-2]))) { /* .value: an enum's, where one's expected */
+      int t = rio_cplWant(&k, word - 1);
+      if (t && rio_type(vm, t)->kind == rio_TypeKind_enum) rio_cplEnumValues(&k, t);
+      return (int)(word - text);
+    }
     if (r.is == rio_Is_module) rio_cplSymbols(&k, rio_CplSyms_exports, r.type);
     else if (r.is == rio_Is_type) rio_cplStatics(&k, r.type);
     else if (r.is == rio_Is_value || r.is == rio_Is_slice) rio_cplMembers(&k, r);
     return (int)(word - text);
+  }
+  if (k.c) { /* a struct's literal, where a field's name goes: T{| or {x = 1, | */
+    const char *t = word, *o;
+    while (t > text && (t[-1] == ' ' || t[-1] == '\t' || t[-1] == '\n' || t[-1] == '\r')) t--;
+    o = t > text && t[-1] == '{' ? t - 1 : t > text && t[-1] == ',' ? rio_cplOpen(text, t - 1) : 0;
+    if (o && *o == '{') {
+      int type = rio_cplBraceType(&k, o);
+      if (type && rio_type(vm, type)->kind == rio_TypeKind_struct) {
+        rio_cplFields(&k, type, o, word);
+        return (int)(word - text);
+      }
+    }
   }
   for (b = word; b > text && (b[-1] == ' ' || b[-1] == '\t'); b--) {} /* the token before the word (a word: prev) */
   for (line = b; line > text && line[-1] != '\n'; line--) {}

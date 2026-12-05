@@ -158,6 +158,26 @@ int main(void) {
   eval("pointer := mid\nposition := Point{x = 1, y = 2}\n");
   eval("import shapes\nN :: 16\n");
 
+  eval("aim :: proc(d: Dir) -> Int do return d.toInt()\n");
+  /* what's expected: a name's type from its expression (compiled names'), a struct literal's fields (the
+     ones not named yet), .value where an enum is */
+  exact("f :: proc()\n  s := line\n  s.|", "from:f:Point to:f:Point dir:f:Dir");
+  exact("f :: proc()\n  s := mid(position, &position)\n  s.|", "x:f:Float y:f:Float len2:m:proc() -> Float");
+  exact("f :: proc()\n  s := line.from\n  t := s\n  t.|", "x:f:Float y:f:Float len2:m:proc() -> Float");
+  exact("x := Point{|", "x:f:Float y:f:Float");
+  exact("x := Point{x = 1, |", "y:f:Float");
+  exact("x := Point{\n  y = 2,\n  |", "x:f:Float");
+  exact("x := mid({|", "x:f:Float y:f:Float");
+  exact("x := mid(position, {y = 1, |", "x:f:Float");
+  exact("b: Line = {|", "from:f:Point to:f:Point dir:f:Dir");
+  exact("x := Line{from = {|", "x:f:Float y:f:Float");
+  exact("line.to = {|", "x:f:Float y:f:Float");
+  exact("x := aim(.|", "north:e:Dir east:e:Dir south:e:Dir west:e:Dir");
+  exact("line.dir = .|", "north:e:Dir east:e:Dir south:e:Dir west:e:Dir");
+  exact("x := Line{dir = .|", "north:e:Dir east:e:Dir south:e:Dir west:e:Dir");
+  exact("x := aim(.e|", "east:e:Dir");
+  exact("x := twice(.|", ""); /* (no enum expected: nothing) */
+  has("x := Point{x = |", "position:v !y:"); /* (a field's value: an expression's names) */
   /* x.: fields, then methods, then the built-in ones */
   exact("position.|", "x:f:Float y:f:Float len2:m:proc() -> Float");
   exact("position.l|", "len2:m:proc() -> Float");
