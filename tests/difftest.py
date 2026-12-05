@@ -146,7 +146,9 @@ class Gen:
       self.emit(f"{pn} :: proc(" + ", ".join(f"{a}: {t}" for a, t in zip(args, ps)) + ") -> Int")
       outer_i, outer_f = self.ints, self.floats
       self.ints = [a for a, t in zip(args, ps) if t == "Int"]; self.floats = [a for a, t in zip(args, ps) if t == "Float"]
-      self.depth += 1; self.emit(f"return {self.iexpr()}"); self.depth -= 1
+      self.depth += 1 # (a body: statements first, reading and changing the globals, its locals, calls to the procs before it)
+      for _ in range(self.r.randrange(4)): self.stmt(3)
+      self.emit(f"return {self.iexpr()}"); self.depth -= 1
       self.ints, self.floats = outer_i, outer_f
       self.emit("end"); self.procs.append((pn, ps))
     for _ in range(self.r.randrange(4, 14)): self.stmt(6)

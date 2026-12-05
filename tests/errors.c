@@ -718,6 +718,45 @@ int main(void) {
     n++;
     if (rio_compile(&vm, src, (uint32_t)len)) { printf("FAIL a long program's slot map: %s\n", rio_error(&vm)); fails++; }
     else if (rio_run(&vm)) { printf("FAIL a long program's slot map, run: %s\n", rio_error(&vm)); fails++; }
+    { /* twice as long, in the same room: it doesn't fit, and the error says the room ran out (as the last
+         try, its tables grown, had it), not the table the first try filled ("too many procs") */
+      int k = len - (int)strlen("if live259(1) == 0 do log(1)\n");
+      for (i = 260; i < 520; i++) {
+        k += sprintf(src + k, "live%d :: proc(x: Int) -> Int\n  a := x * 3 + %d\n  b := a * a - x\n  if b > 100 do b -= a\n  return b + a * 2", i, i);
+        k += sprintf(src + k, " + live%d(b %% 7)\nend\n", i - 1);
+      }
+      k += sprintf(src + k, "if live519(1) == 0 do log(1)\n");
+      rio_init(&vm, room, sizeof room, 0, 0);
+      n++;
+      if (!rio_compile(&vm, src, (uint32_t)k)) { printf("FAIL a program too long for its room: compiled\n"); fails++; }
+      else if (strstr(rio_error(&vm), "too many") || !(strstr(rio_error(&vm), "memory") || strstr(rio_error(&vm), "too large"))) { printf("FAIL a program too long for its room, said: %s\n", rio_error(&vm)); fails++; }
+    }
+  }
+  { /* procs of some size (30 statements each), in a room the program fits only with each proc packed as it
+       ends (plans/packed-procs.md): all its code at 8 bytes an instruction is more than the room has;
+       packed as it goes (about 5), it fits, and runs */
+    static char src[160 << 10];
+    static unsigned char room[160 << 10]; /* (packed as they end: it fits; not, it runs out of room) */
+    int len = 0, i, j;
+    for (i = 0; i < 120; i++) {
+      len += sprintf(src + len, "big%d :: proc(x: Int) -> Int\n  a := x + %d\n  b := 0\n", i, i);
+      for (j = 0; j < 30; j++) len += sprintf(src + len, "  b = b * %d + a %% %d - x\n", j + 2, j + 3);
+      len += sprintf(src + len, i ? "  return b + big%d(x %% 5)\nend\n" : "  return b\nend\n", i - 1);
+    }
+    len += sprintf(src + len, "if big119(3) == 12345 do log(1)\n");
+    rio_init(&vm, room, sizeof room, 0, 0);
+    n++;
+    if (rio_compile(&vm, src, (uint32_t)len)) { printf("FAIL procs packed as they end: %s\n", rio_error(&vm)); fails++; }
+    else if (rio_run(&vm)) { printf("FAIL procs packed as they end, run: %s\n", rio_error(&vm)); fails++; }
+    else if (!vm.packProcs) { printf("FAIL procs packed as they end: it fit without\n"); fails++; }
+#ifndef rio_PACK_PROCS_ALWAYS
+    { /* a program that fits as before: compiled as before (its procs not packed early, its code as tight) */
+      static const char *const small = "f :: proc(x: Int) -> Int do return x * 2\nlog(f(3))\n";
+      rio_init(&vm, room, sizeof room, 0, 0);
+      n++;
+      if (rio_compile(&vm, small, (uint32_t)strlen(small)) || vm.packProcs) { printf("FAIL a program that fits: its procs packed early\n"); fails++; }
+    }
+#endif
   }
   { /* an error past a table that filled, in a room too small to grow it: a program that fits only with its
        unused procs dropped (as the dropped procs' case above), which needs a check finding no error. With

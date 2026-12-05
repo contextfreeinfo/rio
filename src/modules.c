@@ -80,6 +80,7 @@ static int rio_openFile(rio_Vm *vm, int isPackage, int isInclude, char *key, int
   text[n] = 0;
   m->file = (uint16_t)rio_addName(vm, text, n + 1);
   m->codeStart = (uint16_t)vm->codeLen;
+  m->procFrom = m->procTo = (uint16_t)vm->procCount;
   resume = &c->resume[c->resumeCount++];
   resume->text = c->text;
   resume->at = at;
@@ -128,6 +129,7 @@ void rio_endFile(rio_Vm *vm) {
   if (rio_failed(vm)) return;
   resume = &c->resume[--c->resumeCount];
   c->modules[c->curFile].codeEnd = (uint16_t)vm->codeLen;
+  c->modules[c->curFile].procTo = (uint16_t)vm->procCount;
   c->modules[c->curFile].state = rio_ModuleState_done;
   c->text = resume->text;
   rio_readFrom(vm, resume->at, resume->lineAt, resume->line);

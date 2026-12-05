@@ -261,7 +261,7 @@ int rio_beginProcAt(rio_Vm *vm, int at, const char *name, int nameLen, int recei
   p->bigBytes = 0;
   p->shared = 0;
   p->bigTop = vm->top;
-  p->callsValues = p->usedAsValue = p->changesParams = 0;
+  p->callsValues = p->usedAsValue = p->changesParams = p->packed = 0;
   p->optional = 0;
   c->byAddrRefCount = c->roomCount = 0;
   p->typeParams = p->viewTypes = 0;
@@ -598,7 +598,9 @@ void rio_procDef(rio_Vm *vm, const char *name, int nameLen, int receiver, int ho
   }
   rio_beginBody(vm, index);
   if (typeCount) rio_loadTypeSizes(vm, index);
-  if (vm->checking && c->modules[c->curFile].declsOnly) rio_skipBody(vm, index);
+  /* (a check's module of declarations only; or a proc the measuring check found nothing calls: its body
+     passed over, not compiled and then dropped, so its constants, strings and code take no room at all) */
+  if ((vm->checking && c->modules[c->curFile].declsOnly) || (!vm->checking && rio_uncalled(vm, index))) rio_skipBody(vm, index);
 }
 
 /* Type.name :: proc(...), or :: static proc(...) for one called on the type, with no self */

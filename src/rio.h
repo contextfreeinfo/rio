@@ -429,6 +429,7 @@ struct rio_Vm {
      (from the calls it noted, rio_findUncalled), or dropped with big locals that had room (rio_dropUnused);
      with skipBig, compiled again without their code or their big locals (nothing runs them) */
   uint32_t droppedBig, dropBig[32];
+  uint8_t packProcs;          /* this compile's procs packed as they end (plans/packed-procs.md): its code ran out of room without */
   int skipBig;
   uint16_t *calls; /* (a measuring check's: each call's caller (0xFFFF: top-level code) and callee) */
   uint32_t callCount, callCap;

@@ -48,7 +48,7 @@ void rio_repointToken(rio_Compiler *c, rio_Token *t) {
    pool's free middle (between the strings growing up and the line table growing down), half of it at
    most, and the strings move up. Everything holds them by pool offset but a string token's text. Returns
    whether there's more room. */
-static int rio_moreCode(rio_Vm *vm) {
+int rio_moreCode(rio_Vm *vm) {
   rio_Compiler *c = vm->compiler;
   uint32_t gap, k, cap;
   int i;
@@ -60,12 +60,13 @@ static int rio_moreCode(rio_Vm *vm) {
   c->pool += k;
   c->poolCap -= k;
   c->lineTableTop -= k;
+  if (c->storeBytes) memmove(c->pool - c->storeBytes, c->pool - k - c->storeBytes, c->storeBytes); /* (packed procs: at the top still) */
   for (i = 0; i < c->literalCount && i < (int)(sizeof c->literals / sizeof c->literals[0]); i++) c->literals[i].poolCap -= k;
   rio_repointToken(c, &c->tok);
   rio_repointToken(c, &c->peek);
   rio_repointToken(c, &c->failTok);
   rio_repointToken(c, &c->failPeek);
-  cap = (uint32_t)(c->pool - (uint8_t *)c->scratchCode) / (uint32_t)sizeof(rio_Instr);
+  cap = (uint32_t)(c->pool - c->storeBytes - (uint8_t *)c->scratchCode) / (uint32_t)sizeof(rio_Instr);
   vm->codeCap = cap > 65535 ? 65535 : cap;
   return 1;
 }

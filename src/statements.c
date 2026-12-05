@@ -265,7 +265,7 @@ static void rio_forNext(rio_Vm *vm, rio_Block *b, rio_Expr *e, const char *name,
   }
   if (rio_byAddress(rt)) rio_emit(vm, rio_Op_mov, (int)(p->resultAt / 4), rio_addrConst(vm, (uint32_t)res * 4, rt->size), 0); /* (filled in there) */
   rio_noteCall(vm, (int)(p - c->procDefs));
-  rio_emit(vm, rio_Op_call, 0, 0, p->entry);
+  rio_emit(vm, rio_Op_call, 0, 0, (uint16_t)(p - c->procDefs)); /* (by its number) */
   if (p->callsValues) rio_callsValues(vm);
   { /* its result, copied out (the next call would overwrite it): nil ends the loop */
     rio_Expr src = rio_exprOf(rio_ExprKind_static, p->resultType, (int32_t)p->resultAt), dst = rio_exprOf(rio_ExprKind_static, p->resultType, res * 4);
@@ -503,10 +503,15 @@ static void rio_endProc(rio_Vm *vm, rio_Block *b) {
     c->lastLine = 0xFFFFFFFFu; /* (the next code's line noted afresh) */
   } else
     rio_emit(vm, rio_Op_ret, 0, 0, 0);
-  rio_patchJumps(vm, b->a, rio_label(vm));
   p->defined = 1;
   p->end = (uint16_t)vm->codeLen;
   p->frameEnd = (uint16_t)c->slotHigh;
+  if (c->packing && p->end > p->entry && !rio_failed(vm)) { /* (its code packed and out of the array: plans/packed-procs.md) */
+    rio_packProc(vm, b->b, b->a);
+    if (b->a < vm->codeLen) rio_patchJumps(vm, b->a, rio_label(vm)); /* (the jump around it, if it stayed) */
+    else rio_label(vm);
+  } else
+    rio_patchJumps(vm, b->a, rio_label(vm));
   c->curProc = -1;
   c->roomCount = c->byAddrRefCount = 0; /* (its rooms are its own) */
   c->symCount = b->symCount;

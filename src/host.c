@@ -82,6 +82,7 @@ int rio_hostModule(rio_Vm *vm, const char *key, int keyLen) {
   m->isPackage = 1;
   m->state = rio_ModuleState_done;
   m->codeStart = m->codeEnd = (uint16_t)vm->codeLen; /* (no code) */
+  m->procFrom = m->procTo = (uint16_t)vm->procCount;
   n = keyLen < 200 ? keyLen : 200; /* a name for error messages */
   memcpy(file, key, (size_t)n);
   n = rio_appendText(file, n, " (host)");

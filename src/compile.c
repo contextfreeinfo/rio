@@ -544,23 +544,11 @@ void rio_fillRuntimeProc(rio_Vm *vm, rio_Proc *out, int proc) {
 }
 
 
-/* the proc whose code starts at pc: one defined before proc `before` */
-static int rio_procAt(rio_Vm *vm, int pc, int before) {
-  rio_ProcDef *procs = vm->compiler->procDefs;
-  int lo = 0, hi = before - 1, m;
-  while (lo <= hi) { /* procs are compiled in order, so their code is too */
-    m = (lo + hi) / 2;
-    if (procs[m].entry == pc) {
-      while (procs[m].end == pc && m + 1 < before && procs[m + 1].entry == pc) m++; /* (past dropped ones, empty) */
-      return m;
-    }
-    if (procs[m].entry < pc) lo = m + 1;
-    else hi = m - 1;
-  }
-  for (m = 0; m < before && (procs[m].entry != pc || procs[m].end == pc); m++) {}
-  if (m == before) rio_FAIL(0, "internal error: call to an unknown proc");
-  return m;
-}
+/* (procs packed as they end: plans/packed-procs.md, below) */
+static uint32_t rio_packedLen(rio_Compiler *c, int k);
+static uint32_t *rio_recordUnits(rio_Compiler *c, int k);
+static uint32_t rio_packedAt1(const uint32_t *units, uint32_t at, uint32_t len, rio_Instr *out);
+static void rio_relocatePacked(rio_Vm *vm, const uint16_t *map, uint32_t lo, uint32_t hi);
 
 /* where each proc's shared frame goes, and the depth of calls: see rio_shareFrames. Returns the top of
    the shared area (in slots from its start) into *top, and the longest chain of calls. */
@@ -581,8 +569,12 @@ static uint32_t rio_placeFrames(rio_Vm *vm, uint32_t *top) {
       p->depth = 0;
       continue;
     }
-    for (pc = p->entry; pc < p->end; pc++) { /* above everything it can call */
-      if (vm->code[pc].op == rio_Op_calli) {
+    for (pc = p->packed ? 0 : p->entry; pc < (p->packed ? (int)rio_packedLen(c, k) : p->end);) { /* above everything it can call */
+      rio_Instr got;
+      const rio_Instr *in = &got;
+      if (p->packed) pc += (int)rio_packedAt1(rio_recordUnits(c, k), (uint32_t)pc, rio_packedLen(c, k), &got);
+      else in = &vm->code[pc++];
+      if (in->op == rio_Op_calli) {
         for (j = 0; j < vm->procCount; j++) {
           rio_ProcDef *callee = &c->procDefs[j];
           if (!callee->usedAsValue) continue;
@@ -591,8 +583,8 @@ static uint32_t rio_placeFrames(rio_Vm *vm, uint32_t *top) {
         }
         continue;
       }
-      if (vm->code[pc].op != rio_Op_call) continue;
-      j = rio_procAt(vm, vm->code[pc].c, k);
+      if (in->op != rio_Op_call) continue;
+      j = in->c; /* (a call names its proc's number) */
       if (c->procDefs[j].sharedEnd > start) start = c->procDefs[j].sharedEnd;
       if (c->procDefs[j].depth > callDepth) callDepth = c->procDefs[j].depth;
     }
@@ -627,6 +619,7 @@ static uint32_t rio_shareFrames(rio_Vm *vm) {
   int k, pc;
   if (!top && start == lo) { /* nothing moves */
     vm->constCap = lo + data;
+    if (c->packing) rio_relocatePacked(vm, 0, lo, hi);
     return depth;
   }
   /* the map: slots that stay, packed from start; then the shared frames, after them */
@@ -682,6 +675,7 @@ static uint32_t rio_shareFrames(rio_Vm *vm) {
     }
     if (p->resultAt) p->resultAt = rio_MAP_ADDR(p->resultAt);
   }
+  if (c->packing) rio_relocatePacked(vm, map, lo, hi);
 #undef rio_MAP_SLOT
 #undef rio_MAP_ADDR
   c->slotHigh = c->liveSlots = c->freeSlot = keep + top;
@@ -752,11 +746,11 @@ static void rio_noteCompile(rio_Vm *vm) {
   u->used.consts = vm->constCount;
   u->used.slots = c->slotHigh;
   u->used.modules = (uint32_t)c->moduleCount;
-  u->used.code = vm->code == c->scratchCode ? (c->codeHigh ? c->codeHigh : vm->codeLen) : 0;
+  u->used.code = vm->code == c->scratchCode ? (c->codeHigh ? c->codeHigh : vm->codeLen) + c->packedInstrs : 0;
   for (k = 0; k < vm->procCount; k++) u->droppedProcs += c->procDefs[k].defined == 2;
   u->droppedCode = c->codeHigh ? c->codeHigh - vm->codeLen : 0;
   if (u->used.code) { /* (the most it could have had: what it has, and the pool's free middle, which it shares) */
-    uint32_t most = vm->codeCap + (c->poolCap - c->poolUsed) / (uint32_t)sizeof(rio_Instr);
+    uint32_t most = vm->codeCap + (c->poolCap - c->poolUsed) / (uint32_t)sizeof(rio_Instr) + c->packedInstrs; /* (and the procs packed as they ended) */
     u->cap.code = most > 65535 ? 65535 : most;
   }
   u->room = c->room;
@@ -784,25 +778,36 @@ static uint32_t rio_packedAt(const uint16_t *at, const uint8_t *shortBits, uint3
   for (; b; b &= b - 1) pc--;
   return pc;
 }
-static void rio_pack(rio_Vm *vm) {
+/* the frame instruction i is in starts at (0: top-level code), the procs searched from *p on (in order) */
+static int32_t rio_baseAt(rio_Compiler *c, int procCount, int *p, uint32_t i) {
+  while (*p < procCount && c->procDefs[*p].end <= i) (*p)++;
+  return *p < procCount && c->procDefs[*p].entry <= i ? c->procDefs[*p].frameStart : 0;
+}
+/* code[from, to) packed in place (from units + from * 2): the whole program's code at the end (proc -1), or
+   with procs packed as they end (plans/packed-procs.md) the top-level code there, and each proc (proc)
+   as it ends: its own frame's slots in short forms named from its frame (as at the end: frames move
+   whole), any other slot only in a wide form, and every wide form's slots from mem's start, made its
+   frame's at the end (rio_relocatePacked); its jumps from its start. Returns its units */
+static uint32_t rio_packRange(rio_Vm *vm, uint32_t from, uint32_t to, int proc) {
   rio_Compiler *c = vm->compiler;
-  uint32_t n = vm->codeLen, i, k, pc = 0, from = (c->poolUsed + 1) & ~1u, changed, groups = (n >> 3) + 1;
-  uint32_t *units = (uint32_t *)(void *)vm->code;
-  uint16_t *at = groups * 3 <= c->limits.slots * 2 ? c->slotMap : from + groups * 3 <= c->poolCap ? (uint16_t *)(void *)(c->pool + from) : 0;
+  uint32_t n = to - from, i, k, pc = 0, tmp = (c->poolUsed + 1) & ~1u, changed, groups = (n >> 3) + 1;
+  uint32_t *units = (uint32_t *)(void *)vm->code + from * 2;
+  rio_Instr *code = vm->code + from;
+  uint32_t lo = proc >= 0 ? c->procDefs[proc].frameStart : 0, hi = proc >= 0 ? c->procDefs[proc].frameEnd : 0; /* (its frame) */
+  uint16_t *at = proc < 0 && groups * 3 <= c->limits.slots * 2 ? c->slotMap : tmp + groups * 3 <= c->poolCap ? (uint16_t *)(void *)(c->pool + tmp) : 0;
   uint8_t *shortBits = (uint8_t *)(at + groups);
   int p, wide = !at; /* (no room for the table: all of it wide, its pcs doubled) */
 #define rio_AT_OF(i) (wide ? (uint32_t)(i) * 2 : rio_packedAt(at, shortBits, (uint32_t)(i)))
-#define rio_SHORT_NOW(i) (vm->code[i].op != rio_Op_data && rio_shortOf[vm->code[i].op] && vm->code[i].x) /* (x: its short op) */
+#define rio_SHORT_NOW(i) (code[i].op != rio_Op_data && rio_shortOf[code[i].op] && code[i].x) /* (x: its short op) */
+#define rio_BASE_AT(i) (proc >= 0 ? (int32_t)lo : c->packing ? 0 : rio_baseAt(c, vm->procCount, &p, from + (i)))
   if (wide) {
-    if (n * 2 > 65535) rio_FAIL(, "the program's code is too long");
+    if (n * 2 > 65535) rio_FAIL(0, "the program's code is too long");
     pc = n * 2;
   }
   for (i = 0, p = 0; i < n && !wide; i++) { /* the form its operands allow (a jump's target taken as near, for now) */
-    rio_Instr *in = &vm->code[i];
-    int32_t base;
+    rio_Instr *in = &code[i];
+    int32_t base = rio_BASE_AT(i);
     int s, tries;
-    while (p < vm->procCount && c->procDefs[p].end <= i) p++;
-    base = p < vm->procCount && c->procDefs[p].entry <= i ? c->procDefs[p].frameStart : 0;
     if (in->op == rio_Op_data || in->x || !rio_shortOf[in->op] || (i + 1 < n && in[1].op == rio_Op_data)) continue;
     for (tries = 0; tries < 2 && !in->x; tries++) { /* (then, an op whose operands commute, them swapped) */
       if (tries) {
@@ -815,9 +820,9 @@ static void rio_pack(rio_Vm *vm) {
         int ok = rio_wideOf[s - 128] == in->op;
         for (k = 0; k < 3 && ok; k++) {
           int32_t v = k == 0 ? in->a : k == 1 ? in->b : in->c;
-          if (kinds[k] == 'S') ok = v - base >= -rio_SHORT_BIAS && v - base < rio_SHORT_BIAS;
+          if (kinds[k] == 'S') ok = v - base >= -rio_SHORT_BIAS && v - base < rio_SHORT_BIAS && (proc < 0 || ((uint32_t)v >= lo && (uint32_t)v < hi));
           else if (kinds[k] == 'I' || kinds[k] == 'K') ok = v < 256;
-          else if (kinds[k] == 'P') ok = rio_procAt(vm, v, vm->procCount) < 256;
+          else if (kinds[k] == 'P') ok = v < 256;
         }
         if (ok) in->x = (uint8_t)s;
       }
@@ -833,21 +838,19 @@ static void rio_pack(rio_Vm *vm) {
       if (!(i & 7)) at[i >> 3] = (uint16_t)pc;
       if (rio_SHORT_NOW(i)) shortBits[i >> 3] |= (uint8_t)(1u << (i & 7));
       pc += rio_SHORT_NOW(i) ? 1 : 2;
-      if (pc > 65535) rio_FAIL(, "the program's code is too long"); /* (pcs are 16 bits) */
+      if (pc > 65535) rio_FAIL(0, "the program's code is too long"); /* (pcs are 16 bits) */
     }
     if (!(n & 7)) at[n >> 3] = (uint16_t)pc;
     changed = 0;
     for (i = 0; i < n; i++)
-      if (rio_SHORT_NOW(i) && rio_isJump(vm->code[i].op)) {
-        int32_t d = (int32_t)rio_AT_OF(vm->code[i].c) - (int32_t)rio_AT_OF(i);
-        if (d < -128 || d > 127) vm->code[i].x = 0, changed = 1;
+      if (rio_SHORT_NOW(i) && rio_isJump(code[i].op)) {
+        int32_t d = (int32_t)rio_AT_OF(code[i].c - from) - (int32_t)rio_AT_OF(i);
+        if (d < -128 || d > 127) code[i].x = 0, changed = 1;
       }
   } while (changed);
   for (i = 0, p = 0; i < n; i++) { /* written, front to back */
-    rio_Instr in = vm->code[i];
-    uint32_t base;
-    while (p < vm->procCount && c->procDefs[p].end <= i) p++;
-    base = p < vm->procCount && c->procDefs[p].entry <= i ? c->procDefs[p].frameStart : 0;
+    rio_Instr in = code[i];
+    uint32_t base = (uint32_t)rio_BASE_AT(i);
     if (in.op == rio_Op_data) { /* (its slot, if it names one, stays counted from mem's start) */
       memcpy(units + rio_AT_OF(i), &in, sizeof in);
       continue;
@@ -862,31 +865,277 @@ static void rio_pack(rio_Vm *vm) {
         int f = rio_shortField(kinds, (int)k) + 1;
         if (kinds[k] == 'G') out[2] = (uint8_t)v[k], out[3] = (uint8_t)(v[k] >> 8); /* (from mem's start) */
         else if (kinds[k] != '-')
-          out[f] = (uint8_t)(kinds[k] == 'S' ? v[k] - base + rio_SHORT_BIAS : kinds[k] == 'J' ? rio_AT_OF(v[k]) - rio_AT_OF(i) :
-                             kinds[k] == 'P' ? (uint32_t)rio_procAt(vm, (int)v[k], vm->procCount) : v[k]); /* (I, K: as they are) */
+          out[f] = (uint8_t)(kinds[k] == 'S' ? v[k] - base + rio_SHORT_BIAS : kinds[k] == 'J' ? rio_AT_OF(v[k] - from) - rio_AT_OF(i) :
+                             v[k]); /* (I, K, P: as they are; a call names its proc's number) */
       }
       memcpy(units + rio_AT_OF(i), out, 4);
       continue;
     }
     {
       int which = rio_slotOperands(in.op);
-      uint16_t shift = (uint16_t)(rio_FRAME_BIAS - base);
+      uint16_t shift = (uint16_t)(proc >= 0 ? 0 : rio_FRAME_BIAS - base); /* (a proc packed as it ends: from mem's start, for now) */
       if (which & 1) in.a = (uint16_t)(in.a + shift);
       if (which & 2) in.b = (uint16_t)(in.b + shift);
       if (which & 4) in.c = (uint16_t)(in.c + shift);
-      if (rio_isJump(in.op)) in.c = (uint16_t)rio_AT_OF(in.c);
-      if (in.op == rio_Op_call) in.c = (uint16_t)rio_procAt(vm, in.c, vm->procCount);
+      if (rio_isJump(in.op)) in.c = (uint16_t)rio_AT_OF(in.c - from);
       memcpy(units + rio_AT_OF(i), &in, sizeof in);
     }
   }
-  for (p = 0; p < vm->procCount; p++) {
+  for (p = 0; proc < 0 && !c->packing && p < vm->procCount; p++) { /* (packed as they ended: laid out after, rio_placePacked) */
     c->procDefs[p].entry = (uint16_t)rio_AT_OF(c->procDefs[p].entry);
     c->procDefs[p].end = (uint16_t)rio_AT_OF(c->procDefs[p].end);
   }
 #undef rio_AT_OF
 #undef rio_SHORT_NOW
-  vm->codeLen = vm->framedAt = pc;
+#undef rio_BASE_AT
+  return pc;
+}
+static void rio_placePacked(rio_Vm *vm, uint32_t topInstrs);
+static void rio_pack(rio_Vm *vm) {
+  uint32_t topInstrs = vm->codeLen, units = rio_packRange(vm, 0, vm->codeLen, -1);
+  if (rio_failed(vm)) return;
+  vm->codeLen = vm->framedAt = units;
+  if (vm->compiler->packing) rio_placePacked(vm, topInstrs);
   vm->framedProcs = vm->procCount;
+}
+
+/* ------------------------------------------------------------------ procs packed as they end (plans/packed-procs.md) */
+
+/* a record in the store, from its top: [its units][its lines (pc from its start, line)][its header: its
+   instructions, units, lines, proc]; each part a multiple of 8 bytes */
+static uint8_t *rio_recordTop(rio_Compiler *c, int k) { return c->pool - (uint32_t)c->procDefs[k].entry * 8u; }
+static void rio_recordHead(rio_Compiler *c, int k, uint16_t h[4]) { memcpy(h, rio_recordTop(c, k) - 8, 8); }
+static uint32_t rio_recordBytes(const uint16_t h[4]) { return ((h[1] * 4u + 7u) & ~7u) + ((h[2] * 4u + 7u) & ~7u) + 8u; }
+static uint32_t rio_packedLen(rio_Compiler *c, int k) { uint16_t h[4]; memcpy(h, c->pool - (uint32_t)c->procDefs[k].entry * 8u - 8, 8); return h[1]; }
+static uint32_t *rio_recordUnits(rio_Compiler *c, int k) {
+  uint16_t h[4];
+  rio_recordHead(c, k, h);
+  return (uint32_t *)(void *)(rio_recordTop(c, k) - rio_recordBytes(h));
+}
+
+/* proc k, ended (its code [entry, end) in the array): packed, into the store, its lines with it, and the
+   array rewound to its start (and the jump around it, skip, gone too when it's just before) */
+void rio_packProc(rio_Vm *vm, int k, int skip) {
+  rio_Compiler *c = vm->compiler;
+  rio_ProcDef *p = &c->procDefs[k];
+  uint32_t from = p->entry, n = p->end - p->entry, units, lines = 0, codeBytes, lineBytes, bytes, j, cap;
+  uint8_t *dst;
+  uint16_t e[2], h[4];
+  units = rio_packRange(vm, from, p->end, k);
+  if (rio_failed(vm)) return;
+  while (lines < c->lineCount) { /* (its lines: the newest, at the table's bottom) */
+    memcpy(e, c->pool + c->poolCap + lines * 4, 4);
+    if (e[0] < from) break;
+    lines++;
+  }
+  if ((!lines || (memcpy(e, c->pool + c->poolCap + (lines - 1) * 4, 4), e[0] != from)) && lines < c->lineCount) {
+    /* (no line of its own at its start, as a one-line proc's on the line before's: that line, made its own) */
+    memcpy(e, c->pool + c->poolCap + lines * 4, 4);
+    if (c->poolCap - c->poolUsed < 4) rio_FAIL(, "out of compiler memory");
+    memmove(c->pool + c->poolCap - 4, c->pool + c->poolCap, lines * 4);
+    e[0] = (uint16_t)from;
+    c->poolCap -= 4;
+    memcpy(c->pool + c->poolCap + lines * 4, e, 4);
+    c->lineCount++;
+    lines++;
+  }
+  codeBytes = (units * 4 + 7) & ~7u;
+  lineBytes = (lines * 4 + 7) & ~7u;
+  bytes = codeBytes + lineBytes + 8;
+  while ((uint32_t)(c->pool - (uint8_t *)vm->code) < c->storeBytes + bytes + from * 8) /* (room under the store, above what code stays) */
+    if (!rio_moreCode(vm)) rio_FAIL_FULL(, rio_Table_room, "code too large");
+  dst = c->pool - c->storeBytes - bytes;
+  memmove(dst, (uint8_t *)vm->code + from * 8, units * 4);
+  for (j = 0; j < lines; j++) { /* (oldest first, from its start) */
+    memcpy(e, c->pool + c->poolCap + (lines - 1 - j) * 4, 4);
+    e[0] = (uint16_t)(e[0] - from);
+    memcpy(dst + codeBytes + j * 4, e, 4);
+  }
+  c->poolCap += lines * 4;
+  c->lineCount -= lines;
+  h[0] = (uint16_t)n, h[1] = (uint16_t)units, h[2] = (uint16_t)lines, h[3] = (uint16_t)k;
+  memcpy(dst + bytes - 8, h, 8);
+  p->entry = (uint16_t)(c->storeBytes / 8);
+  p->end = 0;
+  p->packed = 1;
+  c->storeBytes += bytes;
+  c->packedInstrs += n;
+  vm->codeLen = skip >= 0 && (uint32_t)skip + 1 == from ? (uint32_t)skip : from;
+  while (c->lineCount) { /* (the lines of what's gone with it: the jump around it) */
+    memcpy(e, c->pool + c->poolCap, 4);
+    if (e[0] < vm->codeLen) break;
+    c->poolCap += 4;
+    c->lineCount--;
+  }
+  c->lastLine = 0xFFFFFFFFu; /* (the next code's line noted afresh) */
+  cap = (uint32_t)(c->pool - c->storeBytes - (uint8_t *)vm->code) / (uint32_t)sizeof(rio_Instr);
+  vm->codeCap = cap > 65535 ? 65535 : cap;
+}
+
+/* a packed proc's instruction at units[at] (of len), in the wide form as far as finding calls goes (its op,
+   and a call's proc in c): how many units it takes */
+static uint32_t rio_packedAt1(const uint32_t *units, uint32_t at, uint32_t len, rio_Instr *out) {
+  uint32_t n = rio_unitsAt(units, at, len);
+  memset(out, 0, sizeof *out);
+  if (n > 1) memcpy(out, units + at, sizeof *out);
+  else {
+    uint8_t sh[4];
+    const char *kinds;
+    int k;
+    memcpy(sh, units + at, 4);
+    kinds = rio_shortKinds[sh[0] - 128];
+    out->op = rio_wideOf[sh[0] - 128];
+    for (k = 0; k < 3; k++)
+      if (kinds[k] == 'P') { /* (a call's proc, by number) */
+        uint16_t v = sh[rio_shortField(kinds, k) + 1];
+        if (k == 0) out->a = v; else if (k == 1) out->b = v; else out->c = v;
+      }
+  }
+  return n;
+}
+
+/* the slots each packed proc names, made its frame's and the program's as frames are shared: its wide
+   forms' from mem's start, made its frame's; G fields and data words' renumbered (map: none, if none moved) */
+static void rio_relocatePacked(rio_Vm *vm, const uint16_t *map, uint32_t lo, uint32_t hi) {
+  rio_Compiler *c = vm->compiler;
+  int k;
+#define rio_MAP(x) (map && (uint32_t)(x) >= lo && (uint32_t)(x) < hi ? (uint32_t)map[x] : (uint32_t)(x))
+  for (k = 0; k < vm->procCount; k++) {
+    rio_ProcDef *p = &c->procDefs[k];
+    uint16_t h[4];
+    uint32_t *u, at = 0, n, j;
+    if (!p->packed || p->defined == 2) continue;
+    rio_recordHead(c, k, h);
+    u = rio_recordUnits(c, k);
+    while (at < h[1]) {
+      n = rio_unitsAt(u, at, h[1]);
+      if (n == 1) { /* a short form: a G field, from mem's start */
+        uint8_t sh[4];
+        const char *kinds;
+        memcpy(sh, u + at, 4);
+        kinds = rio_shortKinds[sh[0] - 128];
+        for (j = 0; j < 3; j++)
+          if (kinds[j] == 'G') {
+            uint32_t v = rio_MAP((uint32_t)sh[2] | (uint32_t)sh[3] << 8);
+            sh[2] = (uint8_t)v, sh[3] = (uint8_t)(v >> 8);
+          }
+        memcpy(u + at, sh, 4);
+      } else {
+        rio_Instr in;
+        int which;
+        memcpy(&in, u + at, sizeof in);
+        which = rio_slotOperands(in.op);
+        if (which & 1) in.a = (uint16_t)(rio_MAP(in.a) - p->frameStart + rio_FRAME_BIAS);
+        if (which & 2) in.b = (uint16_t)(rio_MAP(in.b) - p->frameStart + rio_FRAME_BIAS);
+        if (which & 4) in.c = (uint16_t)(rio_MAP(in.c) - p->frameStart + rio_FRAME_BIAS);
+        memcpy(u + at, &in, sizeof in);
+        if (n == 4) { /* its data word: a slice's slot, and a builder op's (a T's size), from mem's start */
+          rio_Instr d;
+          memcpy(&d, u + at + 2, sizeof d);
+          if (in.op == rio_Op_slice || ((in.op == rio_Op_lidx || in.op == rio_Op_pusha || in.op == rio_Op_pushs || in.op == rio_Op_popa ||
+                                         in.op == rio_Op_lrem || in.op == rio_Op_lswap) && d.a))
+            d.a = (uint16_t)rio_MAP(d.a);
+          memcpy(u + at + 2, &d, sizeof d);
+        }
+      }
+      at += n;
+    }
+  }
+#undef rio_MAP
+}
+
+/* the room between the code (units, from the array's start) and the store under the pool: the store moved
+   down onto the code, and the gap given to the pool (its strings moved down, the line table where it is),
+   for the lines and the tables the end makes */
+static void rio_givePool(rio_Vm *vm, uint32_t units) {
+  rio_Compiler *c = vm->compiler;
+  uint8_t *code = (uint8_t *)vm->code + ((units * 4u + 15u) & ~15u), *store = c->pool - c->storeBytes;
+  uint32_t d = store > code ? (uint32_t)(store - code) & ~15u : 0, i;
+  if (!d) return;
+  memmove(store - d, store, c->storeBytes);
+  memmove(c->pool - d, c->pool, c->poolUsed);
+  c->pool -= d;
+  c->poolCap += d;
+  c->lineTableTop += d;
+  for (i = 0; i < (uint32_t)c->literalCount && i < sizeof c->literals / sizeof c->literals[0]; i++) c->literals[i].poolCap += d;
+  rio_repointToken(c, &c->tok);
+  rio_repointToken(c, &c->peek);
+  rio_repointToken(c, &c->failTok);
+  rio_repointToken(c, &c->failPeek);
+}
+
+/* the packed procs laid out after the top-level code (packed at the end, its units codeLen, topInstrs
+   instructions), in their order: their lines onto the table after the top-level code's, and modules'
+   procs as ranges of instructions; their units together at the store's top (the newest lowest), moved down
+   after the top-level code, and put in their order (all of them turned round, then each one back); entries
+   and ends; their wide jumps from the program's start. A proc dropped at the end: empty, where it'd be */
+static void rio_placePacked(rio_Vm *vm, uint32_t topInstrs) {
+  rio_Compiler *c = vm->compiler;
+  uint32_t *units = (uint32_t *)(void *)vm->code, top = vm->codeLen, instr = topInstrs, block = 0, i, j, pos;
+  uint8_t *w;
+  uint16_t h[4], e[2];
+  int k, m;
+  rio_givePool(vm, top); /* (the room the procs left, under the store, for their lines) */
+  w = c->pool;
+  for (m = 2; m < c->moduleCount; m++) { /* (each module's procs, as instructions: from the ones before them) */
+    rio_Module *md = &c->modules[m];
+    uint32_t from = topInstrs, to = topInstrs;
+    for (k = 0; k < md->procTo && k < vm->procCount; k++) {
+      uint32_t n = 0;
+      if (c->procDefs[k].packed && c->procDefs[k].defined != 2) rio_recordHead(c, k, h), n = h[0];
+      if (k < md->procFrom) from += n;
+      to += n;
+    }
+    md->procFrom = (uint16_t)from;
+    md->procTo = (uint16_t)to;
+  }
+  for (k = 0; k < vm->procCount; k++) { /* lines */
+    uint8_t *lines;
+    if (!c->procDefs[k].packed || c->procDefs[k].defined == 2) continue;
+    rio_recordHead(c, k, h);
+    lines = (uint8_t *)rio_recordUnits(c, k) + ((h[1] * 4u + 7u) & ~7u);
+    for (j = 0; j < h[2]; j++) {
+      if (c->poolCap - c->poolUsed < 4) rio_FAIL(, "out of compiler memory");
+      memcpy(e, lines + j * 4, 4);
+      e[0] = (uint16_t)(e[0] + instr);
+      c->poolCap -= 4;
+      memcpy(c->pool + c->poolCap, e, 4);
+      c->lineCount++;
+    }
+    instr += h[0];
+  }
+  for (k = 0; k < vm->procCount; k++) { /* their units, together at the top (oldest highest) */
+    uint32_t *u;
+    if (!c->procDefs[k].packed || c->procDefs[k].defined == 2) continue;
+    rio_recordHead(c, k, h);
+    u = rio_recordUnits(c, k);
+    w -= h[1] * 4u;
+    memmove(w, u, h[1] * 4u);
+    c->procDefs[k].end = h[1]; /* (its units, for now) */
+    block += h[1];
+  }
+  if (top + block > 65535) rio_FAIL(, "the program's code is too long"); /* (pcs are 16 bits) */
+  memmove(units + top, w, block * 4u);
+  for (i = top, j = top + block; i + 1 < j; i++, j--) { uint32_t t = units[i]; units[i] = units[j - 1]; units[j - 1] = t; }
+  for (k = 0, pos = top; k < vm->procCount; k++) {
+    rio_ProcDef *p = &c->procDefs[k];
+    uint32_t n = p->packed && p->defined != 2 ? p->end : 0, at;
+    for (i = pos, j = pos + n; i + 1 < j; i++, j--) { uint32_t t = units[i]; units[i] = units[j - 1]; units[j - 1] = t; }
+    p->entry = (uint16_t)pos;
+    p->end = (uint16_t)(pos + n);
+    for (at = pos; at < pos + n;) { /* (its wide jumps: from the program's start) */
+      uint32_t len = rio_unitsAt(units, at, pos + n);
+      if (len > 1) {
+        rio_Instr in;
+        memcpy(&in, units + at, sizeof in);
+        if (rio_isJump(in.op)) in.c = (uint16_t)(in.c + pos), memcpy(units + at, &in, sizeof in);
+      }
+      at += len;
+    }
+    pos += n;
+  }
+  vm->codeLen = vm->framedAt = pos;
+  c->storeBytes = 0;
 }
 
 /* Procs nothing can call are left out (docs/spec/host.md#unused-procs): a library's whole surface
@@ -921,6 +1170,30 @@ static void rio_dropUnused(rio_Vm *vm) {
   for (k = 0; k < vm->procCount; k++) c->procDefs[k].defined = c->procDefs[k].usedAsValue ? 1 : 2; /* (2: not called yet) */
   for (k = 0; k < c->symCount; k++)
     if (c->syms[k].kind == rio_SymKind_proc && rio_isHostName(c, &c->syms[k])) c->procDefs[c->syms[k].value].defined = 1;
+  if (c->packing) { /* (procs packed as they ended: called from the top-level code, then from the ones called) */
+    for (pc = 0; pc < n; pc++)
+      if (vm->code[pc].op == rio_Op_call && c->procDefs[vm->code[pc].c].defined == 2) c->procDefs[vm->code[pc].c].defined = 1;
+    do {
+      changed = 0;
+      for (k = vm->procCount - 1; k >= 0; k--) {
+        uint32_t at = 0, len;
+        rio_Instr in;
+        if (!c->procDefs[k].packed || c->procDefs[k].defined != 1) continue;
+        for (len = rio_packedLen(c, k); at < len;) {
+          at += rio_packedAt1(rio_recordUnits(c, k), at, len, &in);
+          if (in.op == rio_Op_call && c->procDefs[in.c].defined == 2) c->procDefs[in.c].defined = 1, changed = 1;
+        }
+      }
+    } while (changed && !rio_failed(vm));
+    for (k = 0; k < vm->procCount; k++)
+      if (rio_uncalled(vm, k) && c->procDefs[k].defined == 1 && !c->procDefs[k].packed && c->procDefs[k].entry == c->procDefs[k].end) rio_FAIL_FULL(, rio_Table_dropped, "a dropped proc called");
+    for (k = 0; k < vm->procCount && k < 1024; k++) /* (the room their big locals had: given back by compiling again) */
+      if (c->procDefs[k].defined == 2 && c->procDefs[k].bigBytes && !vm->skipBig) {
+        vm->dropBig[k / 32] |= 1u << (k % 32);
+        vm->droppedBig += c->procDefs[k].bigBytes;
+      }
+    return;
+  }
   do { /* each call from code that runs (the procs that may be dropped are in the code's order) */
     changed = 0;
     for (pc = n, j = vm->procCount - 1; pc-- > 0;) {
@@ -928,7 +1201,7 @@ static void rio_dropUnused(rio_Vm *vm) {
       if (vm->code[pc].op != rio_Op_call) continue;
       while (j >= 0 && (c->procDefs[j].usedAsValue || c->procDefs[j].entry > pc)) j--;
       if (j >= 0 && pc < c->procDefs[j].end && c->procDefs[j].defined == 2) continue; /* (in one not called yet) */
-      callee = &c->procDefs[rio_procAt(vm, vm->code[pc].c, vm->procCount)];
+      callee = &c->procDefs[vm->code[pc].c];
       if (callee->defined == 2) callee->defined = 1, changed = 1;
     }
   } while (changed && !rio_failed(vm));
@@ -967,7 +1240,7 @@ static void rio_dropUnused(rio_Vm *vm) {
   vm->codeLen = to;
   for (i = 0; i < to; i++) { /* jumps and calls (calls name their proc's entry, while compiling) */
     rio_Instr *in = &vm->code[i];
-    if (in->op != rio_Op_data && (rio_isJump(in->op) || in->op == rio_Op_call)) in->c = (uint16_t)rio_afterCuts(cuts, count, in->c);
+    if (in->op != rio_Op_data && rio_isJump(in->op)) in->c = (uint16_t)rio_afterCuts(cuts, count, in->c); /* (calls name procs by number: as they are) */
   }
   for (k = 0; k < vm->procCount; k++) {
     rio_ProcDef *p = &c->procDefs[k];
@@ -1000,7 +1273,7 @@ static void rio_finish(rio_Vm *vm) {
   rio_Export *x;
   uint32_t depth, firstFree;
   uint32_t i, n = 0, p, exportsAt, linesAt, procsAt, modulesAt, size, base, lineSize, codeSize = 0, codeAt = 0;
-  uint32_t moduleCount = (uint32_t)(c->moduleCount - 2), fileNamesAt;
+  uint32_t moduleCount = (uint32_t)(c->moduleCount - 2) * (c->packing ? 2u : 1u), fileNamesAt; /* (packed procs: a range of its top-level code, then of its procs) */
   int k;
   rio_dropUnused(vm);
   if (rio_failed(vm)) return;
@@ -1069,10 +1342,15 @@ static void rio_finish(rio_Vm *vm) {
     if (rio_bitGet(c->constIsString, i)) R[i].u = base + (R[i].u & 0x7FFFFFFFu);
   for (k = 0; k < vm->procCount; k++) rio_fillRuntimeProc(vm, (rio_Proc *)(void *)(c->pool + procsAt) + k, k);
   for (k = 2, p = fileNamesAt; k < c->moduleCount; k++) {
-    rio_ModuleCode *m = (rio_ModuleCode *)(void *)(c->pool + modulesAt) + (k - 2);
+    rio_ModuleCode *m = (rio_ModuleCode *)(void *)(c->pool + modulesAt) + (k - 2) * (c->packing ? 2 : 1);
     m->start = c->modules[k].codeStart;
     m->end = c->modules[k].codeEnd;
     m->fileAt = base + p;
+    if (c->packing) {
+      m[1].start = c->modules[k].procFrom;
+      m[1].end = c->modules[k].procTo;
+      m[1].fileAt = base + p;
+    }
     p += (uint32_t)strlen(c->names + c->modules[k].file) + 1;
   }
   vm->modulesAt = base + modulesAt;
@@ -1136,6 +1414,8 @@ static int rio_compileOnce(rio_Vm *vm, const char *src, uint32_t len, rio_Source
     return -1;
   }
   c = vm->compiler;
+  c->packing = (uint8_t)(vm->packProcs && inMem && !vm->checking && !vm->inRepl && vm->code == c->scratchCode); /* (plans/packed-procs.md) */
+  c->storeBytes = c->packedInstrs = 0;
   if (read || vm->sourceWindow) rio_carveWindow(vm); /* (a text read a part at a time: this one, or a loader's) */
   rio_setupCompiler(vm, 1);
   c->text.src = src;
@@ -1460,6 +1740,11 @@ static int rio_compileText(rio_Vm *vm, const char *src, uint32_t len, rio_Source
   vm->skipBig = 0;
   vm->droppedBig = 0;
   vm->hintMade = 0;
+#ifdef rio_PACK_PROCS_ALWAYS
+  vm->packProcs = 1; /* (testing: from the first try) */
+#else
+  vm->packProcs = 0; /* (as the code needs: rio_compileTry) */
+#endif
   memset(vm->dropBig, 0, sizeof vm->dropBig);
   r = rio_compileTry(vm, src, len, read, readData, scratch, size, lim);
   if (r || vm->checking || vm->droppedBig < 64 || inMem || vm->skipBig) { /* (skipBig: the measuring check's, already) */
@@ -1508,6 +1793,11 @@ static int rio_compileTry(rio_Vm *vm, const char *src, uint32_t len, rio_SourceF
       vm->retryLimits = 0;
       if (full == rio_Table_dropped) continue; /* (its procs dropped wrong: again, the tables as at first) */
     }
+    if (full == rio_Table_room && !vm->packProcs && !scratch && !vm->checking && !vm->inRepl) { /* (the code ran out of room: again, its
+                                                                                              procs packed as they end, plans/packed-procs.md) */
+      vm->packProcs = 1;
+      continue;
+    }
     if (full == rio_Table_dropped) { /* (a proc the measuring check found nothing calls, called: again, keeping them) */
       vm->skipBig = 0;
       memset(vm->dropBig, 0, sizeof vm->dropBig);
@@ -1551,8 +1841,12 @@ static int rio_compileTry(rio_Vm *vm, const char *src, uint32_t len, rio_SourceF
   }
   vm->retryLimits = 0;
   vm->retryAllowed = 0;
-  if (r && tries > 0 && (vm->retryQuiet || full == 0xff)) /* (tried again, still failing, unreported: as at first, reported) */
-    r = rio_compileOnce(vm, src, len, read, readData, scratch, size, 0, &full, &cap, &used);
+  if (r && tries > 0 && (vm->retryQuiet || full == 0xff)) { /* (tried again, still failing, unreported: reported, as the last
+                                                              try had it when its room ran out, the tables it grew filling
+                                                              it, not as at first: that one's table, full then, isn't why) */
+    rio_Limits last = cap;
+    r = rio_compileOnce(vm, src, len, read, readData, scratch, size, full == rio_Table_room ? &last : 0, &full, &cap, &used);
+  }
   vm->retryQuiet = 0;
   vm->keepPrivate = 0;
   return r;

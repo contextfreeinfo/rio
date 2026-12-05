@@ -157,12 +157,7 @@ void rio_codeFrames(rio_Vm *vm, int run) {
     if (which & 2) in->b = (uint16_t)(in->b + shift);
     if (which & 4) in->c = (uint16_t)(in->c + shift);
     if (rio_isJump(in->op)) in->c = (uint16_t)(run ? in->c * 2 : in->c / 2);
-    if (in->op != rio_Op_call) continue; /* calls: by proc number, or by entry */
-    if (!run) in->c = vm->procs[in->c].entry;
-    else {
-      for (j = 0; j < vm->procCount && (j < vm->framedProcs ? vm->procs[j].entry / 2u : vm->procs[j].entry) != in->c; j++) {}
-      in->c = (uint16_t)j;
-    }
+    /* (calls name their proc by number in either form) */
   }
   if (run) { /* the new procs, into units */
     for (j = vm->framedProcs; j < vm->procCount; j++) { vm->procs[j].entry *= 2; vm->procs[j].end *= 2; }
@@ -287,7 +282,6 @@ uint32_t rio_unpackInto(rio_Vm *vm, rio_Instr *buf, uint16_t *unitOf, uint16_t (
     if (which & 2) in->b = (uint16_t)(in->b - shift);
     if (which & 4) in->c = (uint16_t)(in->c - shift);
     if (rio_isJump(in->op)) in->c = (uint16_t)rio_indexOfUnit(unitOf, n + 1, in->c);
-    if (in->op == rio_Op_call) in->c = vm->procs[in->c].entry;
   }
   return n;
 }

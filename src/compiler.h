@@ -98,6 +98,7 @@ typedef struct {
   uint16_t dir, dirLen; /* where its own local imports and includes start */
   uint16_t file;        /* a 0-terminated name for error messages */
   uint16_t codeStart, codeEnd;
+  uint16_t procFrom, procTo; /* the procs it declared (packed procs: their code's range, at the end) */
   uint8_t isPackage, state, isInclude;
   uint8_t declsOnly; /* a check takes only its declarations (rio_Source's declsOnly) */
   uint8_t endsCheck; /* a check ends with it (rio_Source's endsCheck) */
@@ -137,6 +138,8 @@ typedef struct {
                               be a value: that could recurse) */
   uint8_t changesParams : 1; /* it may change a by-address parameter (rio_noteChange): its callers copy what
                                 they pass it */
+  uint8_t packed : 1;  /* packed as it ended, its code in the store (plans/packed-procs.md): entry is where its
+                          record's top is, in 8s down from the store's top, till the end lays it out */
   uint8_t usedAsValue; /* bit 1: used as a proc value; bit 2: declared a callback (name :: callback proc), so it may be */
   uint16_t optional;   /* how many of its last parameters are optional (name?: T): left out, they're zero */
   /* a generic proc, proc[T, U](...): its type parameters, types firstTypeParam on; each a hidden last
@@ -418,6 +421,9 @@ typedef struct rio_Compiler {
   int16_t unreachable;    /* the code here can't run: after a return, break or continue (rio_Flow) */
   uint16_t *slotMap;      /* old slot -> new slot, while sharing frames; the dropped procs' code, before */
   uint32_t codeHigh;      /* the instructions compiling made, before unused procs were dropped */
+  uint8_t packing;        /* procs packed as they end (plans/packed-procs.md): a compile in mem, not a REPL's or a check */
+  uint32_t storeBytes;    /* their store, at the top of the code's room (below the pool), growing down */
+  uint32_t packedInstrs;  /* the instructions they had */
   rio_Instr *scratchCode; /* the code while compiling, when it ends up in mem */
   rio_FfiDef ffi[rio_MAX_FFI];
   uint8_t *pool;          /* string pool: the rest of scratch */
@@ -575,6 +581,8 @@ void rio_emitData(rio_Vm *vm, int a, uint32_t size);
 int rio_label(rio_Vm *vm);
 int rio_jumpListAdd(rio_Vm *vm, int list, int jump);
 void rio_patchJumps(rio_Vm *vm, int list, int to);
+void rio_packProc(rio_Vm *vm, int k, int skip); /* (compile.c: a proc packed as it ends) */
+int rio_moreCode(rio_Vm *vm); /* (codegen.c: more room for code, from the pool's free middle: 0 if there's none) */
 int rio_allocSlots(rio_Vm *vm, int n);
 uint32_t rio_allocHigh(rio_Vm *vm, uint32_t bytes);
 int rio_findConsts(rio_Vm *vm, const uint32_t *values, int n, int addrBits);

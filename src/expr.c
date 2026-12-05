@@ -1242,7 +1242,7 @@ static void rio_finishCall(rio_Vm *vm, rio_PendingOp *m) {
       rio_emit(vm, rio_Op_mov, (int)(p->resultAt / 4), rio_toAddrSlot(vm, &room), 0);
       c->valueCount = m->valueBase;
       rio_noteCall(vm, (int)(p - c->procDefs));
-      rio_emit(vm, rio_Op_call, 0, 0, p->entry);
+      rio_emit(vm, rio_Op_call, 0, 0, (uint16_t)(p - c->procDefs)); /* (by its number) */
       if (p->callsValues) rio_callsValues(vm);
       c->freeSlot = end; /* (the room kept, if it's temporaries) */
       if (rio_bitGet(c->staticResults, (uint32_t)m->b)) resultLocal = resultFrom = 0;
@@ -1252,7 +1252,7 @@ static void rio_finishCall(rio_Vm *vm, rio_PendingOp *m) {
     }
     c->valueCount = m->valueBase;
     rio_noteCall(vm, (int)(p - c->procDefs));
-    rio_emit(vm, rio_Op_call, 0, 0, p->entry);
+    rio_emit(vm, rio_Op_call, 0, 0, (uint16_t)(p - c->procDefs)); /* (by its number) */
     if (p->callsValues) rio_callsValues(vm);
     c->freeSlot = m->freeAtStart;
     if (p->resultType == rio_TypeId_void) {

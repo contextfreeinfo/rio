@@ -93,6 +93,11 @@ jobs:
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --target rio
           python3 tests/difftest.py build/rio gcc 300 ${{ github.run_number }}
+      - name: The same, and the whole suite, with every compile's procs packed as they end (plans/packed-procs.md)
+        run: |
+          cmake -S . -B build-pack -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS=-Drio_PACK_PROCS_ALWAYS && cmake --build build-pack
+          (cd build-pack && ctest --output-on-failure)
+          python3 tests/difftest.py build-pack/rio gcc 300 ${{ github.run_number }}
       - name: Keep what the fuzzer found
         if: failure()
         uses: actions/upload-artifact@v4

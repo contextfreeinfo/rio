@@ -121,13 +121,6 @@ static const char *rio_procName(rio_Aot *a, int proc) {
   return b;
 }
 
-static int rio_procAtPc(rio_Aot *a, int pc) {
-  int i;
-  for (i = 0; i < a->vm->procCount; i++)
-    if (a->vm->procs[i].entry == pc && a->vm->procs[i].end > pc) return i; /* (not a dropped one, empty) */
-  return -1;
-}
-
 /* ------------------------------------------------------------------ instructions */
 
 #define rio_V(s, view) rio_operand(a, s, view)
@@ -368,7 +361,7 @@ static void rio_instruction(rio_Aot *a, int pc) {
     rio_print(a, "{ uint32_t v_ = %s, e_ = %s, k_ = %s; if ((int32_t)k_ > 0 ? e_ - v_ >= k_ : v_ - e_ >= 0u - k_) { %s = v_ + k_; goto L%d; } }\n",
               rio_V(A, 'u'), rio_V(B, 'u'), rio_V(B + 1, 'u'), rio_V(A, 'u'), C);
     break;
-  case rio_Op_call: rio_print(a, "%s();\n", rio_procName(a, rio_procAtPc(a, C))); break;
+  case rio_Op_call: rio_print(a, "%s();\n", rio_procName(a, C)); break; /* (by its number) */
   case rio_Op_calli: { /* through a proc value: the tables say where its parameters go */
     int i;
     rio_print(a, "{ uint32_t f_ = %s - 1u; if (f_ >= %du) rio_RT_ERROR(\"this proc value isn't set\"); ", rio_V(A, 'u'), vm->procCount);
