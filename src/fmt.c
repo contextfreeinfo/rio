@@ -5,7 +5,7 @@
    doesn't compile yet (an editor's, as it's saved).
 
    Indents come from a line's own words: if, for and switch open a block (without do); so does a proc
-   (name :: proc, static proc or callback proc), a struct, enum or union, an if or switch giving a value
+   (name :: proc, static proc, callback proc or native proc), a struct, enum or union, an if or switch giving a value
    (x := if ...), and a line ending in do; end closes one, and else and case sit back a step. A line
    going on (inside brackets, a string's next line, or after an operator or a comma at the end of the one
    before) keeps its place relative to its statement's start, wherever that moves, but at least 2 in
@@ -185,9 +185,9 @@ static void rio_fmtBlocks(const char *p, const char *end, int *back, int *after)
       label = 1; /* outer: for ... */
     if (rio_fmtIs(&t, "do")) hasDo = 1;
     if (afterColons == 0 && (rio_fmtIs(&t, "struct") || rio_fmtIs(&t, "enum") || rio_fmtIs(&t, "union"))) opens = 1;
-    if (afterColons >= 0) { /* name :: proc, :: static proc, :: callback proc */
+    if (afterColons >= 0) { /* name :: proc, :: static proc, :: callback proc, :: native proc */
       if (rio_fmtIs(&t, "proc")) opens = 1;
-      afterColons = rio_fmtIs(&t, "static") || rio_fmtIs(&t, "callback") ? afterColons + 1 : -2;
+      afterColons = rio_fmtIs(&t, "static") || rio_fmtIs(&t, "callback") || rio_fmtIs(&t, "native") ? afterColons + 1 : -2;
     }
     if (afterColons == -1 && rio_fmtIs(&t, "::")) afterColons = 0;
     if (n >= 1 && ((rio_fmtIs(&t, "if") && !sawIf++) || (rio_fmtIs(&t, "switch") && !sawSwitch++)) &&

@@ -9,7 +9,7 @@
   ],
   "surroundingPairs": [["{", "}"], ["[", "]"], ["(", ")"], ["\"", "\""]],
   "indentationRules": {
-    "increaseIndentPattern": "^\\s*(if|for|switch|else|case)\\b(?!.*\\bdo\\b).*$|::\\s*(static\\s+|callback\\s+)?(proc|struct|enum|union)\\b(?!.*\\bdo\\b).*$|\\bdo\\s*(#.*)?$",
+    "increaseIndentPattern": "^\\s*(if|for|switch|else|case)\\b(?!.*\\bdo\\b).*$|::\\s*(static\\s+)?(callback\\s+|native\\s+)?(proc|struct|enum|union)\\b(?!.*\\bdo\\b).*$|\\bdo\\s*(#.*)?$",
     "decreaseIndentPattern": "^\\s*(end|else|case)\\b"
   },
   "wordPattern": "[A-Za-z_][A-Za-z0-9_]*"

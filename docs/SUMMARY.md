@@ -34,6 +34,6 @@
 - [Memory and limits](guide/memory.md)
 - [Images](guide/images.md)
 - [C output](guide/c-output.md)
-- [Native loops on ARM](guide/native.md)
+- [Native procs on ARM](guide/native.md)
 - [Performance](guide/performance.md)
 - [Source layout](guide/source.md)

@@ -800,6 +800,23 @@ int main(void) {
     }
 #endif
   }
+  { /* long strings, few names, in a room they fit once its tables are as the program uses them: the first try
+       (its tables a share of the room) runs out of room in a string, and that's a room filling as any other:
+       compiled again, sized as measured (Rinc's Maps, its many messages, 2026-12-05) */
+    static char src[96 << 10];
+    static unsigned char room[120 << 10]; /* (60 KB of strings: it fits from 108 KB; at first, 144) */
+    int len = 0, i, j;
+    for (i = 0; i < 300; i++) {
+      len += sprintf(src + len, "s%d := \"", i);
+      for (j = 0; j < 200; j++) src[len++] = (char)('a' + (i + j) % 26);
+      len += sprintf(src + len, "\"\n");
+    }
+    len += sprintf(src + len, "if s%d.len() != 200 do log(0)\n", 299);
+    rio_init(&vm, room, sizeof room, 0, 0);
+    n++;
+    if (rio_compile(&vm, src, (uint32_t)len)) { printf("FAIL long strings in a room they fit, sized: %s\n", rio_error(&vm)); fails++; }
+    else if (rio_run(&vm)) { printf("FAIL long strings, run: %s\n", rio_error(&vm)); fails++; }
+  }
   { /* an error past a table that filled, in a room too small to grow it: a program that fits only with its
        unused procs dropped (as the dropped procs' case above), which needs a check finding no error. With
        one, the check's error is said, at its line, once: not the table that filled, after compiling again

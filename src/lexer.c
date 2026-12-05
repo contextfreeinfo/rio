@@ -431,7 +431,8 @@ void rio_lex(rio_Vm *vm, rio_Token *t) {
         out[n++] = (uint8_t)ch;
         if (escaped || (ch != ' ' && ch != '\t' && ch != '\r')) kept = n; /* (what an open line keeps) */
       }
-      if (n >= room) {
+      if (n >= room) { /* (the room full: compiled again, the code packed, the tables as they were used) */
+        if (vm->compiler && !vm->compiler->full && vm->errorKind == rio_ErrorKind_none) vm->compiler->full = rio_Table_room;
         rio_failAt(vm, t->line, t->col, 1, "out of compiler memory");
         t->kind = rio_Tok_eof;
         t->len = 0;

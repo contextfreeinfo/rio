@@ -237,6 +237,18 @@ In this order:
   compiles, on every machine (its reason and line if it can't be: docs/guide/native.md); memory reads
   and writes allowed; the JIT compiles them first, and runs out of room for one as an error. Left: a
   native loop (a loop marked so, in a proc that isn't), and the `-m` report below.
+- **Done (2026-12-12): only native procs native.** The JIT compiles what's declared `native proc` and
+  nothing else (it took every loop and proc that qualified before): code that was native by coincidence
+  could get slower as code was added, and nothing said so (the user).
+- **`native proc` on other machines** (the user, 2026-12-12): native code for ARM64, x64 and WebAssembly
+  too, as Thumb-2 has it now. Where a JIT can't run (iOS's apps), the C backend's ahead-of-time code
+  instead. Until then a native proc is bytecode there, as it is on the desktop.
+- **`native` as a name** (the user, 2026-12-12): `native :: 4` and `a :: native + 1` work (it's a word only
+  before `proc`, after `::`); worth a look whether a constant or proc called native reads badly, and
+  whether any other spelling of a declaration could collide.
+- **Considered, no: a whole program compiled to Thumb-2** (the user, 2026-12-12). Faster, but native code
+  is about 4.3 times its bytecode's size, so an app's 256 KB would hold far less of it; native procs
+  for the hot code, bytecode for the rest, keep both.
 - **Modules loaded while running** (the user, 2026-12-12): a big game keeping some of its logic on disk
   and swapping it in, a level's at a time, as it can its data. A module compiled apart (its own image),
   loaded into a room the program sets aside, its exported procs called through a table (as proc values

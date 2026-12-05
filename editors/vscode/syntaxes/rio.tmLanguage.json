@@ -13,7 +13,7 @@
     { "name": "string.quoted.single.rio", "match": "'(\\\\.|[^'\\\\])'" },
     { "name": "constant.language.rio", "match": "\\b(true|false|nil)\\b" },
     { "name": "keyword.control.rio", "match": "\\b(if|else|for|in|end|return|break|continue|switch|case|do|by|import|include)\\b" },
-    { "name": "keyword.other.rio", "match": "\\b(proc|struct|enum|union|static|callback|host)\\b" },
+    { "name": "keyword.other.rio", "match": "\\b(proc|struct|enum|union|static|callback|native|host)\\b" },
     { "name": "keyword.operator.word.rio", "match": "\\b(and|or|not|is)\\b" },
     { "name": "constant.numeric.rio", "match": "\\b(0x[0-9A-Fa-f_]+|0b[01_]+|[0-9][0-9_]*(\\.[0-9][0-9_]*)?([eE][-+]?[0-9]+)?)\\b" },
     { "name": "entity.name.type.rio", "match": "\\b[A-Z][A-Za-z0-9_]*\\b" },

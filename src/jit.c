@@ -11,7 +11,9 @@
    bytecode, a proc's first instruction becomes rio_Op_jit too, and its code returns the position of one of
    its rets. Around a call, slots held in registers go back to memory and are loaded again after. Log and
    most math go to rio_jitOp in C; sqrt, abs (and floor and ceil, on ARMv8) are instructions.
-   Elsewhere rio_jit compiles nothing. */
+   Elsewhere rio_jit compiles nothing. Only procs declared native are compiled (name :: native proc): the
+   code that's native is what the program says, so adding code never makes something slower by leaving
+   it out (the loops and procs that qualified were compiled by themselves before, 2026-12-12). */
 #include <stddef.h>
 #include "internal.h"
 
@@ -911,9 +913,10 @@ static int rio_jitAll(rio_Vm *vm) {
   g.constCap = vm->constCount; /* (starting data, after the constants, changes) */
   g.vm = vm;
   vm->jitCount = 0;
-  /* procs, callees first (they're defined before use, but a pass may leave one for the next): those declared
-     native first of all, memory or not (rio_nativeWhyNot checked them as they compiled), and their room an
-     error if it's run out */
+  /* the procs declared native (name :: native proc), callees first (they're defined before use, but a pass
+     may leave one for the next), memory or not (rio_nativeWhyNot checked them as they compiled), their room
+     an error if it's run out. Only those: nothing else is compiled by coincidence, to run slower when more
+     code is added (the user, 2026-12-12) */
   for (;;) {
     int more = 0, i;
     for (i = 0; i < vm->procCount && vm->jitCount < rio_JIT_MAX_NATIVE; i++) {
@@ -933,45 +936,6 @@ static int rio_jitAll(rio_Vm *vm) {
       more = 1;
     }
     if (!more || count < 0) break;
-  }
-  for (;;) {
-    int more = 0, i;
-    if (count < 0) break;
-    for (i = 0; i < vm->procCount && vm->jitCount < rio_JIT_MAX_NATIVE; i++) {
-      int memory;
-      first = vm->procs[i].entry;
-      last = (uint32_t)vm->procs[i].end - 1u;
-      /* (a proc that's just its ret: nothing to gain, and its native code would carry on at the ret, its own
-         entry, which becomes the jit op: around and around for ever) */
-      if (vm->procs[i].end <= first || last <= first || code[last].op != rio_Op_ret || last - first + 1 > rio_JIT_MAX_LEN) continue;
-      for (k = 0; k < vm->jitCount && !(first <= g.ranges[k][1] && last >= g.ranges[k][0]); k++) {} /* overlaps one done? */
-      if (k < vm->jitCount || !rio_jitCompilable(vm, code, first, last, &memory, rio_isNativeProc, &g) || memory)
-        continue; /* (memory ops would keep all its slots out of registers: its loops do better alone) */
-      if (rio_addNative(&g, first, last, 1)) continue;
-      count++;
-      more = 1;
-    }
-    if (!more) break;
-  }
-  /* loops, biggest first: a loop inside one already compiled is part of it */
-  while (vm->jitCount < rio_JIT_MAX_NATIVE) {
-    uint32_t bestFirst = 0, bestLast = 0, best = 0;
-    for (pc = 0; pc < vm->codeLen; pc++) {
-      int memory;
-      if (!rio_isJump(code[pc].op) || code[pc].c > pc) continue; /* a backward jump closes a loop */
-      first = code[pc].c;
-      last = pc;
-      if (last - first + 1 <= best || last - first + 1 > rio_JIT_MAX_LEN) continue;
-      for (k = 0; k < vm->jitCount && !(first >= g.ranges[k][0] && last <= g.ranges[k][1]); k++) {} /* inside one done? */
-      if (k < vm->jitCount) continue;
-      if (!rio_jitCompilable(vm, code, first, last, &memory, rio_isNativeProc, &g)) continue;
-      bestFirst = first;
-      bestLast = last;
-      best = last - first + 1;
-    }
-    if (!best) break;
-    if (rio_addNative(&g, bestFirst, bestLast, 0)) break; /* out of room: the rest stays bytecode */
-    count++;
   }
   /* back to the packed code: each native entry's first instruction becomes rio_Op_jit (short, if it was) */
   rio_procsInUnits(vm, (const uint16_t (*)[2])kept);
@@ -1073,38 +1037,6 @@ int rio_jitPlan(rio_Vm *vm, uint8_t *native) {
         !rio_jitCompilable(vm, code, first, last, &memory, rio_planNativeProc, &p))
       continue;
     ranges[p.count][0] = (uint16_t)first; ranges[p.count][1] = (uint16_t)last; isProc[p.count++] = 1;
-  }
-  for (;;) {
-    int more = 0, i;
-    for (i = 0; i < vm->procCount && p.count < rio_JIT_MAX_NATIVE; i++) {
-      int memory;
-      first = vm->procs[i].entry;
-      last = (uint32_t)vm->procs[i].end - 1u;
-      /* (a proc that's just its ret: nothing to gain, and its native code would carry on at the ret, its own
-         entry, which becomes the jit op: around and around for ever) */
-      if (vm->procs[i].end <= first || last <= first || code[last].op != rio_Op_ret || last - first + 1 > rio_JIT_MAX_LEN) continue;
-      for (k = 0; k < (uint32_t)p.count && !(first <= ranges[k][1] && last >= ranges[k][0]); k++) {}
-      if (k < (uint32_t)p.count || rio_planStarts(&p, first, last) || !rio_jitCompilable(vm, code, first, last, &memory, rio_planNativeProc, &p) || memory) continue;
-      ranges[p.count][0] = (uint16_t)first; ranges[p.count][1] = (uint16_t)last; isProc[p.count++] = 1;
-      more = 1;
-    }
-    if (!more) break;
-  }
-  while (p.count < rio_JIT_MAX_NATIVE) {
-    uint32_t bestFirst = 0, bestLast = 0, best = 0;
-    for (pc = 0; pc < n; pc++) {
-      int memory;
-      if (!rio_isJump(code[pc].op) || code[pc].c > pc) continue;
-      first = code[pc].c;
-      last = pc;
-      if (last - first + 1 <= best || last - first + 1 > rio_JIT_MAX_LEN) continue;
-      for (k = 0; k < (uint32_t)p.count && !(first >= ranges[k][0] && last <= ranges[k][1]); k++) {}
-      if (k < (uint32_t)p.count || rio_planStarts(&p, first, last)) continue;
-      if (!rio_jitCompilable(vm, code, first, last, &memory, rio_planNativeProc, &p)) continue;
-      bestFirst = first; bestLast = last; best = last - first + 1;
-    }
-    if (!best) break;
-    ranges[p.count][0] = (uint16_t)bestFirst; ranges[p.count][1] = (uint16_t)bestLast; isProc[p.count++] = 0;
   }
   rio_procsInUnits(vm, (const uint16_t (*)[2])kept);
   vm->code = packed;

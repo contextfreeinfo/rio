@@ -36,6 +36,8 @@ static const Case cases[] = {
    "P :: struct\n  x: Int\nend\nE :: enum\n  a\nend\nU :: union\n  Int\nend\n"},
   {"g :: static proc()\nend\nh :: callback proc()\nend\nk :: host proc()\nn := 1\n",
    "g :: static proc()\nend\nh :: callback proc()\nend\nk :: host proc()\nn := 1\n"},
+  {"f :: native proc(x: Int) -> Int\ny := x\nreturn y\nend\nP.g :: static native proc()\nend\n", /* (native proc: a body, indented) */
+   "f :: native proc(x: Int) -> Int\n  y := x\n  return y\nend\nP.g :: static native proc()\nend\n"},
   {"if a do b()\nfor i in 0..<3 do log(i)\nn := 1\n", "if a do b()\nfor i in 0..<3 do log(i)\nn := 1\n"},
   {"x := if a\n1\nelse\n2\nend\ny := switch k\ncase 1\n2\nend\n", "x := if a\n  1\nelse\n  2\nend\ny := switch k\ncase 1\n  2\nend\n"},
   {"r :: proc() -> Int do return 1\nn := 1\n", "r :: proc() -> Int do return 1\nn := 1\n"},
@@ -94,7 +96,7 @@ static uint32_t next(void) {
 /* a run of Rio's tokens (and some that aren't), with random spaces and lines */
 static uint32_t makeSoup(void) {
   static const char *const words[] = {"x", "Int", "end", "if", "else", "for", "in", "do", "switch", "case", "proc",
-    "struct", "enum", "union", "return", "not", "and", "or", "is", "nil", "static", "callback", "host", "by", "import",
+    "struct", "enum", "union", "return", "not", "and", "or", "is", "nil", "static", "callback", "native", "host", "by", "import",
     "1", "0x1F", "2.5", "1e-3", "1_000", "'a'", "'\\n'", "'", "\"s\"", "\"a b\"", "\"open", "\"\\\"", "# note", "::",
     ":=", "=", "==", "!=", "<", "<=", ">", ">=", "<<", ">>", ">>>", "<<=", ">>=", ">>>=", "->", "+", "-", "*", "/",
     "%", "&", "|", "^", "~", "!", "&&", "||", "+=", "-=", "*=", ".", "..<", "..=", "..", ",", ":", ";", "?", "(", ")",

@@ -932,7 +932,7 @@ void rio_packProc(rio_Vm *vm, int k, int skip) {
   if ((!lines || (memcpy(e, c->pool + c->poolCap + (lines - 1) * 4, 4), e[0] != from)) && lines < c->lineCount) {
     /* (no line of its own at its start, as a one-line proc's on the line before's: that line, made its own) */
     memcpy(e, c->pool + c->poolCap + lines * 4, 4);
-    if (c->poolCap - c->poolUsed < 4) rio_FAIL(, "out of compiler memory");
+    if (c->poolCap - c->poolUsed < 4) rio_FAIL_FULL(, rio_Table_room, "out of compiler memory");
     memmove(c->pool + c->poolCap - 4, c->pool + c->poolCap, lines * 4);
     e[0] = (uint16_t)from;
     c->poolCap -= 4;
@@ -1096,7 +1096,7 @@ static void rio_placePacked(rio_Vm *vm, uint32_t topInstrs) {
     rio_recordHead(c, k, h);
     lines = (uint8_t *)rio_recordUnits(c, k) + ((h[1] * 4u + 7u) & ~7u);
     for (j = 0; j < h[2]; j++) {
-      if (c->poolCap - c->poolUsed < 4) rio_FAIL(, "out of compiler memory");
+      if (c->poolCap - c->poolUsed < 4) rio_FAIL_FULL(, rio_Table_room, "out of compiler memory");
       memcpy(e, lines + j * 4, 4);
       e[0] = (uint16_t)(e[0] + instr);
       c->poolCap -= 4;
@@ -1290,7 +1290,7 @@ static void rio_finish(rio_Vm *vm) {
   for (k = 0; k < c->symCount; k++) {
     rio_Symbol *y = &c->syms[k];
     if (!rio_isHostName(c, y)) continue;
-    if (y->nameLen > c->poolCap - p) rio_FAIL(, "out of compiler memory");
+    if (y->nameLen > c->poolCap - p) rio_FAIL_FULL(, rio_Table_room, "out of compiler memory");
     memcpy(c->pool + p, c->names + y->name, y->nameLen);
     p += y->nameLen;
     n++;
@@ -1298,7 +1298,7 @@ static void rio_finish(rio_Vm *vm) {
   fileNamesAt = p;
   for (k = 2; k < c->moduleCount; k++) {
     uint32_t len = (uint32_t)strlen(c->names + c->modules[k].file) + 1;
-    if (len > c->poolCap - p) rio_FAIL(, "out of compiler memory");
+    if (len > c->poolCap - p) rio_FAIL_FULL(, rio_Table_room, "out of compiler memory");
     memcpy(c->pool + p, c->names + c->modules[k].file, len);
     p += len;
   }
@@ -1317,7 +1317,7 @@ static void rio_finish(rio_Vm *vm) {
   procsAt = rio_align4(linesAt + lineSize);
   modulesAt = rio_align4(procsAt + (uint32_t)vm->procCount * (uint32_t)sizeof(rio_Proc));
   size = modulesAt + moduleCount * (uint32_t)sizeof(rio_ModuleCode);
-  if (linesAt > c->poolCap || size > c->lineTableTop) rio_FAIL(, "out of compiler memory");
+  if (linesAt > c->poolCap || size > c->lineTableTop) rio_FAIL_FULL(, rio_Table_room, "out of compiler memory");
   if (vm->top < size || ((vm->top - size) & ~3u) < c->slotHigh * 4) rio_FAIL(, "out of memory");
   base = (vm->top - size) & ~3u;
   if (vm->code == c->scratchCode) { /* the code lives in mem: just below the block */
@@ -1445,6 +1445,7 @@ static int rio_compileOnce(rio_Vm *vm, const char *src, uint32_t len, rio_Source
     used->consts = vm->constCount;
     used->slots = c->slotHigh;
     used->modules = (uint32_t)c->moduleCount;
+    used->code = (c->codeHigh ? c->codeHigh : vm->codeLen) + c->packedInstrs; /* (its instructions: the slots' map packs them too) */
   }
   if (!rio_failed(vm) && !vm->checking) {
     rio_makeHint(vm, &c->limits); /* (before finishing: its room's the program's after) */
@@ -1831,8 +1832,10 @@ static int rio_compileTry(rio_Vm *vm, const char *src, uint32_t len, rio_SourceF
     rio_NEXT(params, params);
     rio_NEXT(consts, consts);
 #undef rio_NEXT
-    /* (the slots' map is kept as it was: packing the code uses it too, 3 bytes each 8 instructions) */
-    next.slots = full == rio_Table_slots ? cap.slots * 2 : cap.slots;
+    /* (the slots' map as the try used it too, as the other tables: what it doesn't use is the code's and the
+       strings' room; packing the code uses it as well, 3 bytes each 8 instructions, so never less than that) */
+    next.slots = rio_nextCap(cap.slots, used.slots, full == rio_Table_slots);
+    if (next.slots < (used.code / 8 + 1) * 3 / 2 + 16) next.slots = (used.code / 8 + 1) * 3 / 2 + 16;
     next.blocks = full == rio_Table_blocks ? cap.blocks * 2 : cap.blocks;
     next.exprDepth = full == rio_Table_expr ? cap.exprDepth * 2 : cap.exprDepth;
     next.modules = full == rio_Table_modules ? cap.modules * 2 : cap.modules;
