@@ -255,6 +255,14 @@ In this order:
 - **Done (2026-12-05): only native procs native.** The JIT compiles what's declared `native proc` and
   nothing else (it took every loop and proc that qualified before): code that was native by coincidence
   could get slower as code was added, and nothing said so (the user).
+- **Done (2026-12-05): finishing out of room, tried again; shrunk before packed.** A compile whose
+  finishing step ran short of room (its line table and exports into the pool) wasn't tried again, as a
+  room filling while compiling is: now it is, its use noted for the next try. And a room filling is
+  first tried again with the tables as that try used them (the measuring check's slots were three times
+  what Music used: about 15 KB the code and strings could have), and only then with procs packed as they
+  end (which needs more slots: tried first, it ran Music out of memory). Shown by Studio's Music, Recent
+  and Snippet tests (failing before, passing after); a Rio test of its own to come with the Friday
+  compiler, which replaces this sizing.
 - **Done (2026-12-05): native procs' errors say what.** "this can't be native code" now says what it is,
   at its line (a whole array or struct copied or made at once, math on whole arrays, strings, a list
   grown, a Blob packed, a proc value called, an enum named, an assert, a host proc), and what to do

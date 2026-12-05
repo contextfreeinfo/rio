@@ -1400,6 +1400,19 @@ static int rio_compileText(rio_Vm *vm, const char *src, uint32_t len, rio_Source
                            const rio_Limits *lim);
 static void rio_findUncalled(rio_Vm *vm);
 static void rio_makeHint(rio_Vm *vm, const rio_Limits *lim);
+/* what a try had (cap) and used: the next try's sizes come from them */
+static void rio_noteUse(rio_Vm *vm, const rio_Compiler *c, rio_Limits *cap, rio_Limits *used) {
+  *cap = c->limits;
+  *used = c->high;
+  used->types = (uint32_t)c->typeCount;
+  used->fields = (uint32_t)c->fieldCount;
+  used->procs = (uint32_t)vm->procCount;
+  used->params = (uint32_t)c->paramCount;
+  used->consts = vm->constCount;
+  used->slots = c->slotHigh;
+  used->modules = (uint32_t)c->moduleCount;
+  used->code = (c->codeHigh ? c->codeHigh : vm->codeLen) + c->packedInstrs; /* (its instructions: the slots' map packs them too) */
+}
 static int rio_compileOnce(rio_Vm *vm, const char *src, uint32_t len, rio_SourceFn read, void *readData, void *scratch, uint32_t size,
                            const rio_Limits *lim, uint8_t *full, rio_Limits *cap, rio_Limits *used) {
   int inMem = !scratch;
@@ -1435,22 +1448,17 @@ static int rio_compileOnce(rio_Vm *vm, const char *src, uint32_t len, rio_Source
   if (!rio_failed(vm)) rio_emit(vm, rio_Op_halt, 0, 0, 0);
   *full = rio_failed(vm) ? c->full : 0;
   if (vm->checking && vm->calls && !rio_failed(vm)) rio_findUncalled(vm);
-  if (*full || vm->checking) { /* (what this try had and used: the next is sized from them; a check's, exactly) */
-    *cap = c->limits;
-    *used = c->high;
-    used->types = (uint32_t)c->typeCount;
-    used->fields = (uint32_t)c->fieldCount;
-    used->procs = (uint32_t)vm->procCount;
-    used->params = (uint32_t)c->paramCount;
-    used->consts = vm->constCount;
-    used->slots = c->slotHigh;
-    used->modules = (uint32_t)c->moduleCount;
-    used->code = (c->codeHigh ? c->codeHigh : vm->codeLen) + c->packedInstrs; /* (its instructions: the slots' map packs them too) */
-  }
+  if (*full || vm->checking) rio_noteUse(vm, c, cap, used); /* (what this try had and used: the next is sized from them; a check's, exactly) */
   if (!rio_failed(vm) && !vm->checking) {
     rio_makeHint(vm, &c->limits); /* (before finishing: its room's the program's after) */
     rio_finish(vm);
     if (rio_failed(vm) && !*full) *full = c->full; /* (a hint's procs found called, as finishing finds: again; its tables are there still: it fails before moving them) */
+    if (rio_failed(vm) && *full == rio_Table_room && vm->retryAllowed) { /* (finishing out of room, as a big app's can be: tried
+                                                                            again as the compile's own room filling is, its use noted,
+                                                                            not reported yet) */
+      rio_noteUse(vm, c, cap, used);
+      vm->retryQuiet = 1;
+    }
   }
   if (vm->errorKind != rio_ErrorKind_none) { /* (not c->failed: rio_finish's moves may have written over c, overlaid
                                               on mem; it fails, if it does, before them) */
@@ -1767,7 +1775,7 @@ static int rio_compileTry(rio_Vm *vm, const char *src, uint32_t len, rio_SourceF
   rio_Limits cap, used, next;
   uint8_t full = 0, grown = 0;
   int r, tries;
-  int hinted = 0, measure = 1; /* (measure: the next table filling measured, by a check) */
+  int hinted = 0, measure = 1, shrunk = 0; /* (measure: the next table filling measured, by a check; shrunk: tried once with the tables as used, the room having filled) */
   if (lim) return rio_compileOnce(vm, src, len, read, readData, scratch, size, lim, &full, &cap, &used);
   vm->retryAllowed = 1;
   vm->retryLimits = 0;
@@ -1798,10 +1806,13 @@ static int rio_compileTry(rio_Vm *vm, const char *src, uint32_t len, rio_SourceF
       vm->retryLimits = 0;
       if (full == rio_Table_dropped) continue; /* (its procs dropped wrong: again, the tables as at first) */
     }
-    if (full == rio_Table_room && !vm->packProcs && !scratch && !vm->checking && !vm->inRepl) { /* (the code ran out of room: again, its
-                                                                                              procs packed as they end, plans/packed-procs.md) */
-      vm->packProcs = 1;
-      continue;
+    if (full == rio_Table_room && !vm->packProcs && !scratch && !vm->checking && !vm->inRepl) { /* (the room ran out: first again
+                                                                                                with the tables as this try used them (below),
+                                                                                                their spare room the code's and the strings';
+                                                                                                filling again, its procs packed as they end too,
+                                                                                                plans/packed-procs.md, which needs more slots) */
+      if (shrunk) vm->packProcs = 1;
+      shrunk = 1;
     }
     if (full == rio_Table_dropped) { /* (a proc the measuring check found nothing calls, called: again, keeping them) */
       vm->skipBig = 0;
