@@ -20,6 +20,21 @@ change that would break existing source goes here first, since programs already 
 Rinc's and Studio's apps, would change with it.
 
 ## Next
+- **Friday 2026-12-11: the compiler redone in two passes** (the user, 2026-12-05). Not for names used
+  before they're declared (that works now) but to size everything exactly. Pass one makes no code at
+  all: it gathers the declarations and their types, and counts each table's entries, the string pool,
+  each proc's frame and the shared frames' layout, which procs are reachable (the rest never compiled)
+  and which are native (no bytecode for them). Pass two sizes every table exactly, knows the room the code
+  has, and writes it in place: bytecode from one end, native code from the other. It replaces the
+  guessing that's there now (tables sized from a share of the room, a measuring check, tries again with
+  procs packed, the hint's sizes, relocation after frames are shared): Maps took four tries and left
+  about 9 KB of slots unused, and the bugs of 2026-12-05 (a string filling the room not tried again, the
+  slots kept at their first guess) came from the guesses. Expected: more room for code and strings, and
+  usually a faster compile (two passes always, against one to four now; a small program pays the
+  second). The editor's check becomes pass one. First, the spec made thorough enough to say exactly what
+  a conforming compiler accepts and does, with tests for each part, so the new compiler is written to it
+  rather than to the old one's quirks; then the two compared, side by side, by the differential and
+  fuzz tests.
 
 - **Big values by value: done (2026-12-04, plans/big-values.md).** A value over 16 words is passed and
   returned by value; underneath, by address: the caller passes its own value's address, or a copy's when
@@ -233,23 +248,28 @@ In this order:
   Done meanwhile: `if name := value` and `case name := value` (a maybe's value, or a Bool), as `switch
   name := value` was.
 
-- **Done (2026-12-12): `native proc`.** `name :: native proc` must be native code: checked as it
+- **Done (2026-12-05): `native proc`.** `name :: native proc` must be native code: checked as it
   compiles, on every machine (its reason and line if it can't be: docs/guide/native.md); memory reads
   and writes allowed; the JIT compiles them first, and runs out of room for one as an error. Left: a
   native loop (a loop marked so, in a proc that isn't), and the `-m` report below.
-- **Done (2026-12-12): only native procs native.** The JIT compiles what's declared `native proc` and
+- **Done (2026-12-05): only native procs native.** The JIT compiles what's declared `native proc` and
   nothing else (it took every loop and proc that qualified before): code that was native by coincidence
   could get slower as code was added, and nothing said so (the user).
-- **`native proc` on other machines** (the user, 2026-12-12): native code for ARM64, x64 and WebAssembly
+- **Done (2026-12-05): native procs' errors say what.** "this can't be native code" now says what it is,
+  at its line (a whole array or struct copied or made at once, math on whole arrays, strings, a list
+  grown, a Blob packed, a proc value called, an enum named, an assert, a host proc), and what to do
+  instead where there's a way (a value at a time); tests/errors.c. Still to do: whole small arrays stored,
+  loaded and added natively, so the way around isn't needed.
+- **`native proc` on other machines** (the user, 2026-12-05): native code for ARM64, x64 and WebAssembly
   too, as Thumb-2 has it now. Where a JIT can't run (iOS's apps), the C backend's ahead-of-time code
   instead. Until then a native proc is bytecode there, as it is on the desktop.
-- **`native` as a name** (the user, 2026-12-12): `native :: 4` and `a :: native + 1` work (it's a word only
+- **`native` as a name** (the user, 2026-12-05): `native :: 4` and `a :: native + 1` work (it's a word only
   before `proc`, after `::`); worth a look whether a constant or proc called native reads badly, and
   whether any other spelling of a declaration could collide.
-- **Considered, no: a whole program compiled to Thumb-2** (the user, 2026-12-12). Faster, but native code
+- **Considered, no: a whole program compiled to Thumb-2** (the user, 2026-12-05). Faster, but native code
   is about 4.3 times its bytecode's size, so an app's 256 KB would hold far less of it; native procs
   for the hot code, bytecode for the rest, keep both.
-- **Modules loaded while running** (the user, 2026-12-12): a big game keeping some of its logic on disk
+- **Modules loaded while running** (the user, 2026-12-05): a big game keeping some of its logic on disk
   and swapping it in, a level's at a time, as it can its data. A module compiled apart (its own image),
   loaded into a room the program sets aside, its exported procs called through a table (as proc values
   are), and unloaded for the next; its calls back into the program only to callbacks. Today a game can

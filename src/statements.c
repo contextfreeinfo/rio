@@ -492,13 +492,33 @@ static void rio_endLoop(rio_Vm *vm, rio_Block *b) {
 /* why a proc can't be native code, if it can't (name :: native proc, checked as it's compiled, on every
    machine: the JIT's own rules, so it's the same everywhere): code [first, last], in the compiler's form;
    calls only to procs declared native (isNative); 0 if it can, else what to say and where (*at) */
+/* what code made instruction op, said plainly, as why it can't be native (the line's said with it) */
+static const char *rio_nativeWhat(int op) {
+  switch (op) {
+  case rio_Op_calli: case rio_Op_getret: return "native proc: this can't be native code: a proc value called (call a native proc by its name)";
+  case rio_Op_copy: case rio_Op_movn: case rio_Op_copyv: case rio_Op_swapv: case rio_Op_idxv:
+    return "native proc: this can't be native code: a whole array or struct, copied or made at once (set it a value at a time: xs[i][0] = a, xs[i][1] = b)";
+  case rio_Op_vadd: case rio_Op_vsub: case rio_Op_vmul: case rio_Op_vdiv: case rio_Op_vmod: case rio_Op_fvadd: case rio_Op_fvsub: case rio_Op_fvmul: case rio_Op_fvdiv:
+    return "native proc: this can't be native code: math on whole arrays at once (do it a value at a time: a[0] + b[0], a[1] + b[1])";
+  case rio_Op_seq: case rio_Op_sne: case rio_Op_scmp: case rio_Op_slice: case rio_Op_lview:
+    return "native proc: this can't be native code: strings or slices compared or cut";
+  case rio_Op_pusha: case rio_Op_pushs: case rio_Op_pusht: case rio_Op_pushv: case rio_Op_pushf: case rio_Op_popa: case rio_Op_lrem: case rio_Op_lswap: case rio_Op_lidx:
+    return "native proc: this can't be native code: a list or builder grown or shrunk (push, pop, remove)";
+  case rio_Op_bpack: case rio_Op_geti: case rio_Op_seti: case rio_Op_bchk: case rio_Op_pnum:
+    return "native proc: this can't be native code: a Blob packed, unpacked or printed into";
+  case rio_Op_enumck: case rio_Op_enumname: return "native proc: this can't be native code: an enum checked or named";
+  case rio_Op_fail: case rio_Op_halt: return "native proc: this can't be native code: an assert or a stop";
+  case rio_Op_ffi: return "native proc: this can't be native code: a host proc called";
+  }
+  return "native proc: this can't be native code (strings, builders, unions, proc values and big values can't yet)";
+}
 static const char *rio_nativeWhyNot(const rio_Instr *code, uint32_t first, uint32_t last, int (*isNative)(void *ctx, uint32_t proc), void *ctx, uint32_t *at) {
   uint32_t pc;
   if (last - first + 1 > rio_JIT_MAX_LEN) { *at = first; return "native proc: too long for native code (1024 instructions at most): split it"; }
   for (pc = first; pc <= last; pc++) {
     int op = code[pc].op;
     *at = pc;
-    if (!rio_jitSupports(op)) return "native proc: this can't be native code (strings, builders, unions, proc values and big values can't yet)";
+    if (!rio_jitSupports(op)) return rio_nativeWhat(op); /* (what it is, said; its line, *at's) */
     if (op == rio_Op_call && !isNative(ctx, code[pc].c)) return "native proc: it calls a proc that isn't native (declare it a native proc too)";
     if ((op == rio_Op_ldw || op == rio_Op_ldb || op == rio_Op_stw || op == rio_Op_stb || op == rio_Op_ldw2 || op == rio_Op_stw2) && code[pc].c >= 4088)
       return "native proc: a field this far into a value can't be reached in native code";

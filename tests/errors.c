@@ -80,6 +80,10 @@ static const Case cases[] = {
   {"native := 3\nassert(native == 3)\n", 0, 0, 0, rio_ErrorKind_none, 0, 0, 0, ""},
   {"h :: callback proc(x: Int) -> Int do return x\nf :: native proc() -> Int\n  q := h\n  return q(2)\nend\n", 0, 0, 0, rio_ErrorKind_compile, 4, -1, -1, "native proc: this can't be native code"}, /* (a proc value's call) */
   {"f :: native proc() -> Int\n  t := \"hi\"\n  return t.len()\nend\nassert(f() == 2)\n", 0, 0, 0, rio_ErrorKind_none, 0, 0, 0, ""}, /* (a string's length: memory) */
+  /* (what it is that can't be native, said, at its line: a whole array stored at once, as Rinc's floor demo
+     did, with what to do instead; a proc value's call) */
+  {"rows: [4][4]Float\nf :: native proc(x: Float)\n  y := x * 2.0\n  rows[1] = {x, x, y, y}\nend\nf(1.0)\n", 0, 0, 0, rio_ErrorKind_compile, 4, -1, -1, "native proc: this can't be native code: a whole array or struct, copied or made at once (set it a value at a time"},
+  {"h :: callback proc(x: Int) -> Int do return x\nf :: native proc() -> Int\n  q := h\n  return q(2)\nend\n", 0, 0, 0, rio_ErrorKind_compile, 4, -1, -1, "native proc: this can't be native code: a proc value called"},
   {"g :: proc(x: Int) -> Int do return x\nf :: native proc(x: Int) -> Int\n  y := x + 1\n  return g(y)\nend\n", 0, 0, 0, rio_ErrorKind_compile, 4, -1, -1, "native proc: it calls a proc that isn't native"},
   {"B :: struct\n  h: Int\nend\nf :: proc(b: &B)\nend\nv: B\nf(v)\n", 0, 0, 0, rio_ErrorKind_compile, 7, 4, 1, "this parameter is a reference: pass &x"},
   {"L :: struct\n  t: [9]String\nend\nf :: proc(l: L) -> String\n  return l.t[0]\nend\nx: L\nlog(f(x))\n", 0, 0, 0, rio_ErrorKind_none, 0, 0, 0, ""},
