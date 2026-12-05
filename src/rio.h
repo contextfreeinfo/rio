@@ -388,6 +388,7 @@ int rio_jitPlan(rio_Vm *vm, uint8_t *native);
 typedef struct {
   uint16_t entry, end, frameStart, frameEnd, paramsEnd, result;
   uint8_t resultWords;
+  uint8_t native; /* declared native (name :: native proc): the JIT makes it native code first */
 } rio_Proc;
 
 /* a registered host proc; argWords and resultWords come from its sig. declared: while compiling, a

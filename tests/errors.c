@@ -69,6 +69,18 @@ static const Case cases[] = {
   {"f :: proc(n: Int)\n  if n > 0\n    n := 2\n  end\nend\n", 0, 0, 0, rio_ErrorKind_compile, 3, 5, -1, "declared already, as a local still in scope"},
   {"for i in 0..<2\n  for i in 0..<2\n  end\nend\n", 0, 0, 0, rio_ErrorKind_compile, 2, 3, -1, "declared already, as a local still in scope"},
   {"x := 1\nf :: proc()\n  x := 2\n  max := 3\n  for i in 0..<x do log(i)\n  for i in 0..<max do log(i)\nend\n", 0, 0, 0, rio_ErrorKind_none, 0, 0, 0, ""},
+  /* name :: native proc: native code it must be, checked as it's compiled (on every machine): math, memory
+     (arrays, fields), calls to native procs and host procs; not strings and the like, nor calls to procs
+     that aren't native, each said where; native still a name anywhere else */
+  {"f :: native proc(x: Int) -> Int do return x * 2\nassert(f(3) == 6)\n", 0, 0, 0, rio_ErrorKind_none, 0, 0, 0, ""},
+  {"xs: [4]Int\nf :: native proc(i: Int) -> Int\n  xs[i] = i * 3\n  return xs[i] + 1\nend\nassert(f(2) == 7)\n", 0, 0, 0, rio_ErrorKind_none, 0, 0, 0, ""},
+  {"P :: struct\n  x: Int\nend\nP.twice :: native proc() -> Int do return self.x * 2\nP.one :: static native proc() -> Int do return 1\np := P{x = 4}\nassert(p.twice() + P.one() == 9)\n", 0, 0, 0, rio_ErrorKind_none, 0, 0, 0, ""},
+  {"g :: native proc(x: Int) -> Int do return x + 1\nf :: native proc(x: Int) -> Int do return g(x) * 2\nassert(f(1) == 4)\n", 0, 0, 0, rio_ErrorKind_none, 0, 0, 0, ""},
+  {"native := 3\nnative :: proc() -> Int do return 1\n", 0, 0, 0, rio_ErrorKind_compile, 2, -1, -1, ""},
+  {"native := 3\nassert(native == 3)\n", 0, 0, 0, rio_ErrorKind_none, 0, 0, 0, ""},
+  {"h :: callback proc(x: Int) -> Int do return x\nf :: native proc() -> Int\n  q := h\n  return q(2)\nend\n", 0, 0, 0, rio_ErrorKind_compile, 4, -1, -1, "native proc: this can't be native code"}, /* (a proc value's call) */
+  {"f :: native proc() -> Int\n  t := \"hi\"\n  return t.len()\nend\nassert(f() == 2)\n", 0, 0, 0, rio_ErrorKind_none, 0, 0, 0, ""}, /* (a string's length: memory) */
+  {"g :: proc(x: Int) -> Int do return x\nf :: native proc(x: Int) -> Int\n  y := x + 1\n  return g(y)\nend\n", 0, 0, 0, rio_ErrorKind_compile, 4, -1, -1, "native proc: it calls a proc that isn't native"},
   {"B :: struct\n  h: Int\nend\nf :: proc(b: &B)\nend\nv: B\nf(v)\n", 0, 0, 0, rio_ErrorKind_compile, 7, 4, 1, "this parameter is a reference: pass &x"},
   {"L :: struct\n  t: [9]String\nend\nf :: proc(l: L) -> String\n  return l.t[0]\nend\nx: L\nlog(f(x))\n", 0, 0, 0, rio_ErrorKind_none, 0, 0, 0, ""},
   /* maybes: ?T */

@@ -261,7 +261,7 @@ int rio_beginProcAt(rio_Vm *vm, int at, const char *name, int nameLen, int recei
   p->bigBytes = 0;
   p->shared = 0;
   p->bigTop = vm->top;
-  p->callsValues = p->usedAsValue = p->changesParams = p->packed = 0;
+  p->callsValues = p->usedAsValue = p->changesParams = p->packed = p->wantsNative = 0;
   p->optional = 0;
   c->byAddrRefCount = c->roomCount = 0;
   p->typeParams = p->viewTypes = 0;
@@ -535,6 +535,7 @@ void rio_procDef(rio_Vm *vm, const char *name, int nameLen, int receiver, int ho
   }
   rio_expect(vm, '(', "'(' expected");
   if ((index = rio_beginProcAt(vm, -1, name, nameLen, receiver, isStatic)) < 0) return;
+  c->procDefs[index].wantsNative = (how & 4) != 0;
   selfSym = c->symCount - 1; /* (self, when it has one) */
   for (k = 0; k < typeCount; k++) { /* (in the proc's scope: they go at its end) */
     int t = rio_newType(vm, rio_TypeKind_param, index, (uint32_t)k, 0);
@@ -625,10 +626,15 @@ void rio_methodDef(rio_Vm *vm, int receiver) {
   }
   rio_expect(vm, rio_Tok_colonColon, "'::' expected");
   isStatic = rio_tokIs(vm, "static", 6) && (c->peek.kind == rio_Tok_proc || (c->peek.kind == rio_Tok_id && ((c->peek.len == 4 &&
-              !memcmp(c->peek.text, "host", 4)) || (c->peek.len == 8 && !memcmp(c->peek.text, "callback", 8))))); /* (static: a word only there) */
+              !memcmp(c->peek.text, "host", 4)) || (c->peek.len == 8 && !memcmp(c->peek.text, "callback", 8)) ||
+              (c->peek.len == 6 && !memcmp(c->peek.text, "native", 6))))); /* (static: a word only there) */
   if (isStatic) rio_next(vm);
   if (rio_tokIs(vm, "callback", 8) && c->peek.kind == rio_Tok_proc) { /* (callback: a word only there) */
     isStatic |= 2;
+    rio_next(vm);
+  }
+  if (rio_tokIs(vm, "native", 6) && c->peek.kind == rio_Tok_proc) { /* (native: a word only there) */
+    isStatic |= 4;
     rio_next(vm);
   }
   if (rio_atHost(vm)) { /* Int.toFloat :: host proc() -> Float: a builtin method, declared (or a static host proc) */

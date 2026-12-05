@@ -212,7 +212,38 @@ static inline uint32_t rio_unitsAt(const uint32_t *units, uint32_t pc, uint32_t 
   if ((units[pc] & 255) >= 128) return 1;
   return pc + 2 < len && (units[pc + 2] & 255) == rio_Op_data ? 4 : 2;
 }
-uint32_t rio_unitIndex(const rio_Vm *vm, uint32_t pc); /* a running pc's instruction (counting data words), for the line table and modules */
+uint32_t rio_unitIndex(const rio_Vm *vm, uint32_t pc);
+/* what the JIT compiles (jit.c), and so what a native proc may hold (the compiler checks it: rio_endProc) */
+
+/* instructions with a data word after them (element size and offset) */
+static inline int rio_isIndexed(int op) {
+  return op == rio_Op_ldx || op == rio_Op_ldxb || op == rio_Op_stx || op == rio_Op_stxb || op == rio_Op_idx;
+}
+static inline int rio_hasData(int op) { return rio_isIndexed(op) || op == rio_Op_logn; }
+static inline int rio_isLog(int op) { return op >= rio_Op_logi && op <= rio_Op_loge; }
+
+#define rio_JIT_MAX_NATIVE 256 /* native loops and procs */
+
+#define rio_JIT_MAX_LEN 1024  /* longest loop compiled, in instructions */
+
+static inline int rio_touchesMemory(int op) { /* (an ffi function may write through the pointers it's given) */
+  return rio_isIndexed(op) || op == rio_Op_ldw || op == rio_Op_ldb || op == rio_Op_stw || op == rio_Op_stb || op == rio_Op_ldw2 ||
+         op == rio_Op_stw2 || op == rio_Op_ffi;
+}
+
+static inline int rio_jitSupports(int op) {
+  switch (op) {
+  case rio_Op_mov: case rio_Op_add: case rio_Op_sub: case rio_Op_mul: case rio_Op_div: case rio_Op_mod: case rio_Op_and:
+  case rio_Op_or: case rio_Op_xor: case rio_Op_shl: case rio_Op_shr: case rio_Op_ushr: case rio_Op_neg: case rio_Op_bnot: case rio_Op_not:
+  case rio_Op_eq: case rio_Op_ne: case rio_Op_lt: case rio_Op_le: case rio_Op_iabs: case rio_Op_imin: case rio_Op_imax:
+  case rio_Op_lea: case rio_Op_mov2: case rio_Op_fadd: case rio_Op_fsub: case rio_Op_fmul: case rio_Op_fdiv: case rio_Op_fneg:
+  case rio_Op_feq: case rio_Op_fne: case rio_Op_flt: case rio_Op_fle: case rio_Op_itof: case rio_Op_ftoi: case rio_Op_fmin:
+  case rio_Op_fmax: case rio_Op_m1: case rio_Op_m2: case rio_Op_call: case rio_Op_ret:
+    return 1;
+  }
+  return rio_isJump(op) || rio_touchesMemory(op) || rio_isLog(op);
+}
+ /* a running pc's instruction (counting data words), for the line table and modules */
 /* The code as compiled (rio_codeFrames' compiled form: slots from mem's start, pcs by instruction, calls
    by entry), unpacked into buf (room for vm->codeLen instructions: never more): how many instructions.
    unitOf[i]: instruction i's pc in units (room for vm->codeLen + 1); the procs' entries and ends turn

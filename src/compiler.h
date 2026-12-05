@@ -138,6 +138,7 @@ typedef struct {
                               be a value: that could recurse) */
   uint8_t changesParams : 1; /* it may change a by-address parameter (rio_noteChange): its callers copy what
                                 they pass it */
+  uint8_t wantsNative : 1; /* name :: native proc: native code it must be (rio_nativeWhyNot, as it ends) */
   uint8_t packed : 1;  /* packed as it ended, its code in the store (plans/packed-procs.md): entry is where its
                           record's top is, in 8s down from the store's top, till the end lays it out */
   uint8_t usedAsValue; /* bit 1: used as a proc value; bit 2: declared a callback (name :: callback proc), so it may be */

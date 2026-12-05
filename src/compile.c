@@ -535,6 +535,7 @@ void rio_fillRuntimeProc(rio_Vm *vm, rio_Proc *out, int proc) {
   for (j = 0; j < p->paramCount; j++) paramWords += (uint32_t)rio_paramWords(vm, &c->params[p->firstParam + j]);
   out->entry = p->entry;
   out->end = p->end;
+  out->native = (uint8_t)p->wantsNative;
   out->frameStart = p->frameStart;
   out->frameEnd = p->frameEnd;
   if (p->resultType && rio_byAddress(rio_type(vm, p->resultType))) paramWords++; /* (where it goes: a parameter, after them) */

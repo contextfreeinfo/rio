@@ -19,43 +19,15 @@
 #define rio_JIT_THUMB 1
 #endif
 
-#if defined(rio_JIT_THUMB) || defined(rio_METER)
 #include <stdlib.h>
 #ifndef rio_JIT_PLAN_FFI
 #define rio_JIT_PLAN_FFI rio_MAX_FFI /* (rio_jitPlan: the host procs Thumb-2's JIT reaches, by index; the host can say) */
 #endif
-/* ------------------------------------------------------------------ what qualifies (rio_jitPlan's too) */
+/* ------------------------------------------------------------------ what qualifies (internal.h: rio_jitSupports and the rest, the compiler's too) */
 
-/* instructions with a data word after them (element size and offset) */
-static int rio_isIndexed(int op) {
-  return op == rio_Op_ldx || op == rio_Op_ldxb || op == rio_Op_stx || op == rio_Op_stxb || op == rio_Op_idx;
-}
-static int rio_hasData(int op) { return rio_isIndexed(op) || op == rio_Op_logn; }
-static int rio_isLog(int op) { return op >= rio_Op_logi && op <= rio_Op_loge; }
-
-#define rio_JIT_MAX_NATIVE 256 /* native loops and procs */
-
-#define rio_JIT_MAX_LEN 1024  /* longest loop compiled, in instructions */
 #define rio_OFFSET_FFI_FN(i) ((uint32_t)(offsetof(rio_Vm, ffi) + (i) * sizeof(rio_Ffi) + offsetof(rio_Ffi, fn)))
 
-static int rio_touchesMemory(int op) { /* (an ffi function may write through the pointers it's given) */
-  return rio_isIndexed(op) || op == rio_Op_ldw || op == rio_Op_ldb || op == rio_Op_stw || op == rio_Op_stb || op == rio_Op_ldw2 ||
-         op == rio_Op_stw2 || op == rio_Op_ffi;
-}
-
-static int rio_jitSupports(int op) {
-  switch (op) {
-  case rio_Op_mov: case rio_Op_add: case rio_Op_sub: case rio_Op_mul: case rio_Op_div: case rio_Op_mod: case rio_Op_and:
-  case rio_Op_or: case rio_Op_xor: case rio_Op_shl: case rio_Op_shr: case rio_Op_ushr: case rio_Op_neg: case rio_Op_bnot: case rio_Op_not:
-  case rio_Op_eq: case rio_Op_ne: case rio_Op_lt: case rio_Op_le: case rio_Op_iabs: case rio_Op_imin: case rio_Op_imax:
-  case rio_Op_lea: case rio_Op_mov2: case rio_Op_fadd: case rio_Op_fsub: case rio_Op_fmul: case rio_Op_fdiv: case rio_Op_fneg:
-  case rio_Op_feq: case rio_Op_fne: case rio_Op_flt: case rio_Op_fle: case rio_Op_itof: case rio_Op_ftoi: case rio_Op_fmin:
-  case rio_Op_fmax: case rio_Op_m1: case rio_Op_m2: case rio_Op_call: case rio_Op_ret:
-    return 1;
-  }
-  return rio_isJump(op) || rio_touchesMemory(op) || rio_isLog(op);
-}
-
+#if defined(rio_JIT_THUMB) || defined(rio_METER)
 /* Are [first, last] all instructions this compiles (data words skipped)? *memory: whether any touch
    memory. nativeProc(ctx, pc): whether the proc at pc is native code (a call only to one). */
 static int rio_jitCompilable(rio_Vm *vm, const rio_Instr *code, uint32_t first, uint32_t last, int *memory, int (*nativeProc)(void *ctx, uint32_t pc), void *ctx) {
@@ -939,9 +911,32 @@ static int rio_jitAll(rio_Vm *vm) {
   g.constCap = vm->constCount; /* (starting data, after the constants, changes) */
   g.vm = vm;
   vm->jitCount = 0;
-  /* procs, callees first (they're defined before use, but a pass may leave one for the next) */
+  /* procs, callees first (they're defined before use, but a pass may leave one for the next): those declared
+     native first of all, memory or not (rio_nativeWhyNot checked them as they compiled), and their room an
+     error if it's run out */
   for (;;) {
     int more = 0, i;
+    for (i = 0; i < vm->procCount && vm->jitCount < rio_JIT_MAX_NATIVE; i++) {
+      int memory;
+      if (!vm->procs[i].native) continue;
+      first = vm->procs[i].entry;
+      last = (uint32_t)vm->procs[i].end - 1u;
+      if (vm->procs[i].end <= first || last <= first) continue;
+      for (k = 0; k < vm->jitCount && !(first <= g.ranges[k][1] && last >= g.ranges[k][0]); k++) {}
+      if (k < vm->jitCount || !rio_jitCompilable(vm, code, first, last, &memory, rio_isNativeProc, &g)) continue;
+      if (rio_addNative(&g, first, last, 1)) {
+        rio_setError(vm, rio_ErrorKind_runtime, 0, 0, 0, "not enough room for a native proc's code");
+        count = -2;
+        break;
+      }
+      count++;
+      more = 1;
+    }
+    if (!more || count < 0) break;
+  }
+  for (;;) {
+    int more = 0, i;
+    if (count < 0) break;
     for (i = 0; i < vm->procCount && vm->jitCount < rio_JIT_MAX_NATIVE; i++) {
       int memory;
       first = vm->procs[i].entry;
@@ -1070,6 +1065,15 @@ int rio_jitPlan(rio_Vm *vm, uint8_t *native) {
   if (!code || !unitOf || !kept) { free(code); free(unitOf); free(kept); return -1; }
   n = rio_unpackInto(vm, code, unitOf, kept);
   p.code = code; p.ranges = ranges; p.isProc = isProc; p.count = 0;
+  for (k = 0; k < (uint32_t)vm->procCount && p.count < rio_JIT_MAX_NATIVE; k++) { /* (declared native: first, memory or not) */
+    int memory;
+    first = vm->procs[k].entry;
+    last = (uint32_t)vm->procs[k].end - 1u;
+    if (!vm->procs[k].native || vm->procs[k].end <= first || last <= first || rio_planStarts(&p, first, last) ||
+        !rio_jitCompilable(vm, code, first, last, &memory, rio_planNativeProc, &p))
+      continue;
+    ranges[p.count][0] = (uint16_t)first; ranges[p.count][1] = (uint16_t)last; isProc[p.count++] = 1;
+  }
   for (;;) {
     int more = 0, i;
     for (i = 0; i < vm->procCount && p.count < rio_JIT_MAX_NATIVE; i++) {

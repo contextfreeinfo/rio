@@ -233,6 +233,15 @@ In this order:
   Done meanwhile: `if name := value` and `case name := value` (a maybe's value, or a Bool), as `switch
   name := value` was.
 
+- **Done (2026-12-12): `native proc`.** `name :: native proc` must be native code: checked as it
+  compiles, on every machine (its reason and line if it can't be: docs/guide/native.md); memory reads
+  and writes allowed; the JIT compiles them first, and runs out of room for one as an error. Left: a
+  native loop (a loop marked so, in a proc that isn't), and the `-m` report below.
+- **Modules loaded while running** (the user, 2026-12-12): a big game keeping some of its logic on disk
+  and swapping it in, a level's at a time, as it can its data. A module compiled apart (its own image),
+  loaded into a room the program sets aside, its exported procs called through a table (as proc values
+  are), and unloaded for the next; its calls back into the program only to callbacks. Today a game can
+  write its own small interpreter for that; this would be Rio's own.
 - **Asking for native code** (being considered, 2026-11-13): a marker on a loop or proc that must be
   compiled to native code: it's compiled first, ahead of the rest, and if it can't be (an op the JIT
   doesn't do, a call that isn't native), compiling the app says why, on the desktop too (the check is

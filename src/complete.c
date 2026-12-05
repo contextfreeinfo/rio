@@ -820,12 +820,12 @@ static int rio_cplRun(rio_Vm *vm, const char *text, uint32_t at, rio_CompleteFn 
   static const char *const inBlock[] = {"end", "else", "case", "break", "continue", 0};
   static const char *const topLevel[] = {"import", "include", 0};
   static const char *const value[] = {"nil", "not", "if", "switch", 0};
-  static const char *const declaring[] = {"proc", "struct", "enum", "union", "static", "callback", "host", 0};
+  static const char *const declaring[] = {"proc", "struct", "enum", "union", "static", "callback", "native", "host", 0};
   static const char *const operand[] = {"and", "or", "is", 0};
   static const char *const headers[] = {"if", "switch", "case", "else", 0};
   static const char *const loop[] = {"in", "by", "do", 0};
   static const char *const notOperands[] = {"if", "else", "for", "in", "return", "import", "include", "switch", "case", "is", "and", "or",
-    "not", "do", "by", "proc", "struct", "enum", "union", "static", "callback", "host", 0};
+    "not", "do", "by", "proc", "struct", "enum", "union", "static", "callback", "native", "host", 0};
   rio_Cpl k;
   const char *end = text + at, *word = end, *b, *line, *prev, *first;
   int prevLen = 0, firstLen;
@@ -888,7 +888,7 @@ static int rio_cplRun(rio_Vm *vm, const char *text, uint32_t at, rio_CompleteFn 
     return (int)(word - text);
   }
   if (rio_cplIn(prev, prevLen, declaring + 4)) { /* static proc, callback proc, host proc and host struct */
-    static const char *const procs[] = {"proc", 0}, *const hosted[] = {"proc", "struct", 0}, *const statics[] = {"proc", "host", "callback", 0};
+    static const char *const procs[] = {"proc", 0}, *const hosted[] = {"proc", "struct", 0}, *const statics[] = {"proc", "host", "callback", "native", 0};
     rio_cplNames(&k, rio_cplIs1(prev, prevLen, "host") ? hosted : rio_cplIs1(prev, prevLen, "static") ? statics : procs, rio_Item_keyword, "");
     return (int)(word - text);
   }

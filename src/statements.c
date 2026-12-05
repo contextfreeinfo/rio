@@ -489,6 +489,28 @@ static void rio_endLoop(rio_Vm *vm, rio_Block *b) {
 }
 
 /* the end of a proc's body */
+/* why a proc can't be native code, if it can't (name :: native proc, checked as it's compiled, on every
+   machine: the JIT's own rules, so it's the same everywhere): code [first, last], in the compiler's form;
+   calls only to procs declared native (isNative); 0 if it can, else what to say and where (*at) */
+static const char *rio_nativeWhyNot(const rio_Instr *code, uint32_t first, uint32_t last, int (*isNative)(void *ctx, uint32_t proc), void *ctx, uint32_t *at) {
+  uint32_t pc;
+  if (last - first + 1 > rio_JIT_MAX_LEN) { *at = first; return "native proc: too long for native code (1024 instructions at most): split it"; }
+  for (pc = first; pc <= last; pc++) {
+    int op = code[pc].op;
+    *at = pc;
+    if (!rio_jitSupports(op)) return "native proc: this can't be native code (strings, builders, unions, proc values and big values can't yet)";
+    if (op == rio_Op_call && !isNative(ctx, code[pc].c)) return "native proc: it calls a proc that isn't native (declare it a native proc too)";
+    if ((op == rio_Op_ldw || op == rio_Op_ldb || op == rio_Op_stw || op == rio_Op_stb || op == rio_Op_ldw2 || op == rio_Op_stw2) && code[pc].c >= 4088)
+      return "native proc: a field this far into a value can't be reached in native code";
+    if (rio_hasData(op)) {
+      if (pc + 1 > last || (rio_isIndexed(op) && code[pc + 1].a >= 4096)) return "native proc: elements this big can't be reached in native code";
+      pc++;
+    }
+  }
+  return 0;
+}
+/* proc k is declared native (a native proc's calls go only to them) */
+static int rio_procIsNative(void *c, uint32_t k) { return ((rio_Compiler *)c)->procDefs[k].wantsNative; }
 static void rio_endProc(rio_Vm *vm, rio_Block *b) {
   rio_Compiler *c = vm->compiler;
   rio_ProcDef *p = &c->procDefs[b->b];
@@ -506,6 +528,14 @@ static void rio_endProc(rio_Vm *vm, rio_Block *b) {
   p->defined = 1;
   p->end = (uint16_t)vm->codeLen;
   p->frameEnd = (uint16_t)c->slotHigh;
+  if (p->wantsNative && p->end > p->entry && !rio_failed(vm)) { /* (name :: native proc: native code it can be, or why not) */
+    uint32_t at;
+    const char *why = rio_nativeWhyNot(vm->code, p->entry, (uint32_t)p->end - 1u, rio_procIsNative, c, &at);
+    if (why) {
+      rio_failAt(vm, (int)rio_compiledLine(vm, at), 1, 0, why);
+      return;
+    }
+  }
   if (c->packing && p->end > p->entry && !rio_failed(vm)) { /* (its code packed and out of the array: plans/packed-procs.md) */
     rio_packProc(vm, b->b, b->a);
     if (b->a < vm->codeLen) rio_patchJumps(vm, b->a, rio_label(vm)); /* (the jump around it, if it stayed) */
@@ -1053,6 +1083,11 @@ static void rio_constantDecl(rio_Vm *vm) {
   if (rio_tokIs(vm, "callback", 8) && c->peek.kind == rio_Tok_proc) { /* (callback: a word only there) */
     rio_next(vm);
     rio_procDef(vm, name, nameLen, -1, 2);
+    return;
+  }
+  if (rio_tokIs(vm, "native", 6) && c->peek.kind == rio_Tok_proc) { /* (native: a word only there; native code it must be) */
+    rio_next(vm);
+    rio_procDef(vm, name, nameLen, -1, 4);
     return;
   }
   switch (c->tok.kind) {

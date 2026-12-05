@@ -120,6 +120,28 @@ for i in 0..<4
   show(i, i.toFloat() * 0.5)
 end
 
+# native procs (name :: native proc): native code they must be, memory too (arrays, fields: procs the
+# JIT picks for itself don't), compiled first; one calling another; a method; the same answers
+grid: [64]Int
+Spot :: struct
+  x, y: Int
+end
+fillGrid :: native proc(k: Int)
+  for i in 0..<64 do grid[i] = i * k % 11
+end
+gridSum :: native proc() -> Int
+  s := 0
+  for i in 0..<64 do s += grid[i]
+  return s
+end
+Spot.far :: native proc() -> Int do return self.x * self.x + self.y * self.y
+both :: native proc(k: Int) -> Int
+  fillGrid(k)
+  return gridSum()
+end
+spot := Spot{x = 3, y = 4}
+check(both(3) == 317 and spot.far() == 25, "native procs: memory, calls, a method")
+
 check(fails == 0, "nothing failed")
 if fails == 0
   log("all jit proc tests passed")
