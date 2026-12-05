@@ -702,6 +702,26 @@ int main(void) {
     n++;
     if (rio_compile(&vm, src, (uint32_t)len)) { printf("FAIL procs nothing calls, dropped: %s\n", rio_error(&vm)); fails++; }
     else if (rio_run(&vm)) { printf("FAIL procs nothing calls, dropped, run: %s\n", rio_error(&vm)); fails++; }
+    { /* and one full of strings, nothing calling it: its body passed over, not compiled (its strings never
+         made), so the strings take what they did without it */
+      static char more[200 << 10];
+      uint32_t without, with;
+      int m = sprintf(more, "%s", src), j;
+      rio_init(&vm, room, sizeof room, 0, 0);
+      rio_trackUsage(&vm, &usage);
+      n++;
+      if (rio_compile(&vm, src, (uint32_t)len)) { printf("FAIL its strings, without: %s\n", rio_error(&vm)); fails++; }
+      without = usage.strings;
+      m += sprintf(more + m, "talk :: proc() -> Int\n  n := 0\n");
+      for (j = 0; j < 100; j++) m += sprintf(more + m, "  n += \"a string nothing reads, number %03d\".len()\n", j);
+      m += sprintf(more + m, "  return n\nend\n");
+      rio_init(&vm, room, sizeof room, 0, 0);
+      rio_trackUsage(&vm, &usage);
+      if (rio_compile(&vm, more, (uint32_t)m)) { printf("FAIL its strings, with: %s\n", rio_error(&vm)); fails++; }
+      with = usage.strings;
+      rio_trackUsage(&vm, 0);
+      if (with > without + 256) { printf("FAIL a proc nothing calls: its strings made all the same, %u bytes, %u without it\n", with, without); fails++; }
+    }
   }
   { /* a long program, all of it run: the slot map sized to the slots a check counted, not to the code
        (packing the code takes 3 bytes each 8 instructions of it, not 2 an instruction), so a program
@@ -749,6 +769,16 @@ int main(void) {
     if (rio_compile(&vm, src, (uint32_t)len)) { printf("FAIL procs packed as they end: %s\n", rio_error(&vm)); fails++; }
     else if (rio_run(&vm)) { printf("FAIL procs packed as they end, run: %s\n", rio_error(&vm)); fails++; }
     else if (!vm.packProcs) { printf("FAIL procs packed as they end: it fit without\n"); fails++; }
+    { /* its hint says so: the next compile packs them from its first try */
+      static uint8_t hint[rio_HINT_BYTES];
+      uint32_t flags;
+      rio_init(&vm, room, sizeof room, 0, 0);
+      rio_setCompileHint(&vm, hint, 0, sizeof hint);
+      n++;
+      if (rio_compile(&vm, src, (uint32_t)len) || !rio_compileHint(&vm)) { printf("FAIL procs packed as they end, a hint made: %s\n", rio_error(&vm)); fails++; }
+      memcpy(&flags, hint + 4 + sizeof(rio_Limits), 4);
+      if (!(flags & 2)) { printf("FAIL procs packed as they end: its hint doesn't say so\n"); fails++; }
+    }
 #ifndef rio_PACK_PROCS_ALWAYS
     { /* a program that fits as before: compiled as before (its procs not packed early, its code as tight) */
       static const char *const small = "f :: proc(x: Int) -> Int do return x * 2\nlog(f(3))\n";

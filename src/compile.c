@@ -1608,15 +1608,17 @@ static void rio_findUncalled(rio_Vm *vm) {
   for (k = 0; k < vm->procCount; k++)
     if (!(live[k / 32] >> (k % 32) & 1)) vm->dropBig[k / 32] |= 1u << (k % 32), vm->skipBig = 1;
 }
-/* the hint: "rh1", the tables, whether procs were dropped, and which (vm->dropBig); written into the host's
-   buffer as a compile that works finishes (its tables, lim: the try's) */
+/* the hint: "rh2", the tables, its flags (1: procs were dropped; 2: its procs were packed as they ended,
+   plans/packed-procs.md, so the next compile packs them from its first try), and which were dropped
+   (vm->dropBig); written into the host's buffer as a compile that works finishes (its tables, lim: the try's) */
 static void rio_makeHint(rio_Vm *vm, const rio_Limits *lim) {
   uint8_t *o = vm->hint;
   uint32_t n = 8 + (uint32_t)sizeof(rio_Limits) + (uint32_t)sizeof vm->dropBig;
   int32_t skip = 0, k;
   if (!o || vm->hintCap < n) return;
   for (k = 0; k < 32; k++) skip |= vm->dropBig[k] != 0;
-  memcpy(o, "rh1", 4);
+  if (vm->packProcs) skip |= 2;
+  memcpy(o, "rh2", 4);
   memcpy(o + 4, lim, sizeof(rio_Limits));
   memcpy(o + 4 + sizeof(rio_Limits), &skip, 4);
   memcpy(o + 8 + sizeof(rio_Limits), vm->dropBig, sizeof vm->dropBig);
@@ -1633,11 +1635,12 @@ void rio_setCompileHint(rio_Vm *vm, uint8_t *hint, uint32_t len, uint32_t cap) {
 /* a hint given, as it is: its tables (in next) and its procs dropped (in vm); 0 if there's none, or it isn't one */
 static int rio_takeHint(rio_Vm *vm, rio_Limits *next) {
   int32_t skip;
-  if (!vm->hint || vm->hintMade || vm->hintLen != 8 + sizeof(rio_Limits) + sizeof vm->dropBig || memcmp(vm->hint, "rh1", 4)) return 0;
+  if (!vm->hint || vm->hintMade || vm->hintLen != 8 + sizeof(rio_Limits) + sizeof vm->dropBig || memcmp(vm->hint, "rh2", 4)) return 0;
   memcpy(next, vm->hint + 4, sizeof(rio_Limits));
   memcpy(&skip, vm->hint + 4 + sizeof(rio_Limits), 4);
   memcpy(vm->dropBig, vm->hint + 8 + sizeof(rio_Limits), sizeof vm->dropBig);
-  vm->skipBig = skip != 0;
+  vm->skipBig = (skip & 1) != 0;
+  if (skip & 2) vm->packProcs = 1; /* (it needed them packed: from the first try) */
   next->code = 0;
   return 1;
 }
