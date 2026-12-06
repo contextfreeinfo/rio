@@ -11,6 +11,7 @@ const char *const rio_builtinNames[rio_Builtin_count] = {
   "pack", "unpack", "getInt", "setInt",
   "toInt", "toFloat", "toBool", "asString", "fromInt", "has", "hexBlob", "sizeOf", "offsetOf", "bitOffsetOf",
   "len", "has",
+  "next", "within", "float", "chance", "normal", "weighted", "shuffle", "mix", "seeded",
 };
 
 /* the builtin in [first, last] with this name, or -1 */
@@ -1001,8 +1002,99 @@ static void rio_rangeCall(rio_Vm *vm, rio_PendingOp *call) {
   rio_callResult(vm, call, rio_exprOf(rio_ExprKind_static, rio_TypeId_int, d * 4));
 }
 
+/* a Random's: r.next(), r.within(range), r.float(), r.chance(p), r.normal(mean, sd), r.weighted(weights),
+   r.shuffle(xs), r.mix(n); Random.seeded(n). Each one instruction, rnd (random.h): its x what, a its result
+   (shuffle: a constant, the element's size), b a slot holding the Random's address, c its arguments' first
+   slot (two words: a range's, two Floats, a slice, in slots after each other) */
+static void rio_randomCall(rio_Vm *vm, rio_PendingOp *call) {
+  rio_Compiler *c = vm->compiler;
+  rio_Expr *a = &c->values[call->valueBase];
+  int id = call->b, which = id - rio_Builtin_rndNext, n = rio_argCount(vm, call), addr, args = rio_constSlot(vm, 0), d, give = rio_TypeId_void;
+  if (id == rio_Builtin_rndSeeded) { /* Random.seeded(n): a new one, its state from n */
+    if (n != 1) rio_FAIL(, "Random.seeded takes one Int: its seed");
+    rio_needValue(vm, a);
+    rio_coerce(vm, a, rio_TypeId_int);
+    if (rio_valueType(a->type) != rio_TypeId_int) rio_FAIL(, "Random.seeded takes one Int: its seed");
+    args = rio_toSlot(vm, a, 1);
+    d = rio_allocSlots(vm, 4);
+    addr = rio_addrConst(vm, (uint32_t)d * 4, 16);
+    rio_emit(vm, rio_Op_rnd, rio_constSlot(vm, 0), addr, args);
+    vm->code[vm->codeLen - 1].x = rio_Rnd_seeded;
+    rio_callResult(vm, call, rio_exprOf(rio_ExprKind_static, rio_TypeId_random, d * 4));
+    return;
+  }
+  rio_needValue(vm, a);
+  if (a->type != rio_TypeId_random) rio_FAIL(, "not a Random");
+  rio_noteChange(vm, a); /* (each one changes it: its state moves on) */
+  addr = rio_printOperand(vm, a); /* (a slot holding its address) */
+  d = rio_allocSlots(vm, 1);
+  switch (id) {
+  case rio_Builtin_rndNext: case rio_Builtin_rndFloat:
+    if (n != 1) rio_FAIL(, id == rio_Builtin_rndNext ? "next takes nothing" : "float takes nothing");
+    give = id == rio_Builtin_rndNext ? rio_TypeId_int : rio_TypeId_float;
+    break;
+  case rio_Builtin_rndWithin: {
+    rio_Expr lo, hi;
+    if (n != 2) rio_FAIL(, "within takes one Range: r.within(1..=6)");
+    rio_needValue(vm, a + 1);
+    if (a[1].type != rio_TypeId_range) rio_FAIL(, "within takes one Range: r.within(1..=6)");
+    lo = hi = a[1];
+    rio_offsetPlace(&hi, 4);
+    lo.type = hi.type = rio_TypeId_int;
+    args = rio_allocSlots(vm, 2);
+    rio_emit(vm, rio_Op_mov, args, rio_toSlot(vm, &lo, 0), 0);
+    rio_emit(vm, rio_Op_mov, args + 1, rio_toSlot(vm, &hi, 0), 0);
+    give = rio_TypeId_int;
+    break;
+  }
+  case rio_Builtin_rndChance: case rio_Builtin_rndMix: {
+    int t = id == rio_Builtin_rndChance ? rio_TypeId_float : rio_TypeId_int;
+    if (n != 2) rio_FAIL(, id == rio_Builtin_rndChance ? "chance takes one Float: how likely, 0 to 1" : "mix takes one Int");
+    rio_needValue(vm, a + 1);
+    rio_coerce(vm, a + 1, t);
+    if (rio_valueType(a[1].type) != t) rio_FAIL(, id == rio_Builtin_rndChance ? "chance takes one Float: how likely, 0 to 1" : "mix takes one Int");
+    args = rio_toSlot(vm, a + 1, 1);
+    if (id == rio_Builtin_rndChance) give = rio_TypeId_bool;
+    break;
+  }
+  case rio_Builtin_rndNormal: {
+    int k;
+    if (n != 3) rio_FAIL(, "normal takes two Floats: its mean and its spread (standard deviation)");
+    args = rio_allocSlots(vm, 2);
+    for (k = 1; k <= 2; k++) {
+      rio_needValue(vm, a + k);
+      rio_coerce(vm, a + k, rio_TypeId_float);
+      if (rio_valueType(a[k].type) != rio_TypeId_float) rio_FAIL(, "normal takes two Floats: its mean and its spread (standard deviation)");
+      rio_emit(vm, rio_Op_mov, args + k - 1, rio_toSlot(vm, a + k, 1), 0);
+    }
+    give = rio_TypeId_float;
+    break;
+  }
+  case rio_Builtin_rndWeighted: case rio_Builtin_rndShuffle: {
+    rio_Type *t;
+    if (n != 2) rio_FAIL(, id == rio_Builtin_rndWeighted ? "weighted takes the weights: a []Float" : "shuffle takes what it shuffles: a slice (xs[])");
+    rio_needValue(vm, a + 1);
+    if (id == rio_Builtin_rndWeighted) rio_coerce(vm, a + 1, rio_sliceOf(vm, rio_TypeId_float));
+    t = rio_type(vm, a[1].type);
+    if (t->kind != rio_TypeKind_slice || (id == rio_Builtin_rndWeighted && t->elem != rio_TypeId_float))
+      rio_FAIL(, id == rio_Builtin_rndWeighted ? "weighted takes the weights: a []Float" : "shuffle takes what it shuffles: a slice (xs[])");
+    rio_noteChange(vm, a + 1);
+    args = rio_toSlot2(vm, a + 1);
+    if (id == rio_Builtin_rndShuffle) d = rio_constSlot(vm, rio_type(vm, t->elem)->size); /* (a: the element's size) */
+    else give = rio_TypeId_int;
+    break;
+  }
+  }
+  if (rio_failed(vm)) return;
+  rio_emit(vm, rio_Op_rnd, d, addr, args);
+  vm->code[vm->codeLen - 1].x = (uint8_t)which;
+  if (give == rio_TypeId_void) rio_callResult(vm, call, rio_exprOf(rio_ExprKind_void, rio_TypeId_void, 0));
+  else rio_callResult(vm, call, rio_exprOf(rio_ExprKind_static, give, d * 4));
+}
+
 void rio_finishBuiltinCall(rio_Vm *vm, rio_PendingOp *call) {
   int id = call->b;
+  if (id >= rio_Builtin_rndNext && id <= rio_Builtin_rndSeeded) { rio_randomCall(vm, call); return; }
   if (call->argCount && ((id >= rio_Builtin_push && id <= rio_Builtin_print) || id == rio_Builtin_pack || id == rio_Builtin_setInt))
     rio_noteChange(vm, &vm->compiler->values[call->valueBase]); /* (a method that may change its receiver) */
   if (id == rio_Builtin_rangeLen || id == rio_Builtin_rangeHas) rio_rangeCall(vm, call);

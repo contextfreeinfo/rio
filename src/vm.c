@@ -67,6 +67,8 @@ static rio_NOINLINE int rio_assertFailed(rio_Vm *vm, uint32_t messageSlot, int p
 
 /* values by their descriptors (print.h), for logv and pushv */
 rio_PRINTER(rio_PRINT_CODE)
+/* Random's numbers (random.h), for rnd */
+rio_RANDOM(rio_RANDOM_CODE)
 
 static void rio_logPut(rio_Vm *vm, const char *s, int n) {
   while (n-- > 0 && vm->logLen < rio_LOG_BUF_SIZE) vm->logBuf[vm->logLen++] = *s++;
@@ -287,6 +289,7 @@ metered:
   rio_CASE(lea) R[(int16_t)ip->a].i = R[(int16_t)ip->b].i + ip->c; rio_NEXT();
   rio_CASE(m1) R[(int16_t)ip->a].f = rio_math1[ip->x](R[(int16_t)ip->b].f); rio_NEXT();
   rio_CASE(m2) R[(int16_t)ip->a].f = rio_math2[ip->x](R[(int16_t)ip->b].f, R[(int16_t)ip->c].f); rio_NEXT();
+  rio_CASE(rnd) rio_rnd(M, ip->x, (uint32_t *)(void *)(M + R[(int16_t)ip->b].u), &R[(int16_t)ip->a], &R[(int16_t)ip->c]); rio_NEXT(); /* (a Random's state at R[b]: random.h) */
   rio_CASE(iabs) R[(int16_t)ip->a].u = R[(int16_t)ip->b].i < 0 ? 0u - R[(int16_t)ip->b].u : R[(int16_t)ip->b].u; rio_NEXT();
   rio_CASE(imin) R[(int16_t)ip->a].i = R[(int16_t)ip->b].i < R[(int16_t)ip->c].i ? R[(int16_t)ip->b].i : R[(int16_t)ip->c].i; rio_NEXT();
   rio_CASE(imax) R[(int16_t)ip->a].i = R[(int16_t)ip->b].i > R[(int16_t)ip->c].i ? R[(int16_t)ip->b].i : R[(int16_t)ip->c].i; rio_NEXT();

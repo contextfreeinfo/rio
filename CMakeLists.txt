@@ -93,6 +93,19 @@ file(GLOB RIO_FMT_FILES ${CMAKE_SOURCE_DIR}/bench/*.rio ${CMAKE_SOURCE_DIR}/src/
   ${CMAKE_SOURCE_DIR}/tests/modules/*/*.rio ${CMAKE_SOURCE_DIR}/tests/modules/lib/*/*.rio)
 add_test(NAME rio_fmt_clean COMMAND rio fmt -l ${RIO_FMT_FILES})
 
+# Random (random.h): its numbers as the reference code's, its methods; in the VM and as C (the same numbers)
+add_test(NAME rio_random COMMAND rio ${CMAKE_SOURCE_DIR}/tests/random.rio)
+set_tests_properties(rio_random PROPERTIES PASS_REGULAR_EXPRESSION "random came through" FAIL_REGULAR_EXPRESSION "FAIL")
+add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/random_aot.c
+  COMMAND rio -c ${CMAKE_BINARY_DIR}/random_aot.c ${CMAKE_SOURCE_DIR}/tests/random.rio
+  DEPENDS rio ${CMAKE_SOURCE_DIR}/tests/random.rio)
+add_executable(random_aot ${CMAKE_BINARY_DIR}/random_aot.c)
+if(NOT MSVC)
+  target_link_libraries(random_aot PRIVATE m)
+endif()
+add_test(NAME rio_random_aot COMMAND random_aot)
+set_tests_properties(rio_random_aot PROPERTIES PASS_REGULAR_EXPRESSION "random came through" FAIL_REGULAR_EXPRESSION "FAIL")
+
 # module os (the rio command's): its procs, in the VM and as C (tests/os.rio, with a folder for files),
 # its line editor (tests/line.c), and os_host.h and os_text.h, made from os.rio and os.h, up to date
 file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/os-test ${CMAKE_BINARY_DIR}/os-test-aot) # (one each: they may run at once)

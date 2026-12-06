@@ -1,0 +1,127 @@
+# Random (random.h, docs/spec/builtins.md#random): xoshiro128** 1.1 seeded through SplitMix32, its first
+# numbers as the reference code's (from the same seeds); Random{} the same as Random.seeded(0); two
+# streams apart; within's Ints in their range (an empty one, its first; the widest, any Int), each about as
+# likely; float in [0, 1); chance as often as asked; normal's mean and spread; weighted by its weights at
+# any scale (none above 0: -1); shuffle a permutation, the same from the same seed; mix changing what
+# follows, the same way each time. Run by the VM and as C (rio -c): the same numbers. Logs "random came through"
+fails := 0
+check :: proc(ok: Bool, what: String)
+  if not ok
+    log("FAIL:", what)
+    fails += 1
+  end
+end
+# the reference: xoshiro128** from SplitMix32's state for seeds 0 and 42, its first outputs (as Ints)
+r := Random{}
+check(r.next() == -485958568 and r.next() == 1133695204 and r.next() == 53579671 and r.next() == -1403438493, "seed 0: the reference's first four")
+s := Random.seeded(42)
+check(s.next() == -1457644372 and s.next() == 544945897, "seed 42: the reference's first two")
+a := Random{}
+b := Random.seeded(0)
+same := true
+for i in 0..<100
+  if a.next() != b.next() do same = false
+end
+check(same, "Random{} is Random.seeded(0)")
+# two streams: one used more doesn't change the other's numbers
+x := Random.seeded(7)
+y := Random.seeded(7)
+z := Random.seeded(99)
+for i in 0..<10 do _ = z.next()
+check(x.next() == y.next(), "streams apart")
+# within: in range, each about as likely (6000 rolls of a die: each face 1000, give or take 150)
+counts: [7]Int
+inRange := true
+for i in 0..<6000
+  v := r.within(1..=6)
+  if v < 1 or v > 6 do inRange = false
+  counts[v % 7] += 1
+end
+spread := true
+for f in 1..<7
+  if counts[f] < 850 or counts[f] > 1150 do spread = false
+end
+check(inRange and spread, "within(1..=6): in range, each face about as likely")
+check(r.within(5..<5) == 5 and r.within(9..=3) == 9, "an empty range: its first")
+check(r.within(-3..=-3) == -3, "a range of one")
+far := 0
+for i in 0..<200
+  v := r.within(-2147483647 - 1..=2147483647)
+  if v > 1000000000 or v < -1000000000 do far += 1
+end
+check(far > 100, "the widest range: any Int")
+lowHigh := true
+for i in 0..<2000
+  v := r.within(-10..<10)
+  if v < -10 or v >= 10 do lowHigh = false
+end
+check(lowHigh, "a range below 0, its end left out")
+# float, chance
+sum := 0.0
+floatsOk := true
+for i in 0..<10000
+  f := r.float()
+  if f < 0.0 or f >= 1.0 do floatsOk = false
+  sum += f
+end
+check(floatsOk and abs(sum / 10000.0 - 0.5) < 0.02, "float: 0 to just under 1, about 0.5 on average")
+hits := 0
+for i in 0..<10000
+  if r.chance(0.25) do hits += 1
+end
+check(hits > 2300 and hits < 2700, "chance(0.25): about a quarter")
+check(not r.chance(0.0) and r.chance(1.0), "chance 0 never, 1 always")
+# normal: mean 10, spread 2
+total := 0.0
+squares := 0.0
+for i in 0..<10000
+  v := r.normal(10.0, 2.0)
+  total += v
+  squares += v * v
+end
+mean := total / 10000.0
+sd := sqrt(squares / 10000.0 - mean * mean)
+check(abs(mean - 10.0) < 0.1 and abs(sd - 2.0) < 0.1, "normal(10, 2): its mean and spread")
+# weighted: by weight at any scale; zero weights never; none above 0, -1
+w := [4]Float{1.0, 0.0, 3.0, -2.0}
+picks: [4]Int
+for i in 0..<8000 do picks[r.weighted(w[])] += 1
+check(picks[1] == 0 and picks[3] == 0 and picks[0] > 1750 and picks[0] < 2250 and picks[2] > 5750 and picks[2] < 6250, "weighted: by weight (1 and 3: a quarter and three quarters), zero and below never")
+w2 := [4]Float{10.0, 0.0, 30.0, 0.0}
+p := Random.seeded(3)
+q := Random.seeded(3)
+scaled := true
+for i in 0..<100
+  if p.weighted(w[]) != q.weighted(w2[]) do scaled = false
+end
+check(scaled, "weighted: any scale, the same picks")
+none := [3]Float{0.0, -1.0, 0.0}
+check(r.weighted(none[]) == -1, "weighted: none above 0, -1")
+# shuffle: a permutation, the same from the same seed
+xs := [10]Int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}
+ys := [10]Int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}
+u := Random.seeded(5)
+v := Random.seeded(5)
+u.shuffle(xs[])
+v.shuffle(ys[])
+seen: [10]Bool
+moved := 0
+perm := true
+for i in 0..<10
+  if seen[xs[i]] do perm = false
+  seen[xs[i]] = true
+  if xs[i] != i do moved += 1
+  if xs[i] != ys[i] do perm = false
+end
+check(perm and moved > 0, "shuffle: a permutation, the same from the same seed")
+names := [3]String{"a", "b", "c"}
+u.shuffle(names[])
+check(names[0] != names[1] and names[1] != names[2] and names[0] != names[2], "shuffle: Strings too, whole")
+# mix: what follows changes, the same way each time
+m1 := Random.seeded(1)
+m2 := Random.seeded(1)
+m3 := Random.seeded(1)
+m1.mix(12345)
+m2.mix(12345)
+check(m1.next() == m2.next() and m1.next() != m3.next(), "mix: the same mixed in, the same after; it changes what follows")
+if fails == 0 do log("random came through")

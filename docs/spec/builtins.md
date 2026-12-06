@@ -135,6 +135,48 @@ log(clamp(15, 0, 10), clamp(-2.5, 0, 1), clamp([2]Float{-1, 7}, 0, 5))
 10 0.0 [0.0, 5.0]
 ```
 
+## Random
+
+`Random` is a stream of random numbers: a struct of four `Int`s, its state, and these methods, each one
+instruction (no code of its own in a program). Each `Random` is a stream of its own, so a game's level
+and its sparks can each have one, each the same every time from its seed.
+
+| | |
+|---|---|
+| `Random.seeded(seed: Int) -> Random` | a new one from a seed (any: 0 too) |
+| `r.next() -> Int` | 32 random bits |
+| `r.within(range: Range) -> Int` | one of the range's `Int`s, each as likely: `r.within(1..=6)`; an empty range, its first |
+| `r.float() -> Float` | from 0 to just under 1 |
+| `r.chance(p: Float) -> Bool` | `true` `p` of the time (`p` from 0 to 1) |
+| `r.normal(mean, spread: Float) -> Float` | bell-shaped round `mean`, `spread` its standard deviation |
+| `r.weighted(weights: []Float) -> Int` | an index, each as likely as its weight, at any scale (`{1, 3}` as `{0.25, 0.75}`); weights of 0 or below never; none above 0, -1 |
+| `r.shuffle(xs: []T)` | `xs` in a random order, in place |
+| `r.mix(n: Int)` | `n` stirred into its state: what follows depends on it |
+
+The numbers are xoshiro128\*\* 1.1's (David Blackman and Sebastiano Vigna, 2018: 128 bits of state,
+its period 2^128 - 1), seeded through SplitMix32, so a seed's numbers are the same on every host; only
+`normal`'s last digits may differ, as `sin`'s may, from the C library's `log` and `cos`. `Random{}`, all
+zeros, is `Random.seeded(0)`: a program that never seeds one gets the same numbers every run. There's no
+clock to seed from; numbers no one can foresee come from what the player does, mixed in (`r.mix(frames)`
+as a key is pressed). A native proc can't use a `Random` yet: draw its numbers outside it, and pass them in.
+
+```rio
+dice := Random.seeded(7)
+log(dice.within(1..=6), dice.within(1..=6), dice.within(1..=6))
+r := Random{}
+log(r.next(), Random.seeded(0).next())
+cards := [5]Int{1, 2, 3, 4, 5}
+r.shuffle(cards[])
+weights := [3]Float{1, 0, 3}
+log(cards, r.weighted(weights[]), r.chance(0.5))
+```
+
+```output
+2 4 3
+-485958568 -485958568
+[5, 4, 3, 1, 2] 2 true
+```
+
 ## assert
 
 `assert(condition)` or `assert(condition, why)` is a runtime error, at its line, when the condition is

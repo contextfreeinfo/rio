@@ -361,6 +361,13 @@ static void rio_member(rio_Vm *vm) {
       }
     }
   }
+  if (e->kind == rio_ExprKind_type && e->type == rio_TypeId_random && rio_tokIs(vm, "seeded", 6)) { /* Random.seeded(n) */
+    uint16_t tempStart = e->tempStart;
+    if (c->peek.kind != '(') rio_FAIL(, "call it: Random.seeded(n)");
+    *e = rio_exprOf(rio_ExprKind_builtin, e->type, rio_Builtin_rndSeeded);
+    e->tempStart = tempStart;
+    return;
+  }
   if (e->kind == rio_ExprKind_type && rio_type(vm, e->type)->kind == rio_TypeKind_enum) { /* Enum.value, Enum.fromInt, Enum.has */
     int32_t v;
     uint16_t tempStart = e->tempStart;
@@ -381,6 +388,16 @@ static void rio_member(rio_Vm *vm) {
   ty = rio_type(vm, e->type);
   if (ty->kind == rio_TypeKind_union && rio_lookupMethod(vm, e->type, t->text, t->len) < 0)
     rio_FAIL_AT_TOKEN(, "a union's value is reachable inside switch u / case T, or if u is T (and after u is T and)");
+  if (e->type == rio_TypeId_random) { /* r.next(), r.within(1..=6), ...: its methods, built in */
+    int which = rio_builtinNamed(t->text, t->len, rio_Builtin_rndNext, rio_Builtin_rndMix);
+    if (which >= 0) {
+      if (c->peek.kind != '(') rio_FAIL(, "method calls need ()");
+      method = rio_exprOf(rio_ExprKind_builtin, 0, which);
+      method.access = rio_Access_boundMethod;
+      rio_pushValue(vm, method);
+      return;
+    }
+  }
   if (e->type == rio_TypeId_range && t->len == 3 && (!memcmp(t->text, "len", 3) || !memcmp(t->text, "has", 3))) {
     if (c->peek.kind != '(') rio_FAIL(, "method calls need ()");
     method = rio_exprOf(rio_ExprKind_builtin, 0, t->text[0] == 'l' ? rio_Builtin_rangeLen : rio_Builtin_rangeHas); /* r.len(), r.has(i) */

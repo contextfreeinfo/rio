@@ -228,9 +228,11 @@ static void rio_builtinStruct(rio_Vm *vm, const char *name, const char *const *n
   rio_addSymbol(vm, name, (int)strlen(name), rio_SymKind_type, t, 0);
 }
 static void rio_formatType(rio_Vm *vm) {
-  static const char *const format[] = {"width", "digits", "places", "base", "textWidth"}, *const range[] = {"first", "last"};
+  static const char *const format[] = {"width", "digits", "places", "base", "textWidth"}, *const range[] = {"first", "last"},
+                           *const random[] = {"s0", "s1", "s2", "s3"};
   rio_builtinStruct(vm, "Format", format, 5);
   rio_builtinStruct(vm, "Range", range, 2);
+  rio_builtinStruct(vm, "Random", random, 4); /* (xoshiro128**'s state: random.h) */
 }
 
 /* the built-in types and names, the host's ffi functions, and the -D defines. sources: auto-imports may

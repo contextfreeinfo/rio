@@ -509,6 +509,7 @@ static const char *rio_nativeWhat(int op) {
   case rio_Op_enumck: case rio_Op_enumname: return "native proc: this can't be native code: an enum checked or named";
   case rio_Op_fail: case rio_Op_halt: return "native proc: this can't be native code: an assert or a stop";
   case rio_Op_ffi: return "native proc: this can't be native code: a host proc called";
+  case rio_Op_rnd: return "native proc: this can't be native code: a Random's numbers (not yet: draw them outside, and pass them in)";
   }
   return "native proc: this can't be native code (strings, builders, unions, proc values and big values can't yet)";
 }

@@ -198,6 +198,14 @@ static void rio_instruction(rio_Aot *a, int pc) {
   case rio_Op_lea: rio_print(a, "%s = %s + %du;\n", rio_V(A, 'u'), rio_V(B, 'u'), C); break;
   case rio_Op_m1: rio_print(a, "%s = %s(%s);\n", rio_V(A, 'f'), math1[in->x], rio_V(B, 'f')); break;
   case rio_Op_m2: rio_print(a, "%s = %s(%s, %s);\n", rio_V(A, 'f'), math2[in->x], rio_V(B, 'f'), rio_V(C, 'f')); break;
+  case rio_Op_rnd: { /* (its arguments, two words from c, and its result, through locals: a slot may be a C variable) */
+    int gives = in->x != rio_Rnd_shuffle && in->x != rio_Rnd_mix && in->x != rio_Rnd_seeded;
+    rio_print(a, "{ rio_Val a_ = %s, c_[2]; c_[0] = %s; c_[1] = %s; rio_rnd(rio_M, %d, (uint32_t *)(void *)(rio_M + %s), &a_, c_); ",
+              rio_V(A, 'v'), rio_V(C, 'v'), rio_V(C + 1, 'v'), in->x, rio_V(B, 'u'));
+    if (gives) rio_print(a, "%s = a_; ", rio_V(A, 'v'));
+    rio_print(a, "}\n");
+    break;
+  }
   case rio_Op_iabs: rio_print(a, "%s = %s < 0 ? 0u - %s : %s;\n", rio_V(A, 'u'), rio_V(B, 'i'), rio_V(B, 'u'), rio_V(B, 'u')); break;
   case rio_Op_imin: case rio_Op_imax: case rio_Op_fmin: case rio_Op_fmax: {
     int view = in->op <= rio_Op_imax ? 'i' : 'f';
@@ -468,6 +476,8 @@ static const char *const rio_prelude =
   "}\n"
   /* values by their descriptors (print.h): the same printer the VM compiles */
   rio_PRINT_STRING(rio_PRINT_KINDS) "\n" rio_PRINTER(rio_PRINT_TEXT) "\n"
+  /* Random's numbers (random.h): the same code the VM compiles */
+  rio_RANDOM(rio_RANDOM_TEXT) "\n"
   "static inline void rio_logValue(int sp, uint32_t d, uint32_t w0, uint32_t w1, uint32_t w2) {\n"
   "  rio_Out o; if (sp && rio_logLen < 256) rio_logBuf[rio_logLen++] = ' ';\n"
   "  o.out = (uint8_t *)rio_logBuf; o.len = (uint32_t)rio_logLen; o.cap = 256; o.capped = 1; o.full = 0; o.spec = 0;\n"

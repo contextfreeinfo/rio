@@ -5,6 +5,8 @@
 #include <string.h>
 #include "rio.h"
 #include "print.h"
+#include "random.h"
+rio_RANDOM_KINDS /* (Random's, instruction rnd's x: random.h) */
 rio_PRINT_KINDS /* (the kinds of value print.h prints: descriptors start with one) */
 
 #if defined(__GNUC__) || defined(__clang__)
@@ -133,7 +135,7 @@ rio_PRINT_KINDS /* (the kinds of value print.h prints: descriptors start with on
   X(jmp) X(jz) X(jnz) X(jeq) X(jne) X(jlt) X(jle) X(jfeq) X(jfne) X(jflt) X(jfle) X(jfnlt) X(jfnle)  \
   X(each) X(fori) X(forby)                                                                                    \
   X(call) X(ret) X(calli) X(getret) X(ffi) X(logi) X(logf) X(logs) X(logb) X(logn) X(logv) X(loge)   \
-  X(fail) X(halt) X(jit) X(idxv) X(copyv) X(swapv) X(scmp)
+  X(fail) X(halt) X(jit) X(idxv) X(copyv) X(swapv) X(scmp) X(rnd)
 
 #define rio_OP_ENUM(o) rio_Op_##o,
 typedef enum {

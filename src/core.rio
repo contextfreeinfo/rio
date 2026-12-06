@@ -30,6 +30,27 @@ Range* :: struct
   last: Int
 end
 
+# random numbers, each Random a stream of its own (two never cross: a level's and the sparks', each the
+# same every time from its seed): xoshiro128** 1.1 (Blackman and Vigna, 2018), its state the four Ints,
+# seeded through SplitMix32. Random{} is Random.seeded(0): the same numbers every run, till it's seeded
+# otherwise. Rinc and Rio have no clock: a number no one can foresee comes from what the player does, mixed
+# in (r.mix(frames) as a key's pressed, say). Built in, as declared here, with these:
+#   Random.seeded* :: static host proc(seed: Int) -> Random  # a new one, from a seed (any: 0 too)
+#   Random.next* :: host proc() -> Int                     # 32 random bits
+#   Random.within* :: host proc(r: Range) -> Int           # one of r's Ints, each as likely: within(1..=6)
+#   Random.float* :: host proc() -> Float                  # 0 to just under 1
+#   Random.chance* :: host proc(p: Float) -> Bool          # true p of the time (0 to 1)
+#   Random.normal* :: host proc(mean, spread: Float) -> Float  # bell-shaped round mean (spread: its standard deviation)
+#   Random.weighted* :: host proc(weights: []Float) -> Int # an index, each as likely as its weight (any scale; -1: none above 0)
+#   Random.shuffle* :: host proc(xs: []T)                  # xs in a random order, in place
+#   Random.mix* :: host proc(n: Int)                       # n stirred in: what follows depends on it
+Random* :: struct
+  s0: Int
+  s1: Int
+  s2: Int
+  s3: Int
+end
+
 # ---------------------------------------------------------------- math
 
 abs* :: host proc(x: Int) -> Int

@@ -691,12 +691,15 @@ typedef enum {
   rio_Builtin_sizeOf, rio_Builtin_offsetOf, rio_Builtin_bitOffsetOf,
   /* a Range's methods */
   rio_Builtin_rangeLen, rio_Builtin_rangeHas,
+  rio_Builtin_rndNext, rio_Builtin_rndWithin, rio_Builtin_rndFloat, rio_Builtin_rndChance, rio_Builtin_rndNormal, /* (Random's: rio_Rnd_'s order) */
+  rio_Builtin_rndWeighted, rio_Builtin_rndShuffle, rio_Builtin_rndMix, rio_Builtin_rndSeeded,
   rio_Builtin_count
 } rio_Builtin;
 extern const char *const rio_builtinNames[rio_Builtin_count];
 /* the built-in struct Format (b.format's settings): the first type after the built-in kinds */
 #define rio_TypeId_format rio_TypeId_builtinCount
 #define rio_TypeId_range (rio_TypeId_builtinCount + 1) /* Range{first, last}: a..<b, a..=b */
+#define rio_TypeId_random (rio_TypeId_builtinCount + 2) /* Random{s0, s1, s2, s3}: xoshiro128**'s state (random.h) */
 
 int rio_builtinNamed(const char *s, int n, int first, int last);
 void rio_logEnumName(rio_Vm *vm, rio_Expr *e, int space);

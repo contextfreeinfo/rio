@@ -658,6 +658,11 @@ static void rio_cplMembers(rio_Cpl *k, rio_CplIs r) {
     rio_cplNames(k, range, rio_Item_method, "built in");
     return;
   }
+  if (r.type == rio_TypeId_random) {
+    static const char *const random[] = {"next", "within", "float", "chance", "normal", "weighted", "shuffle", "mix", 0};
+    rio_cplNames(k, random, rio_Item_method, "built in");
+    return;
+  }
   if (isSeq) {
     rio_cplNames(k, lists + len, rio_Item_method, "built in");
     rio_cplNames(k, lists + swap, rio_Item_method, "built in");

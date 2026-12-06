@@ -35,6 +35,9 @@ Rinc's and Studio's apps, would change with it.
   a conforming compiler accepts and does, with tests for each part, so the new compiler is written to it
   rather than to the old one's quirks; then the two compared, side by side, by the differential and
   fuzz tests.
+  With it, to consider (the user, 2026-12-05): native procs calling host procs (core's random numbers,
+  maths, Rinc's drawing), so a native loop needn't hand its work back to bytecode for them; the JIT
+  calling the host proc's C directly, with its arguments laid out as the VM's.
 
 - **Big values by value: done (2026-12-04, plans/big-values.md).** A value over 16 words is passed and
   returned by value; underneath, by address: the caller passes its own value's address, or a copy's when
@@ -255,6 +258,13 @@ In this order:
 - **Done (2026-12-05): only native procs native.** The JIT compiles what's declared `native proc` and
   nothing else (it took every loop and proc that qualified before): code that was native by coincidence
   could get slower as code was added, and nothing said so (the user).
+- **Done (2026-12-05): Random, built in.** A struct of four Ints (xoshiro128** 1.1's state, seeded
+  through SplitMix32; Random{} is Random.seeded(0)) and its methods (next, within(range), float, chance,
+  normal, weighted, shuffle, mix; Random.seeded), each one instruction, rnd, its work in random.h (one
+  copy: the VM compiles it, the C backend writes its text). tests/random.rio, in the VM and as C: the
+  reference code's first numbers, each method's. docs/spec/builtins.md#random. Next: the JIT doing rnd
+  too (as it does m1 and m2, calling C), so native procs can draw numbers; the differential test's
+  programs using Random.
 - **Done (2026-12-05): finishing out of room, tried again; shrunk before packed.** A compile whose
   finishing step ran short of room (its line table and exports into the pool) wasn't tried again, as a
   room filling while compiling is: now it is, its use noted for the next try. And a room filling is

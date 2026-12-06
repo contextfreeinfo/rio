@@ -8,7 +8,7 @@
    rio file.img            run an image
    rio fmt [-w | -l] file.rio...  lay the files out the one way (rio_format): printed, or -w rewrites
                            the ones it changes, or -l lists them (exiting 1 if any)
-   -j                      compile simple loops to native code first (ARM with Thumb-2 only)
+   -j                      its native procs as native code (ARM with Thumb-2 only; elsewhere, as bytecode)
    -M size                 the memory the program gets (default 8M, up to 1G; K, M and G suffixes),
                            allocated once at the start. An image needs at least the memory it was
                            compiled with to run
@@ -201,7 +201,7 @@ static const char rio_help[] =
   "  rio file.img            run an image\n"
   "  rio fmt file.rio...     the files laid out the one way (only spaces change), printed;\n"
   "                          -w rewrites the ones that change, -l lists them (exiting 1 if any)\n"
-  "  -j                      compile simple loops to native code first (ARM with Thumb-2 only)\n"
+  "  -j                      its native procs as native code (ARM with Thumb-2 only; elsewhere, as bytecode)\n"
   "  -M size                 the memory the program gets (default 8M, up to 1G; K, M and G\n"
   "                          suffixes). An image needs at least the memory it was compiled with\n"
   "  -D NAME[=value]         override a top-level constant (or define it), like gcc -D\n"
