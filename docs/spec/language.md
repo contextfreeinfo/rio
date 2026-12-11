@@ -59,5 +59,9 @@ the same places, not the same words.
 
 ## Not yet in Rio
 
-Generics, recursion (on purpose), closures, heap allocation (on purpose), and a standard library
-(the host's job). Where something is planned, the spec says so.
+Generic types (a struct over T; generic procs are in: [declarations](declarations.md#generic-procs)),
+recursion (on purpose), closures, heap allocation (on purpose), and a standard library (the host's job).
+Where something is planned, the spec says so.
+
+What a conforming implementation must do, the order of evaluation, every runtime error, and what may
+differ between implementations: [conforming implementations](conformance.md).

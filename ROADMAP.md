@@ -20,6 +20,11 @@ change that would break existing source goes here first, since programs already 
 Rinc's and Studio's apps, would change with it.
 
 ## Next
+- **2026-12-11: the spec, thorough, then the compiler's implementation plan** (the user: two passes is how
+  the compiler uses its room, not the spec). Started: [conforming implementations](docs/spec/conformance.md)
+  (what conforms, the order of evaluation, when a program's checked, every runtime error, what's the same
+  everywhere, limits), generics' line in language.md made right; the plan: [plans/two-pass-compiler.md](plans/two-pass-compiler.md).
+  Next for the spec: a grammar drawn from the parser (docs/spec/grammar.md), each part tested.
 - **Friday 2026-12-11: the compiler redone in two passes** (the user, 2026-12-05). Not for names used
   before they're declared (that works now) but to size everything exactly. Pass one makes no code at
   all: it gathers the declarations and their types, and counts each table's entries, the string pool,

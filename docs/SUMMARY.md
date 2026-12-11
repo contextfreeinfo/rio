@@ -25,6 +25,7 @@
 - [Builtins](spec/builtins.md)
 - [Modules](spec/modules.md)
 - [Programs and hosts](spec/host.md)
+- [Conforming implementations](spec/conformance.md)
 
 # Guide to Rio in C
 

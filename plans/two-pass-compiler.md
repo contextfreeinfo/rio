@@ -1,0 +1,153 @@
+# The compiler in two passes
+
+An implementation plan (2026-12-11). It changes how the compiler uses its room, not the language: a
+program means what [the spec](../docs/spec/language.md) says, and [conforming
+implementations](../docs/spec/conformance.md) says what must stay the same, errors included.
+
+## Why
+
+The compiler writes code as it reads, into tables it has to size before it knows the program. So it
+guesses: `rio_limitsFor` shares the room out by rules of thumb, and when a table fills it tries again,
+with a measuring check, a hint from the last compile, procs packed as they end, or without procs nothing
+calls. Each fix is a try more:
+
+- **Room wasted:** Maps took four tries and left about 9 KB of slots unused; tables sized from a share
+  leave room code and strings could have had.
+- **Bugs from guessing:** 2026-12-05's two (a string filling the room not tried again; the slots kept at
+  their first guess) were both in the guessing, not the language.
+- **Time:** one to four compiles (Music on the board: 4.2 s, 1.8 s with the hint).
+- **Work after writing:** procs nothing calls are found after their code is written (`rio_dropUnused`),
+  frames shared after (`rio_shareFrames`), and the code packed into its run form after (`rio_pack`), each
+  moving what's written.
+
+Two passes size everything exactly: the first learns what the program needs, the second writes it once,
+where it goes.
+
+## What stays
+
+- The language, the run form (packed instructions, `rio_codeFrames`), images, the VM, the C backend
+  and native code: what comes out of a compile is laid out as now, or better packed.
+- Errors at the same lines (the doc examples and `tests/*.rio` say which), and the C API (`rio_compile`,
+  modules, the source window, the check, the REPL).
+- Most of the 20,000 lines: the lexer, parsing and checking (`expr.c`, `statements.c`, `decls.c`,
+  `operators.c`) stay the front of both passes. What changes is where they write.
+
+## The two passes
+
+### Pass one: the survey
+
+Reads all the source (the main file, its modules and includes, through the window as now), declares
+everything, and checks everything: every compile error is found here, so the editor's check is pass one
+alone. It writes no code. It keeps:
+
+- **The declarations:** every type, field, constant, global, proc signature and module, in the tables
+  pass two uses, sized as they fill (pass one has the room code would take, so they can grow: a chunk
+  at a time from the bottom of the room).
+- **A record per proc:** its frame (locals and temporaries, in words), its instructions counted (as
+  they'd be written, unpacked: an upper bound), its constants and its strings' bytes, its line entries,
+  whether it's native, and where it starts in the source (so pass two can find it again).
+- **The calls:** for each proc, the procs it calls (a callee number a call site, not repeated), and the
+  roots: the top-level code, what's exported or a host's (callbacks), and every proc taken as a value.
+
+Each proc's own working state (its locals' names, scopes) is dropped as it ends; only its record stays.
+
+### Between: the layout
+
+From the survey, before any code:
+
+- **What's reachable:** from the roots, through the calls. The rest is never written (and needs no
+  room), though pass one has checked it.
+- **Frames:** shared as `rio_shareFrames` shares them now, but from the call graph and the frames'
+  sizes: each reachable proc's frame gets its final first slot, and the return stack its depth.
+- **The tables, exact:** constants, slots, the string pool, the line table, each sized to what's used.
+- **The code's room:** what's left, known before writing. Too little, and the compile fails here, saying
+  how much more it needs ("needs 4,812 bytes more for code"), not partway through.
+- **Native code:** its room from the other end of the code's, for the procs marked native.
+
+### Pass two: writing
+
+Reads the source again, with the declarations already there (it declares only locals, as it goes), and
+writes each reachable proc's code once, at its final slots, straight into the run form: no relocation
+after. It skips the bodies of procs nothing reaches. Strings go into the exact pool and line entries into
+the exact table. A native proc is compiled to machine code as its bytecode ends (on ARM).
+
+Pass two can't find an error pass one didn't (the same front, the same checks): if it does, or needs
+more room than the survey counted, that's a compiler bug, stopped at once with an internal error, and
+tests make sure it never happens.
+
+### Memory, as it goes
+
+```text
+pass one:   [compiler state][declarations ->   ...free...   <- proc records, calls]
+layout:     [compiler state][declarations][consts][slots][code ->     <- native][strings][lines]
+pass two:   the same, the code and strings filled in their exact room
+finished:   the run layout, as now (rio_finish), with nothing to move
+```
+
+The proc records and calls (about 16 bytes a proc and 4 a call: Maps, about 400 procs and 3,000 calls,
+under 20 KB) live where the code will go, and are read before the code overwrites them.
+
+## What becomes of today's mechanisms
+
+| now | then |
+|---|---|
+| `rio_limitsFor`: tables from a share of the room | sized from the survey, exactly |
+| tries, again and again, when a table fills | none: one survey, one write |
+| the measuring check (`rio_measure`) | pass one is it |
+| the hint (`rio_compileHint`) | the survey, kept, so an unchanged program skips pass one; or dropped, if pass one's cheap enough |
+| `rio_dropUnused` after writing | the survey's reachability: never written |
+| `rio_shareFrames` after writing, then relocation | between the passes: the code written at its final slots |
+| `rio_pack` after writing | written packed, or packed as each proc ends (plans/packed-procs.md) |
+| the editor's check | pass one alone |
+| the REPL | the two passes for each entry, the declarations kept between entries |
+
+## The work, in order
+
+Each step keeps every test passing, the old way still there until the new one replaces it:
+
+1. **The spec, thorough** (2026-12-11 started: [conforming implementations](../docs/spec/conformance.md)):
+   a grammar drawn from the parser (`docs/spec/grammar.md`), each production checked by a test that
+   parses with it; every compile and runtime error with an example; what's still unsaid found by the
+   tests below and written down. The new compiler is written to the spec, not to the old one's quirks.
+2. **The emitter behind one interface:** every write of code, a constant, a string or a line entry
+   through a few calls, with a counting sink that writes nothing. Compiling with the counting sink is a
+   first pass one; the old compile, with the real sink, is unchanged.
+3. **The survey:** the proc records and calls from the counting pass; checked on the whole corpus
+   against what the old compiler ends with (each table's use, each frame, what's dropped): the same.
+4. **The layout:** reachability and frames from the survey; tables carved exactly; the code's room
+   known, a too-big program failing before pass two.
+5. **Pass two:** written at the final slots, unreachable bodies skipped, no `rio_dropUnused`, no
+   relocation in `rio_shareFrames`; then packed as written (or as each proc ends).
+6. **Native code** from the other end, as each native proc ends.
+7. **The old way out:** `rio_limitsFor`'s shares, the tries, the measuring check, the hint (or the hint
+   becomes the kept survey); the editor's check and the REPL on the passes.
+8. **Native procs calling host procs** (with it, from the roadmap): the JIT calling a host proc's C
+   directly, its arguments laid out as the VM's, so a native loop can use random numbers, maths and
+   Rinc's drawing without handing back to bytecode.
+
+## Testing it
+
+- **Differential:** the old compiler and the new on the same corpus (`tests/*.rio`, every doc example,
+  Rinc's apps, tests and library, Studio's apps): the same output and the same errors at the same lines;
+  the VM-vs-C differential tester and the fuzzers on the new one.
+- **Exactness:** each compile checks, in a test build, that pass two used exactly what the survey said
+  (each table, each frame, the code within its room), so a counting mistake fails a test, never a user.
+- **Room and time, before and after,** on the board: Maps, Music, Paint, Help and Edit, each its free
+  room, its instructions' limit and its start (cached and not). Expected: more room for code and
+  strings (Paint at 94% of its instructions now), one write instead of one to four compiles.
+
+## Risks
+
+- **The passes disagreeing:** the same front code for both, and the exactness check above.
+- **Reading the source twice:** from the card on the board; measured in step 4. If it's slow, the source
+  window keeps what it can, or the kept survey skips pass one for an unchanged program.
+- **Generic procs:** compiled once for every T now; the survey counts them once, as now.
+- **Constant folding and strings:** pass one must count exactly what pass two writes: both fold the same
+  way, in the same front.
+
+## Open questions
+
+- Keep the hint as a kept survey (skipping pass one when nothing changed), or drop it for simplicity?
+- Pack as written (one less step) or per proc as it ends (the plan that's written: plans/packed-procs.md)?
+- The editor's check as pass one: should it also say how much room the program needs (from the
+  survey), as the "fits in the app space" line does now?
