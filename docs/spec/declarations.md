@@ -422,6 +422,36 @@ holding views, and not on a `&` parameter. A proc with a static parameter or `se
 value yet, since a call through a proc type wouldn't check what's passed. `static` is a word only in
 these places (and on [static procs](#methods)), so it reserves nothing.
 
+### Native procs
+
+`name :: native proc(...)` (and `T.name :: native proc`, `static native proc`) says the proc must be
+compiled to machine code where the host can (the RP2350's, say), for speed: it behaves exactly as it
+would as bytecode, runtime errors included. So it's checked everywhere, not only where it's compiled:
+its body must be what native code can do (numbers and their math, compares, branches and loops, arrays'
+and fields' reads and writes, `log`, calls to host procs and to other native procs), or it's an error,
+saying why. The guide's [native procs](../guide/native.md) says more.
+
+```rio
+sum :: native proc(xs: []Int) -> Int
+  s := 0
+  for x in xs do s += x
+  return s
+end
+xs := [3]Int{1, 2, 3}
+log(sum(xs[]))
+```
+
+```output
+6
+```
+
+```rio
+twice :: proc(n: Int) -> Int do return n * 2
+sum :: native proc(n: Int) -> Int
+  return twice(n)  # error: native proc: it calls a proc that isn't native (declare it a native proc too)
+end
+```
+
 ## Methods
 
 `Type.name :: proc` declares a method on a type. Inside, `self` is the value it was called on: for
@@ -493,6 +523,23 @@ end
 
 Field types, and the types in a union, must already be declared, so no type contains itself. See
 [types](types.md) for what they mean. Types are declared at the top level.
+
+A struct's fields can go on its own line, as one line: `P :: struct x, y: Int end`. An enum's values go on
+the lines below it:
+
+```rio
+P :: struct x, y: Int end
+p := P{x = 1, y = 2}
+log(p.x + p.y)
+```
+
+```output
+3
+```
+
+```rio
+E :: enum a, b end  # error: list an enum's values on the lines below it, then end
+```
 
 ## Other names for things
 

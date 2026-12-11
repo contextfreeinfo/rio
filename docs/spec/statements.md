@@ -257,7 +257,7 @@ then 1
 ## break and continue
 
 `break` leaves the innermost loop, and `continue` goes on to its next round. A label on a loop
-(`name: for ...`) lets them reach an outer one:
+(`name: for ...`, or `name:` on the line before the `for`) lets them reach an outer one:
 
 ```rio
 found := -1
@@ -471,4 +471,13 @@ free again
 ## return
 
 `return` leaves the proc, with a value when the proc has a result. See
-[procs](declarations.md#procs) for which paths must return.
+[procs](declarations.md#procs) for which paths must return. The value starts on the `return`'s line
+(it can go on to more lines, as any expression can), so where a `return` ends its line, nothing more is
+its value:
+
+```rio
+f :: proc() -> Int
+  return
+    1  # error: a return's value starts on its line
+end
+```

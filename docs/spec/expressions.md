@@ -7,7 +7,7 @@ From tightest to loosest. Operators on one line group left to right:
 | operators | |
 |---|---|
 | `f(x)` `a[i]` `a[i..<j]` `a.b` `T{...}` | calls, indexing, slicing, members, literals |
-| `-` `~` | negation, bitwise not |
+| `-` `~` `&` | negation, bitwise not, a reference (`&x`: see [references](#references)) |
 | `*` `/` `%` `&` `<<` `>>` `>>>` | |
 | `+` `-` `\|` `^` | |
 | `==` `!=` `<` `<=` `>` `>=` `is` | comparisons don't chain |
@@ -25,7 +25,8 @@ log(not 1 == 2, true or false and false)
 true true
 ```
 
-`not a == b` is `not (a == b)`, as in Python.
+`not a == b` is `not (a == b)`, as in Python. And `not` can start an operand: `a == not b` is
+`a == (not b)`.
 
 ## Int arithmetic
 

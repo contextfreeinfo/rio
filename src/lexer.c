@@ -170,8 +170,9 @@ static void rio_lexNumberAt(rio_Vm *vm, rio_Token *t, const char *p, const char 
   uint32_t v = 0;
   double d = 0, scale = 1;
   int isFloat = 0, base = 10, digits = 0, tooBig = 0, k;
-  if (*p == '0' && p + 1 < e && ((p[1] | 32) == 'x' || (p[1] | 32) == 'b')) {
-    base = (p[1] | 32) == 'x' ? 16 : 2;
+  if (*p == '0' && p + 1 < e && (p[1] == 'X' || p[1] == 'B')) rio_TOKEN_FAIL("0x and 0b are written in lowercase"); /* (one spelling, as Rust's and Odin's) */
+  if (*p == '0' && p + 1 < e && (p[1] == 'x' || p[1] == 'b')) {
+    base = p[1] == 'x' ? 16 : 2;
     p += 2;
   }
   while (p < e && (k = rio_digitValue(*p, base)) >= 0) {

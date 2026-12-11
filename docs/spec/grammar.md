@@ -58,8 +58,8 @@ A statement ends at the end of its line, or at `;`. A `;` with nothing before it
 statement, so `a := 1;` and `;;` are fine.
 
 An expression goes on past a line break inside an open `(`, `[` or `{`, and wherever an operand is
-still to come: after a binary or prefix operator, and after `:=`, `=`, `op=`, `if`, `case`, `in`,
-`by`, or `return` in a proc with a result. Where a whole operand has been read and no bracket is
+still to come: after a binary or prefix operator, and after `:=`, `=`, `op=`, `if`, `case`, `in` and
+`by`. Not after `return`: a return's value starts on its line. Where a whole operand has been read and no bracket is
 open, a line break ends the expression, so a line that starts with a binary operator, `.member`, `(`
 or `[` starts a new statement, not more of the line before.
 
@@ -225,7 +225,7 @@ oneStatement = a statement that opens no block, on the same line ;
   `else` is followed by `case`, `else` or `end`. The statement opens no block, so they don't nest.
 - **`if` and `switch` as values** go only after `:=`, `=` or `return`, as all of the value. Each
   branch's last line is its value (or it ends with `return` or `break`).
-- **`return`** takes a value in a proc with a result, and only there.
+- **`return`** takes a value in a proc with a result, and only there, starting on its line.
 
 Blocks nest freely, one-line branches inside written-out ones too:
 

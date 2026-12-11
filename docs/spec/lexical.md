@@ -6,8 +6,10 @@ any bytes.
 ## Lines and statements
 
 A statement ends at the end of its line, or at `;`. An expression goes on to the next line inside
-brackets (`()`, `[]`, `{}`), or after an operator that ends a line, but not before one that starts a
-line:
+brackets (`()`, `[]`, `{}`), and wherever an operand is still to come: after a binary or prefix operator
+that ends a line, and after `:=`, `=`, an `op=`, `if`, `case`, `in` and `by`. Not after `return`: a
+return's value starts on its line, so a `return` that ends its line returns nothing. And not before an
+operator that starts a line:
 
 ```rio
 a := 1; b := 2
@@ -33,7 +35,7 @@ Indentation means nothing to the compiler. Blocks end with `end`.
 ## Comments
 
 `#` starts a comment, to the end of the line (so `#!` works on the first line). There are no block
-comments, and `//` is an error that says to use `#`:
+comments, and `//` and `/*` are errors that say to use `#`:
 
 ```rio
 x := 1  # one
@@ -70,14 +72,28 @@ end
 ```
 
 A few names mean something only in one place, and are ordinary names elsewhere: `self` in methods,
-`as` in imports and destructuring, `by` in for loops, and `host` before `proc` or `struct` in a
-declaration. The builtin names (`Int`,
+`as` in imports and destructuring, `by` in for loops, `host` before `proc` or `struct` in a
+declaration, `callback` and `native` before `proc`, and `static` before a method's `proc`. The builtin names (`Int`,
 `true`, `sqrt`, ...) are declared outside every module, so a declaration with the same name hides
 them.
 
 ## Numbers
 
-Integer literals are decimal, hex (`0x`) or binary (`0b`), and `_` can go between any two digits.
+Integer literals are decimal, hex (`0x`) or binary (`0b`), and `_` can go between any two digits. The
+`x` and `b` are lowercase (one spelling, as Rust's and Odin's): `0X10` is an error. Hex digits can be either
+case.
+
+```rio
+log(0x1F, 0b101, 1_000)
+```
+
+```output
+31 5 1000
+```
+
+```rio
+log(0X1F)  # error: 0x and 0b are written in lowercase
+```
 A decimal literal can be at most 2147483647 (and 2147483648 right after `-`). Hex and binary give
 any 32 bits:
 
@@ -202,10 +218,10 @@ two spaces:  |
 ## Operators and punctuation
 
 ```
-+  -  *  /  %  &  |  ^  ~  <<  >>        arithmetic and bits
++  -  *  /  %  &  |  ^  ~  <<  >>  >>>   arithmetic and bits
 == != <  <= >  >=  and  or  not  is      comparison and logic
-=  :=  :  ::  +=  -=  *=  /=  %=  &=  |=  ^=  <<=  >>=
-( ) [ ] { } , . ; ..< ..= ->  &  *
+=  :=  :  ::  +=  -=  *=  /=  %=  &=  |=  ^=  <<=  >>=  >>>=
+( ) [ ] { } , . ; ..< ..= ->  &  *  ?  ...
 ```
 
 `&&`, `||` and `!` are errors that name the word to use instead (`and`, `or`, `not`).

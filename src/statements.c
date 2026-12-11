@@ -671,6 +671,7 @@ static void rio_returnStatement(rio_Vm *vm) {
   p = &c->procDefs[c->curProc];
   if (p->resultType != rio_TypeId_void) {
     rio_Expr d = rio_resultPlace(vm, c->curProc), e;
+    if (c->tok.newline) rio_FAIL_AT_TOKEN(, "a return's value starts on its line"); /* (not read on from the next: the parser needn't know the result type to end a return) */
     if (c->tok.kind == rio_Tok_if || c->tok.kind == rio_Tok_switch) { /* return if ...: each branch's value, returned */
       rio_valueBlock(vm, rio_Value_return, &d, -1, 0, 0);
       return;
