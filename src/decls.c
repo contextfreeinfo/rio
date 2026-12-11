@@ -273,6 +273,7 @@ int rio_beginProcAt(rio_Vm *vm, int at, const char *name, int nameLen, int recei
   b = rio_pushBlock(vm, rio_Block_proc);
   b->a = (uint16_t)skip;
   b->b = (uint16_t)index;
+  rio_surveyBegin(vm, index);
   /* a frame starts above every slot used so far, so each slot has one owner (top-level code or one proc):
      frame sharing moves a proc's slots, and must not move a dead top-level block's with them */
   c->liveSlots = c->freeSlot = c->slotHigh;

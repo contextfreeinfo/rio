@@ -205,11 +205,11 @@ rio_Expr rio_stringConst(rio_Vm *vm, const char *s, int n) {
   rio_Compiler *c = vm->compiler;
   rio_Val *R = (rio_Val *)vm->mem;
   uint8_t *out = c->pool + c->poolUsed;
-  uint32_t k = vm->constCount;
+  uint32_t k;
   int i, len = 0;
   rio_Expr e;
   if ((uint32_t)n > c->poolCap - c->poolUsed) rio_FAIL_FULL(rio_voidExpr(), rio_Table_room, "out of compiler memory");
-  if (k + 2 > vm->constCap) rio_FAIL_FULL(rio_voidExpr(), rio_Table_consts, "too many constants");
+  if (!(k = (uint32_t)rio_newConsts(vm, 2))) return rio_voidExpr();
   for (i = 0; i < n; i++) {
     int used, ch;
     if (s[i] == '\\' && i + 1 < n && (ch = rio_escapeAt(s + i + 1, s + n, &used)) >= 0) {
@@ -218,11 +218,9 @@ rio_Expr rio_stringConst(rio_Vm *vm, const char *s, int n) {
       i += used;
     } else out[len++] = (uint8_t)s[i];
   }
-  R[k].u = 0x80000000u | c->poolUsed;
+  R[k].u = 0x80000000u | rio_keepString(vm, (uint32_t)len);
   R[k + 1].u = (uint32_t)len;
   rio_bitSet(c->constIsString, k);
-  vm->constCount += 2;
-  c->poolUsed += (uint32_t)len;
   e = rio_exprOf(rio_ExprKind_static, rio_TypeId_string, (int32_t)k * 4);
   e.access = rio_Access_readOnly;
   return e;
@@ -232,13 +230,12 @@ rio_Expr rio_stringConst(rio_Vm *vm, const char *s, int n) {
 rio_Expr rio_stringInPool(rio_Vm *vm, uint32_t at, int n) {
   rio_Compiler *c = vm->compiler;
   rio_Val *R = (rio_Val *)vm->mem;
-  uint32_t k = vm->constCount;
+  uint32_t k = (uint32_t)rio_newConsts(vm, 2);
   rio_Expr e;
-  if (k + 2 > vm->constCap) rio_FAIL_FULL(rio_voidExpr(), rio_Table_consts, "too many constants");
+  if (!k) return rio_voidExpr();
   R[k].u = 0x80000000u | at;
   R[k + 1].u = (uint32_t)n;
   rio_bitSet(c->constIsString, k);
-  vm->constCount += 2;
   e = rio_exprOf(rio_ExprKind_static, rio_TypeId_string, (int32_t)k * 4);
   e.access = rio_Access_readOnly;
   return e;
@@ -1537,8 +1534,7 @@ static rio_Expr rio_stringLiterals(rio_Vm *vm, const rio_ExprState *x) {
       if (n + m > c->poolCap - c->poolUsed) rio_FAIL_FULL(rio_voidExpr(), rio_Table_room, "out of compiler memory");
       memcpy(c->pool + c->poolUsed, c->pool + at, n);
       memmove(c->pool + c->poolUsed + n, c->pool + c->peek.val.u, m);
-      at = c->poolUsed;
-      c->poolUsed += n + m;
+      at = rio_keepString(vm, n + m);
     }
     n += m;
     rio_next(vm);

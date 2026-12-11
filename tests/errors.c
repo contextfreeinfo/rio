@@ -875,6 +875,9 @@ int main(void) {
     if (!hintLen || rio_compileStream(&vm, hintRead, &h) || rio_run(&vm)) { printf("FAIL a compile's hint, used: %u bytes, %s\n", hintLen, rio_error(&vm)); fails++; }
     hinted = h.passes;
     keptLen = rio_compileHint(&vm); /* (made again, in place) */
+#ifdef rio_SURVEY_CHECK /* (a test build, each compile surveyed first: a pass more) */
+    hinted--;
+#endif
     if (hinted != 1 || first < 3) { printf("FAIL a compile's hint: %d passes with it, %d without\n", hinted, first); fails++; }
     rio_init(&vm, room, sizeof room, 0, 0);
     rio_setCompileHint(&vm, hint, keptLen, sizeof hint);

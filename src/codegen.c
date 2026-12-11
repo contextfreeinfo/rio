@@ -8,12 +8,13 @@
 /* ------------------------------------------------------------------ the line table */
 
 /* Records the line of the instruction about to be emitted: (u16 pc, u16 line) entries grow down from
-   the top of the string pool, one per change of line. */
+   the top of the string pool, one per change of line. (The counting sink's pc is in the code it holds;
+   lastLinePc counts all of it.) */
 static void rio_markLine(rio_Vm *vm) {
   rio_Compiler *c = vm->compiler;
-  uint32_t line = c->lineOverride ? c->lineOverride : (uint32_t)c->prevLine;
+  uint32_t line = c->lineOverride ? c->lineOverride : (uint32_t)c->prevLine, at = rio_codeAt(vm);
   uint16_t entry[2];
-  if (line == c->lastLine && vm->codeLen - c->lastLinePc < 4096) return; /* (steps stay under 4096: see rio_packLines) */
+  if (line == c->lastLine && at - c->lastLinePc < 4096) return; /* (steps stay under 4096: see rio_packLines) */
   if (c->poolCap - c->poolUsed < 4) rio_FAIL_FULL(, rio_Table_room, "out of compiler memory");
   c->poolCap -= 4;
   entry[0] = (uint16_t)vm->codeLen;
@@ -21,7 +22,7 @@ static void rio_markLine(rio_Vm *vm) {
   memcpy(c->pool + c->poolCap, entry, 4);
   c->lineCount++;
   c->lastLine = line;
-  c->lastLinePc = vm->codeLen;
+  c->lastLinePc = at;
 }
 
 /* the line of pc, while the table is still in the compiler's form */
@@ -71,10 +72,13 @@ int rio_moreCode(rio_Vm *vm) {
   return 1;
 }
 
+/* ------------------------------------------------------------------ the emitter (compiler.h) */
+
 int rio_emit(rio_Vm *vm, int op, int a, int b, int c) {
   rio_Instr *in;
   if (vm->codeLen >= vm->codeCap && !rio_moreCode(vm)) rio_FAIL_FULL(0, rio_Table_room, "code too large");
   rio_markLine(vm);
+  if (op == rio_Op_calli) vm->compiler->procCallsValue = 1; /* (for the survey: the proc goes above every callback) */
   in = &vm->code[vm->codeLen];
   in->op = (uint8_t)op;
   in->x = 0;
@@ -92,6 +96,36 @@ void rio_emitX(rio_Vm *vm, int op, int x, int a) {
 
 /* the data word after an instruction: a, and a 32-bit size */
 void rio_emitData(rio_Vm *vm, int a, uint32_t size) { rio_emit(vm, rio_Op_data, a, (int)(size & 0xFFFF), (int)(size >> 16)); }
+
+int rio_newConsts(rio_Vm *vm, int n) {
+  uint32_t k = vm->constCount;
+  if (vm->constCount + (uint32_t)n > vm->constCap) rio_FAIL_FULL(0, rio_Table_consts, "too many constants");
+  vm->constCount += (uint32_t)n;
+  return (int)k;
+}
+
+/* (the writer checked the room: c->poolCap - c->poolUsed) */
+uint32_t rio_keepString(rio_Vm *vm, uint32_t n) {
+  rio_Compiler *c = vm->compiler;
+  uint32_t at = c->poolUsed;
+  c->poolUsed += n;
+  return at;
+}
+
+/* The counting sink lets go of the code before the statement, and its line entries, but for the last two
+   instructions, which a peephole may still fuse with what comes next (rio_retarget, rio_lastIndex,
+   rio_jumpIfFalse): what the real sink would make of them, it makes too. */
+void rio_sinkStatement(rio_Vm *vm) {
+  rio_Compiler *c = vm->compiler;
+  uint32_t keep = vm->codeLen < 2 ? vm->codeLen : 2, drop = vm->codeLen - keep;
+  if (!c->counting) return;
+  if (vm->codeLen > c->held) c->held = vm->codeLen;
+  memmove(vm->code, vm->code + drop, keep * sizeof(rio_Instr));
+  vm->codeLen = keep;
+  c->codeBase += drop;
+  c->lastLabel = c->lastLabel >= drop ? c->lastLabel - drop : 0; /* (a label before them: they can still fuse, as 0 says) */
+  c->poolCap = c->lineTableTop;
+}
 
 /* the pc here, as a jump target: nothing before it gets fused with what comes after */
 int rio_label(rio_Vm *vm) { return (int)(vm->compiler->lastLabel = vm->codeLen); }
@@ -120,6 +154,7 @@ void rio_noteCall(rio_Vm *vm, int k) {
   rio_Compiler *c = vm->compiler;
   uint16_t from = (uint16_t)(c->curProc < 0 ? 0xFFFF : c->curProc);
   uint32_t i;
+  if (c->counting) rio_surveyCall(vm, k);
   if (vm->calls && vm->callCount <= vm->callCap) {
     for (i = vm->callCount; i-- > 0 && vm->calls[2 * i] == from;) /* (its calls so far: once each) */
       if (vm->calls[2 * i + 1] == k) return;
@@ -184,12 +219,12 @@ int rio_findConsts(rio_Vm *vm, const uint32_t *values, int n, int addrBits) {
     }
     if (j == n) return (int)i;
   }
-  if (vm->constCount + (uint32_t)n > vm->constCap) rio_FAIL_FULL(0, rio_Table_consts, "too many constants");
-  for (j = 0; j < n; j++, vm->constCount++) {
-    R[vm->constCount].u = values[j];
-    if (rio_ADDR_BIT(addrBits, j)) rio_bitSet(c->constIsAddr, vm->constCount);
+  if (!(i = (uint32_t)rio_newConsts(vm, n))) return 0;
+  for (j = 0; j < n; j++) {
+    R[i + (uint32_t)j].u = values[j];
+    if (rio_ADDR_BIT(addrBits, j)) rio_bitSet(c->constIsAddr, i + (uint32_t)j);
   }
-  return (int)vm->constCount - n;
+  return (int)i;
 }
 
 int rio_constSlot(rio_Vm *vm, uint32_t value) { return rio_findConsts(vm, &value, 1, 0); }
@@ -680,7 +715,8 @@ void rio_constLiteral(rio_Vm *vm, rio_Expr *e) {
   t.n = rio_litEnd(vm, m->codeLen, t.lo) - t.lo;
   t.bad = 0;
   room = c->poolCap > (uint32_t)(scratch - c->pool) ? c->poolCap - (uint32_t)(scratch - c->pool) : 0;
-  if (room / 5 < t.n) return; /* (no room to run it: built as it is) */
+  if (room / 5 < t.n) rio_FAIL_FULL(, rio_Table_room, "out of compiler memory"); /* (no room to run it: again with more; what's
+                                                                                   folded never depends on room) */
   t.w = (uint32_t *)(void *)scratch;
   t.kind = scratch + t.n * 4;
   memset(scratch, 0, t.n * 5);
@@ -733,7 +769,7 @@ void rio_constLiteral(rio_Vm *vm, rio_Expr *e) {
     if (t.kind[first + i] == rio_LitKind_addr) return; /* (a view of a variable: built as it is) */
     strings |= t.kind[first + i] == rio_LitKind_string;
   }
-  if (m->constCount + words > vm->constCap) return; /* (no room for its words: built as it is) */
+  if (m->constCount + words > vm->constCap) rio_FAIL_FULL(, rio_Table_consts, "too many constants"); /* (nor on the table's size) */
   /* undone: its code, constants, temporaries, lines and address-taken marks */
   vm->codeLen = m->codeLen;
   for (k = m->constCount; k < vm->constCount; k++) {
@@ -753,12 +789,11 @@ void rio_constLiteral(rio_Vm *vm, rio_Expr *e) {
     k = (uint32_t)rio_findConsts(vm, t.w + first, (int)words, 0);
     c->freshLiteral = k + words == vm->constCount && k >= m->constCount ? (int32_t)k : 0;
   } else {
-    k = vm->constCount;
+    k = (uint32_t)rio_newConsts(vm, (int)words); /* (room for them: checked above) */
     for (i = 0; i < words; i++) {
       R[k + i].u = t.w[first + i];
       if (t.kind[first + i] == rio_LitKind_string) rio_bitSet(c->constIsString, k + i);
     }
-    vm->constCount += words;
     c->freshLiteral = (int32_t)k;
   }
   e->value = (int32_t)k * 4;

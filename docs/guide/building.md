@@ -36,6 +36,8 @@ rio -D N=20 game.rio     set a top-level constant (or define one), like gcc -D
 rio -c game.c game.rio   compile to a standalone C program instead (see C output)
 rio -i game.img game.rio compile to an image instead (see Images); rio game.img runs one
 rio -m game.rio          how near its limits it comes, and where its memory goes, instead of running it
+rio -survey game.rio     what its procs need and what's reached, checked against compiling it (for testing
+                         the compiler: plans/two-pass-compiler.md), instead of running it
 rio -M 256K ...          the memory the program gets (default 8M, up to 1G), allocated once at the start
 rio -j game.rio          compile simple loops to native code first (ARM with Thumb-2 only)
 rio fmt game.rio ...     the files laid out the one way, printed; -w rewrites the ones that change,

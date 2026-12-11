@@ -40,6 +40,8 @@ Rinc's and Studio's apps, would change with it.
   a conforming compiler accepts and does, with tests for each part, so the new compiler is written to it
   rather than to the old one's quirks; then the two compared, side by side, by the differential and
   fuzz tests.
+  2026-12-11: the plan's steps 2 and 3 done: the emitter's counting sink and the survey (`rio -survey`,
+  `-DRIO_SURVEY_CHECK=ON`), checked against the old compile on rio's, Rinc's and Studio's tests: the same.
   With it, to consider (the user, 2026-12-05): native procs calling host procs (core's random numbers,
   maths, Rinc's drawing), so a native loop needn't hand its work back to bytecode for them; the JIT
   calling the host proc's C directly, with its arguments laid out as the VM's.

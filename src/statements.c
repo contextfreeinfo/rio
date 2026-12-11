@@ -549,6 +549,7 @@ static void rio_endProc(rio_Vm *vm, rio_Block *b) {
   p->defined = 1;
   p->end = (uint16_t)vm->codeLen;
   p->frameEnd = (uint16_t)c->slotHigh;
+  rio_surveyEnd(vm, b->b);
   if (p->wantsNative && p->end > p->entry && !rio_failed(vm)) { /* (name :: native proc: native code it can be, or why not) */
     uint32_t at;
     const char *why = rio_nativeWhyNot(vm->code, p->entry, (uint32_t)p->end - 1u, rio_procIsNative, c, &at);
@@ -561,8 +562,11 @@ static void rio_endProc(rio_Vm *vm, rio_Block *b) {
     rio_packProc(vm, b->b, b->a);
     if (b->a < vm->codeLen) rio_patchJumps(vm, b->a, rio_label(vm)); /* (the jump around it, if it stayed) */
     else rio_label(vm);
-  } else
+  } else {
+    if (c->counting && p->end > p->entry && !rio_failed(vm)) rio_surveyUnits(vm, b->b); /* (its code, packed in place: nothing
+                                                                                            reads it again, nor fuses with it) */
     rio_patchJumps(vm, b->a, rio_label(vm));
+  }
   c->curProc = -1;
   c->roomCount = c->byAddrRefCount = 0; /* (its rooms are its own) */
   c->symCount = b->symCount;
@@ -1217,6 +1221,7 @@ void rio_statement(rio_Vm *vm) {
   const char *label = 0;
   c->stmtLine = c->tok.line; /* (where what it declares is: rio_addSymbol's) */
   c->stmtCol = c->tok.col;
+  c->stmtAt = c->tok.at;
   c->freeSlot = c->liveSlots;
   c->isTestCount = 0; /* (x is T tests narrow within their statement: none from before) */
   if (c->blockCount == (c->curProc >= 0)) { /* (at the proc's own level: no statement before is still using its rooms) */

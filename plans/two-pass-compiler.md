@@ -111,9 +111,10 @@ Each step keeps every test passing, the old way still there until the new one re
    tests below and written down. The new compiler is written to the spec, not to the old one's quirks.
 2. **The emitter behind one interface:** every write of code, a constant, a string or a line entry
    through a few calls, with a counting sink that writes nothing. Compiling with the counting sink is a
-   first pass one; the old compile, with the real sink, is unchanged.
+   first pass one; the old compile, with the real sink, is unchanged. *Done (2026-12-11): see below.*
 3. **The survey:** the proc records and calls from the counting pass; checked on the whole corpus
    against what the old compiler ends with (each table's use, each frame, what's dropped): the same.
+   *Done (2026-12-11): see below.*
 4. **The layout:** reachability and frames from the survey; tables carved exactly; the code's room
    known, a too-big program failing before pass two.
 5. **Pass two:** written at the final slots, unreachable bodies skipped, no `rio_dropUnused`, no
@@ -124,6 +125,50 @@ Each step keeps every test passing, the old way still there until the new one re
 8. **Native procs calling host procs** (with it, from the roadmap): the JIT calling a host proc's C
    directly, its arguments laid out as the VM's, so a native loop can use random numbers, maths and
    Rinc's drawing without handing back to bytecode.
+
+### Steps 2 and 3, as built (2026-12-11)
+
+- **The emitter** (codegen.c, compiler.h): `rio_emit` (each instruction, its line entry with it),
+  `rio_newConsts` (room for constants), `rio_keepString` (string bytes kept), `rio_sinkStatement` (a
+  top-level statement starts). The sink is a flag, `c->counting`, not a set of function pointers: the two
+  sinks differ in very little. The real one is the old compile, byte for byte (the images and C of every
+  .rio in the repository the same; only the compiler's state is a few bytes bigger, which moves where a
+  program far too big for its room first fails).
+- **The counting sink can't write nothing.** The front reads what it wrote: peepholes change the last
+  instructions, jumps are patched, a loop's condition is copied, a literal of constants is undone, a
+  native proc's code is checked. So it keeps the code and line entries of the top-level statement being
+  compiled (a proc's whole body), lets go of them as the next starts (but the last two instructions,
+  which a peephole may still fuse), and counts pcs from the program's start (`codeBase`), so the line
+  table's steps come out the same. Constants and strings it keeps, as the front reads them back (constants
+  shared, strings joined). Pass one's room for code is the biggest statement's: 736 instructions (5.9 KB)
+  in the corpus (a Studio app).
+- **The survey** (compile.c; `rio_setSurvey`, `rio_Survey` in rio.h): a record per proc (statement start,
+  instructions, its code packed as it ends in units, frame words, constants, string bytes, line entries,
+  native, flags), its callees once each, and the roots (callbacks, the host's names, what top-level code
+  calls); then what they reach and the frames laid out as `rio_placeFrames` lays them out. The compile
+  after it checks what it writes against it: each proc as it ends (and its packed units, when procs are
+  packed), the tables, what `rio_dropUnused` keeps and the code left, and each shared frame and depth. A
+  difference fails the compile ("survey: ..."). `rio -survey file.rio` prints one; a build with
+  `-DRIO_SURVEY_CHECK=ON` checks every compile.
+- **Checked:** rio's suite (52 tests: every doc example, `tests/*.rio`, the 400 random programs of the view
+  tester), again with every proc packed as it ends (`rio_PACK_PROCS_ALWAYS`); Rinc's 155 tests (its apps,
+  system apps, library); Studio's ten suites (Maps, Music, Paint and the rest, packing included). All
+  the same; a survey made off by one fails 125 of Rinc's tests.
+- **What it found:** a proc's frame can become its own after the proc ends: a caller storing a union into
+  its parameter takes their address. So whether a frame is shared is known only when the source ends
+  (from the address-taken slots), not from the proc's record alone.
+- **Exact, and bounds:** instructions, frames, the layout and what's reached are exact, and the
+  instructions written once the unreached are dropped. The constants are exact for all of the program; for
+  only what's reached they're an upper bound (a constant an unreached proc made first may be one a reached
+  proc shares). String bytes are counted by when they're lexed (a string token read ahead past a proc's
+  end counts as the proc's), so a proc's are near, the total exact. Line entries are exact for all of
+  it, an upper bound for what's reached.
+- **For step 4:** code names slots from mem's start while it's compiled, so where the constants' room ends
+  moves every slot; the survey ran with the compile's own limits. A layout that sizes the constants from
+  the survey changes slot numbers, and with them which operands still name a slot (`rio_SLOTS_END`) rather
+  than going by address: pass two should name slots from the frame (as packed code does), or pass one run
+  with the room it will have. And `rio_constLiteral` folds a literal only when the pool has room to run it,
+  so a fold can differ between two passes with different room: it should not depend on room.
 
 ## Testing it
 

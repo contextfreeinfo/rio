@@ -459,8 +459,7 @@ void rio_lex(rio_Vm *vm, rio_Token *t) {
     t->kind = rio_Tok_string;
     t->text = (const char *)out;
     t->len = (int)n;
-    t->val.u = c->poolUsed;
-    c->poolUsed += n;
+    t->val.u = rio_keepString(vm, n);
     t->width = width;
     c->cursor = p;
     return;

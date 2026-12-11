@@ -3,6 +3,8 @@
    rio file.rio [args...]  run top-level code, then main() if present (args: the program's, os.arg)
    rio -c out.c file.rio   compile to a standalone C program instead
    rio -m file.rio         report where the program's memory goes, instead of running it
+   rio -survey file.rio    survey the program (plans/two-pass-compiler.md: what its procs need, what's
+                           reached), compiled in place checked against it, and print it, not running it
    rio -i out.img file.rio compile to an image (see rio_loadImage) instead of running it
    rio -H out.h file.rio   write C for a host implementing the host procs file.rio declares (rio_hostHeader)
    rio file.img            run an image
@@ -184,6 +186,7 @@ static int rio_usage(void) {
                   "       rio [-D NAME[=value]]... [-L dir]... file.rio       run\n"
                   "       rio -c out.c [-D NAME[=value]]... [-L dir]... file.rio\n"
                   "       rio -m [-D NAME[=value]]... [-L dir]... file.rio    memory report\n"
+                  "       rio -survey [-D NAME[=value]]... [-L dir]... file.rio  survey\n"
                   "       rio -i out.img [-D NAME[=value]]... [-L dir]... file.rio\n"
                   "       rio fmt [-w | -l] file.rio...\n"
                   "  -M size (like 256K): memory for the program\n"
@@ -197,6 +200,8 @@ static const char rio_help[] =
   "  rio file.rio            run top-level code, then main() if present\n"
   "  rio -c out.c file.rio   compile to a standalone C program instead\n"
   "  rio -m file.rio         report where the program's memory goes, instead of running it\n"
+  "  rio -survey file.rio    survey the program (what its procs need, what's reached), checked\n"
+  "                          against compiling it, instead of running it\n"
   "  rio -i out.img file.rio compile to an image instead of running it\n"
   "  rio file.img            run an image\n"
   "  rio fmt file.rio...     the files laid out the one way (only spaces change), printed;\n"
@@ -403,6 +408,60 @@ static const char *rio_procLabel(int proc) {
   }
   snprintf(b, sizeof b, "proc %d", proc);
   return b;
+}
+
+/* rio -survey: the program surveyed, then compiled in place (as running would) checked against it */
+static int rio_surveyReport(const char *path, size_t n) {
+  static rio_SurveyProc procs[8192];
+  static uint16_t calls[65535];
+  static rio_Survey s;
+  uint32_t i, frames = 0, own = 0, native = 0, roots = 0, units = 0;
+  int failed;
+  s.procs = procs;
+  s.procCap = sizeof procs / sizeof procs[0];
+  s.calls = calls;
+  s.callCap = sizeof calls / sizeof calls[0];
+  rio_setSurvey(&rio_vm, &s);
+  failed = rio_compile(&rio_vm, rio_src, (uint32_t)n);
+  rio_setSurvey(&rio_vm, 0);
+  if (failed && !s.differs[0]) {
+    rio_report(path);
+    return 1;
+  }
+  if (!s.made) {
+    printf("%s: no survey (no room for its records)\n", path);
+    return 1;
+  }
+  for (i = 0; i < s.procCount; i++) {
+    if (!(procs[i].flags & rio_SurveyFlag_reached)) continue;
+    frames += procs[i].frame;
+    units += procs[i].units;
+    own += procs[i].flags & rio_SurveyFlag_ownFrame ? procs[i].frame : 0;
+    native += (procs[i].flags & rio_SurveyFlag_native) != 0;
+    roots += (procs[i].flags & (rio_SurveyFlag_value | rio_SurveyFlag_host | rio_SurveyFlag_top)) != 0;
+  }
+  printf("survey of %s:\n", path);
+  printf("  procs             %u, %u reached (%u roots, %u native)\n", s.procCount, s.reached, roots, native);
+  printf("  calls             %u\n", s.callCount);
+  printf("  instructions      %u, %u reached (unpacked)\n", s.instrs, s.reachedInstrs);
+  printf("    the reached procs: %u units, packed as they end (4 bytes each)\n", units);
+  printf("  constants         %u words, and %u of starting data\n", s.consts, s.data);
+  printf("  string bytes      %u, %u reached (as lexed)\n", s.strings, s.reachedStrings);
+  printf("  line entries      %u\n", s.lines);
+  printf("  frames            %u words reached, %u of them their own; shared: %u words, %u calls deep\n", frames, own,
+         s.sharedTop, s.depth);
+  printf("  code held         %u instructions at most\n", s.held);
+  if (failed) {
+    printf("compiled: %s\n", rio_error(&rio_vm));
+    if (s.differsProc >= 0 && procs[s.differsProc].file == 1) { /* (where that proc is, in the main file) */
+      uint32_t line = 1, k;
+      for (k = 0; k < procs[s.differsProc].at && k < n; k++) line += rio_src[k] == '\n';
+      printf("  (proc %d: %s:%u)\n", s.differsProc, path, line);
+    }
+    return 1;
+  }
+  printf("compiled: the same (%u numbers checked)\n", s.checked);
+  return 0;
 }
 
 static void rio_memoryReport(void) {
@@ -1373,7 +1432,7 @@ static int rio_programAt(int argc, char **argv) {
 int main(int argc, char **argv) {
   FILE *f;
   size_t n;
-  int proc, i, memReport = 0, jit = 0, programArgs = argc, at = rio_programAt(argc, argv);
+  int proc, i, memReport = 0, survey = 0, jit = 0, programArgs = argc, at = rio_programAt(argc, argv);
   const char *cOut = 0, *imageOut = 0, *headerOut = 0, *path = 0;
   unsigned long memSize = rio_MEM_DEFAULT;
   if (argc > 1 && !strcmp(argv[1], "fmt")) return rio_fmtMain(argc - 2, argv + 2);
@@ -1407,6 +1466,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(arg, "-j")) jit = 1;
     else if (!strcmp(arg, "-M") && i + 1 < argc) i++;
     else if (!strcmp(arg, "-m")) memReport = 1;
+    else if (!strcmp(arg, "-survey")) survey = 1;
     else if (!strcmp(arg, "-window") && i + 1 < argc) rio_window = atoi(argv[++i]);
     else if (!strncmp(arg, "-L", 2)) {
       const char *dir = arg[2] ? arg + 2 : i + 1 < argc ? argv[++i] : 0;
@@ -1438,7 +1498,7 @@ int main(int argc, char **argv) {
   rio_setLoader(&rio_vm, rio_loadFile, 0);
   if (rio_window) rio_setSourceWindow(&rio_vm, (uint32_t)rio_window);
   signal(SIGINT, rio_onInterrupt);
-  if (!path) return cOut || memReport || imageOut || headerOut ? rio_usage() : rio_repl();
+  if (!path) return cOut || memReport || survey || imageOut || headerOut ? rio_usage() : rio_repl();
   rio_setBaseDir(path);
   if (rio_readFile(path) < 0) {
     fprintf(stderr, "cannot open %s\n", path);
@@ -1463,7 +1523,7 @@ int main(int argc, char **argv) {
     return 0;
   }
   if (n >= 4 && !memcmp(rio_src, "RIOI", 4)) { /* an image: just run it */
-    if (cOut || memReport || imageOut) return rio_usage();
+    if (cOut || memReport || survey || imageOut) return rio_usage();
     if (rio_loadImage(&rio_vm, rio_src, (uint32_t)n)) {
       rio_report(path);
       return 1;
@@ -1472,6 +1532,7 @@ int main(int argc, char **argv) {
     /* the C backend and the memory report read compiler tables after compiling, so they get their own
        buffer; running compiles in place, with the compiler's state overlaid on script memory */
     int failed;
+    if (survey) return rio_surveyReport(path, n);
     if (memReport) { /* first, compiled in place, as for running: how near its limits it came */
       static rio_Vm probe;
       static char text[2048];

@@ -212,6 +212,53 @@ typedef struct {
   uint32_t droppedProcs, droppedCode; /* procs nothing could call, and their instructions: left out */
 } rio_Usage;
 
+/* The survey (plans/two-pass-compiler.md: its pass one, being built). With one set (rio_setSurvey), each
+   compile (not a check's or a REPL's) first reads the program through with a counting sink, which keeps
+   no code past the top-level statement it's in, recording what each proc needs and which procs it calls;
+   then, writing the program as ever, checks that it wrote just that: each proc as it ends, the tables, what
+   it drops and how it shares frames. A difference is a compile error, "survey: ..." (a compiler bug). For
+   tests and tools: rio -survey prints one, and a build with rio_SURVEY_CHECK checks every compile. */
+typedef struct {
+  uint32_t at;              /* where its declaration's statement starts in its file (a byte offset) */
+  uint32_t strings;         /* the string bytes its declaration and body made */
+  uint16_t instrs, frame;   /* its instructions (unpacked, as written), and its frame: locals and temporaries, in words */
+  uint16_t consts, lines;   /* the constant words it added, and its line entries */
+  uint16_t units;           /* its code packed as it ends (plans/packed-procs.md), in 4-byte units */
+  uint16_t calls, callees;  /* its callees, each once: the survey's calls from calls on, callees of them */
+  uint16_t sharedAt, depth; /* the layout: where its frame goes in the shared area, and its longest chain of calls */
+  uint8_t file;             /* its file (the compiler's module index) */
+  uint8_t flags;            /* rio_SurveyFlag_ */
+} rio_SurveyProc;
+enum {
+  rio_SurveyFlag_native = 1,       /* name :: native proc */
+  rio_SurveyFlag_value = 2,        /* a root: a callback (a proc value it may be) */
+  rio_SurveyFlag_host = 4,         /* a root: a name the host can look up (main, name*) */
+  rio_SurveyFlag_top = 8,          /* a root: top-level code calls it */
+  rio_SurveyFlag_callsValue = 16,  /* its own code calls through a proc value: it goes above every callback */
+  rio_SurveyFlag_callsValues = 32, /* it does, or a proc it calls does (laid out after those that don't) */
+  rio_SurveyFlag_ownFrame = 64,    /* a slot of its frame has its address taken: the frame stays its own */
+  rio_SurveyFlag_reached = 128     /* reached from the roots through the calls: what gets written */
+};
+typedef struct {
+  rio_SurveyProc *procs;    /* the host's: room for procCap records */
+  uint16_t *calls;          /* and for callCap callees */
+  uint32_t procCap, callCap;
+  int made;                 /* the last compile's survey was made (not: an error in the program, a table full, no
+                               room in the arrays) */
+  uint32_t procCount, callCount;
+  uint32_t instrs, consts, data, strings, lines; /* the whole program's (data: words of top-level variables' starting data) */
+  uint32_t held;            /* the most instructions the counting sink held at once (a top-level statement's) */
+  uint32_t reached, reachedInstrs, reachedStrings; /* what's reached from the roots: procs, the instructions written (top-level
+                                                      code's too), and string bytes (as lexed: a bound) */
+  uint32_t sharedTop, depth; /* the shared frames' area, in words, and the longest chain of calls */
+  uint32_t checked;         /* how many numbers the compile after it compared with it */
+  char differs[96];         /* the first that wasn't the same (the compile's error), */
+  int differsProc;          /* and its proc (-1: the program's) */
+} rio_Survey;
+#ifndef rio_NO_COMPILER
+void rio_setSurvey(rio_Vm *vm, rio_Survey *survey); /* NULL: none */
+#endif
+
 #ifndef rio_NO_COMPILER
 rio_Limits rio_limitsFor(uint32_t bytes);      /* limits whose tables fill about 60% of `bytes` */
 uint32_t rio_limitsSize(const rio_Limits *lim); /* scratch bytes those tables take; strings need more */
@@ -463,7 +510,8 @@ struct rio_Vm {
   int hostHeader;          /* compiling for rio_hostHeader: a host proc the host lacks is only recorded */
   struct rio_Compiler *compiler; /* only while compiling, or after rio_compileScratch and in a REPL */
   rio_Usage *usage;        /* rio_trackUsage */
-  rio_Proc *procs;         /* per proc, in mem next to the strings */
+  rio_Survey *survey;      /* rio_setSurvey */
+  rio_Proc *procs;        /* per proc, in mem next to the strings */
 #ifdef rio_METER
   uint64_t *meter;         /* rio_meter's: each instruction run counted, by op (+256: in code the JIT would compile) */
   const uint8_t *meterNative; /* each code unit: 1 if in code the JIT would compile (rio_jitPlan), or NULL */

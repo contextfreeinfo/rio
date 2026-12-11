@@ -347,6 +347,7 @@ typedef struct rio_Compiler {
   int afterOneLine; /* the statement before was a one-line case or else: case, else or end comes next */
   int stmtLine;     /* the line the statement being compiled starts on: where its names are declared */
   int stmtCol;      /* and its column */
+  uint32_t stmtAt;  /* and where it starts in its file (a byte offset) */
   int autoSources[rio_MAX_AUTO_IMPORTS], autoSourceCount; /* auto-imports the loader has sources for */
   rio_Resume resume[rio_MAX_IMPORT_DEPTH];
   /* slots: liveSlots hold variables, temporaries start at freeSlot; slotHigh is the most used */
@@ -426,6 +427,13 @@ typedef struct rio_Compiler {
   uint32_t storeBytes;    /* their store, at the top of the code's room (below the pool), growing down */
   uint32_t packedInstrs;  /* the instructions they had */
   rio_Instr *scratchCode; /* the code while compiling, when it ends up in mem */
+  /* the sink (codegen.c): counting, a survey's, keeps the code of a top-level statement at a time, the code
+     before it let go (codeBase: how many instructions), and held is the most it held */
+  uint8_t counting;
+  uint32_t codeBase, held;
+  uint32_t procConsts, procStrings, procLines; /* the proc being compiled: where they stood as it began, */
+  uint8_t procCallsValue; /* and whether its code calls through a proc value */
+  uint8_t surveyed;       /* the real sink, a survey just made: what it writes is checked against it */
   rio_FfiDef ffi[rio_MAX_FFI];
   uint8_t *pool;          /* string pool: the rest of scratch */
 } rio_Compiler;
@@ -574,11 +582,23 @@ int rio_isViewKind(int kind);
 
 /* ------------------------------------------------------------------ codegen.c */
 
-uint32_t rio_compiledLine(rio_Vm *vm, uint32_t pc);
-void rio_repointToken(rio_Compiler *c, rio_Token *t);
-int rio_emit(rio_Vm *vm, int op, int a, int b, int c);
+/* The emitter: what compiling writes of the program goes through these, to one of two sinks. The real one
+   writes it where it goes. The counting one, a survey's (plans/two-pass-compiler.md), keeps the code and line
+   entries of the top-level statement being compiled, and lets go of them as the next starts
+   (rio_sinkStatement): the code just written is changed in place (fused, patched, its x set) and read back
+   (a loop's condition copied, a literal of constants undone, a native proc checked), always within its
+   statement. Constants and strings both sinks keep, since the front reads them back (constants shared,
+   strings joined). */
+int rio_emit(rio_Vm *vm, int op, int a, int b, int c); /* an instruction (and its line entry): its pc */
 void rio_emitX(rio_Vm *vm, int op, int x, int a);
 void rio_emitData(rio_Vm *vm, int a, uint32_t size);
+int rio_newConsts(rio_Vm *vm, int n); /* room for n constants, at the table's end: the first, 0 if there's none */
+uint32_t rio_keepString(rio_Vm *vm, uint32_t n); /* the n bytes just written at the pool's end, kept: their offset */
+void rio_sinkStatement(rio_Vm *vm); /* a top-level statement starts */
+/* the instructions written so far (the counting sink's let go of too) */
+static inline uint32_t rio_codeAt(const rio_Vm *vm) { return vm->compiler->codeBase + vm->codeLen; }
+uint32_t rio_compiledLine(rio_Vm *vm, uint32_t pc);
+void rio_repointToken(rio_Compiler *c, rio_Token *t);
 int rio_label(rio_Vm *vm);
 int rio_jumpListAdd(rio_Vm *vm, int list, int jump);
 void rio_patchJumps(rio_Vm *vm, int list, int to);
@@ -758,6 +778,13 @@ void rio_setupCompiler(rio_Vm *vm, int sources);
 void rio_openAutoImports(rio_Vm *vm);
 void rio_compileAll(rio_Vm *vm);
 void rio_fillRuntimeProc(rio_Vm *vm, rio_Proc *out, int proc);
+/* the survey (compile.c): proc k begins and ends (in both sinks: the counting one records it, the real one
+   checks it against the record), its code is packed (the counting sink's, to know its size), and the proc
+   being compiled calls k */
+void rio_surveyBegin(rio_Vm *vm, int k);
+void rio_surveyEnd(rio_Vm *vm, int k);
+void rio_surveyUnits(rio_Vm *vm, int k);
+void rio_surveyCall(rio_Vm *vm, int k);
 int rio_replLookup(rio_Vm *vm, const char *name, int kind);
 const char *rio_replFileOfPc(rio_Vm *vm, uint32_t pc);
 

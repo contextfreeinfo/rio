@@ -38,6 +38,11 @@ if(RIO_SANITIZE AND NOT MSVC)
   add_link_options(-fsanitize=address,undefined)
 endif()
 
+option(RIO_SURVEY_CHECK "Every compile surveyed first and checked against the survey (plans/two-pass-compiler.md): for testing" OFF)
+if(RIO_SURVEY_CHECK)
+  add_compile_definitions(rio_SURVEY_CHECK)
+endif()
+
 # the embeddable core: compiler + vm, no allocation, no stdio
 include(${CMAKE_CURRENT_SOURCE_DIR}/library.cmake) # (also how other projects use rio)
 if(RIO_EXPORTS_ALL)
@@ -235,6 +240,16 @@ set_tests_properties(rio_memory_report PROPERTIES PASS_REGULAR_EXPRESSION "heavi
 # a big value that doesn't fit: the report says how big, and what room there was
 add_test(NAME rio_memory_report_too_big COMMAND rio -M 256K -m ${CMAKE_SOURCE_DIR}/tests/too_big.rio)
 set_tests_properties(rio_memory_report_too_big PROPERTIES PASS_REGULAR_EXPRESSION "big value +300004 bytes[\r\n]+  room for it +[0-9]+ bytes")
+
+# the survey (plans/two-pass-compiler.md): the program read with the counting sink, then compiled in place
+# checked against it (each proc, the tables, what's dropped, the shared frames); built with
+# -DRIO_SURVEY_CHECK=ON, every compile is checked so (the whole suite, the doc examples, a host's apps)
+add_test(NAME rio_survey COMMAND rio -survey ${CMAKE_SOURCE_DIR}/tests/test.rio)
+set_tests_properties(rio_survey PROPERTIES PASS_REGULAR_EXPRESSION "compiled: the same")
+add_test(NAME rio_survey_unused COMMAND rio -survey ${CMAKE_SOURCE_DIR}/tests/unused/main.rio)
+set_tests_properties(rio_survey_unused PROPERTIES PASS_REGULAR_EXPRESSION "procs +19, 12 reached[^$]*compiled: the same")
+add_test(NAME rio_survey_modules COMMAND rio -survey -L ${CMAKE_SOURCE_DIR}/tests/modules/lib ${CMAKE_SOURCE_DIR}/tests/modules/main.rio)
+set_tests_properties(rio_survey_modules PROPERTIES PASS_REGULAR_EXPRESSION "compiled: the same")
 
 # the same suite compiled ahead of time to C
 add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/test_aot.c
