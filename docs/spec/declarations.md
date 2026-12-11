@@ -81,6 +81,19 @@ log(x)
 1
 ```
 
+```rio
+count := 0
+count := 1  # error: declared already, at this module's top level
+```
+
+```rio
+f :: proc(n: Int)
+  if n > 0
+    n := 2  # error: declared already, as a local still in scope
+  end
+end
+```
+
 The REPL is the exception: each line typed may declare a name again, as trying things out needs.
 
 ## Copies

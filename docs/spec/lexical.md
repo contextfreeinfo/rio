@@ -63,6 +63,12 @@ and break case continue do else end enum for if import in include is nil not or 
 return struct switch union
 ```
 
+```rio
+area :: proc(in: Int) -> Int  # error: name expected
+  return in * in
+end
+```
+
 A few names mean something only in one place, and are ordinary names elsewhere: `self` in methods,
 `as` in imports and destructuring, `by` in for loops, and `host` before `proc` or `struct` in a
 declaration. The builtin names (`Int`,

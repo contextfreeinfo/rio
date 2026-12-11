@@ -256,6 +256,12 @@ xs: [..2]Int
 log(xs.pop())  # runtime error: pop from empty builder
 ```
 
+```rio
+xs: [..4]Int
+_ = xs.push(1)
+xs.remove(1)  # runtime error: index out of bounds
+```
+
 ## format
 
 `b.format(settings, ...)` appends its values as `print` does, but as its first argument, a `Format`,
@@ -381,6 +387,33 @@ unpacking a value its type doesn't have, as with `E.fromInt`: an enum that isn't
 (a bitfield's too), a `Bool` other than 0 or 1, or a union's tag past its types. Whatever `unpack`
 leaves in `x`, then, is a value of `x`'s type.
 
+```rio
+b: Blob[4]
+at := 2
+log(b.getInt(at, 32))  # runtime error: getInt out of bounds
+```
+
+```rio
+b: Blob[4]
+bits := 12
+log(b.getInt(0, bits))  # runtime error: getInt takes 8, 16, 24 or 32 bits
+```
+
+```rio
+b: Blob[4]
+log(b.getInt(0, 12))  # error: the bits are 8, 16, 24 or 32
+```
+
+```rio
+Dir :: enum
+  north, south
+end
+b: Blob[4]
+b[0] = 5
+d: Dir
+b.unpack(0, &d)  # runtime error: unpacked a value its type doesn't have
+```
+
 ### Sizes and offsets
 
 `sizeOf(T)` is how many bytes a `T` takes, which is what `pack` writes for one. It takes a value
@@ -434,6 +467,23 @@ log(Tile.fromInt(n), Tile.has(2), Tile.wall.toInt())
 
 ```output
 wall false 1
+```
+
+```rio
+Tile :: enum
+  nil
+  wall
+end
+n := 2
+log(Tile.fromInt(n))  # runtime error: not a value of that enum
+```
+
+```rio
+Tile :: enum
+  nil
+  wall
+end
+log(Tile.fromInt(2))  # error: not a value of this enum
 ```
 
 ## Conversions

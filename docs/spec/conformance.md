@@ -96,9 +96,10 @@ Each page says which programs are errors, with an example of each. Kinds of them
   ([declarations](declarations.md#before-use)).
 - **Types:** a value where another type is needed, an operator or method its operands don't have, a
   call's arguments not matching its parameters ([types](types.md), [expressions](expressions.md)).
-- **Constants:** what's known when compiling and wrong then: an index or slice outside a fixed array,
-  a step of 0, a shift or bit size out of its range, `fromInt` of no value of its enum, a constant
-  dividing by zero.
+- **Constants:** what's known when compiling and wrong then: an index outside a fixed array, a step of
+  0, a bit size not 8, 16, 24 or 32, a `toInt` base not 2 to 36, `fromInt` of no value of its enum, a
+  constant dividing by zero. (A slice with constant ends outside a fixed array is a runtime error, and a
+  shift by a constant uses its low 5 bits, as any shift does.)
 - **Views:** a view kept where it could outlive what it views ([types](types.md#where-views-can-live)).
 - **Modules:** a module not found, imported in a cycle, or a name not exported
   ([modules](modules.md)).

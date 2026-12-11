@@ -50,6 +50,13 @@ n := 0
 log(10 / n)  # runtime error: division by zero
 ```
 
+Dividing a constant by a constant zero is a compile error:
+
+```rio
+N :: 0
+log(10 % N)  # error: division by zero
+```
+
 ## Float arithmetic
 
 `Float` math is IEEE single precision: dividing by zero gives an infinity, and `0.0 / 0.0` is NaN,
@@ -169,6 +176,15 @@ log("2147483647".toInt(), "-2147483648".toInt(), "2147483648".toInt(), "12".toIn
 2147483647 -2147483648 nil nil
 ```
 
+```rio
+base := 1
+log("10".toInt(base))  # runtime error: toInt's base is 2 to 36
+```
+
+```rio
+log("10".toInt(37))  # error: the base is 2 to 36
+```
+
 `toFloat` reads what a `Float` literal is, in base 10, with a sign or none: digits, then a point and
 more digits if any, then an exponent if any. It gives the same `Float` as that literal would:
 
@@ -241,6 +257,11 @@ log(xs[n - 1..<n + 1], xs[n..])
 ```rio
 xs: [3]Int
 log(xs[2..<1].len())  # runtime error: slice out of bounds
+```
+
+```rio
+xs: [3]Int
+log(xs[3])  # error: index out of bounds
 ```
 
 Inside an index's brackets, `end` is the last index of what's indexed, `a.len() - 1`: `a[end]` is the
@@ -329,6 +350,11 @@ log(out[])
 ```rio
 step := 0
 for _ in 0..<3 by step  # runtime error: a loop's step is 0
+end
+```
+
+```rio
+for _ in 0..<3 by 0  # error: a loop's step can't be 0
 end
 ```
 

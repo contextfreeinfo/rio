@@ -18,6 +18,7 @@
 
 - [The language](spec/language.md)
 - [Source text](spec/lexical.md)
+- [Grammar](spec/grammar.md)
 - [Types](spec/types.md)
 - [Declarations](spec/declarations.md)
 - [Expressions](spec/expressions.md)

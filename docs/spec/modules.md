@@ -91,7 +91,12 @@ log(tween.lerp(0, 10, 0.5), easing.quad(0.5), tween.easing.quad(1))
 ```
 
 Asking for a submodule the root doesn't publish is an error ("that package doesn't publish curves").
-Two packages of the same name where the host looks is an error too, not a silent choice.
+Two packages of the same name where the host looks is an error too, not a silent choice. So is a
+module that isn't there:
+
+```rio
+import .nowhere  # error: module not found
+```
 
 ## Exporting other names
 
@@ -143,6 +148,18 @@ log("main has", a.x)
 main starts
 a runs
 main has 1
+```
+
+```rio file=ping.rio
+import .pong
+```
+
+```rio file=pong.rio
+import .ping  # error: import cycle
+```
+
+```rio
+import .ping
 ```
 
 ## Host modules

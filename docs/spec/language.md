@@ -2,8 +2,11 @@
 
 Rio is a small, statically typed language for embedding in other programs, down to microcontrollers.
 This spec says what Rio programs mean, for people writing them and for people implementing Rio. It
-leans on examples, and the examples are tests: `tests/docs.py` runs every one against the Rio in this
+leans on examples, and the examples are tests: `tests/docs.rio` runs every one against the Rio in this
 repository.
+
+The [grammar](grammar.md) gives the syntax in one place, a production per construct; the pages after
+it say what each construct means.
 
 ## Design in brief
 
