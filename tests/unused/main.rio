@@ -1,6 +1,6 @@
 # procs nothing calls are dropped as compiling finishes (docs/spec/host.md#unused-procs); what's
-# kept runs as before. rio -m names how many: CMakeLists.txt (rio_unused_report) checks the count, 7:
-# here 3 (never, onlyFromNever, unusedGeneric) and in tools.rio 4 (triple, cubeOf, cubes, Pair.diff).
+# kept runs as before. rio -m names how many: CMakeLists.txt (rio_unused_report) checks the count, 8:
+# here 3 (never, onlyFromNever, unusedGeneric) and in tools.rio 5 (triple, cubeOf, cubes, Pair.diff, lastOver).
 import .tools
 
 fails := 0

@@ -45,3 +45,11 @@ at* :: proc(xs: []Int, i: Int) -> Int  # after dropped procs: an error here name
 end
 
 started* := double(21)             # top-level code runs, so double is kept
+
+lastOver* :: proc(xs: []Int, k: Int) -> Int  # unused, so passed over uncompiled: xs[end] in it ends no block
+  n := 0
+  if xs.len() > 0 and xs[end] > k
+    n = xs[end]
+  end
+  return n
+end

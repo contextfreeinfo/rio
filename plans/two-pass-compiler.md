@@ -170,6 +170,29 @@ Each step keeps every test passing, the old way still there until the new one re
   with the room it will have. And `rio_constLiteral` folds a literal only when the pool has room to run it,
   so a fold can differ between two passes with different room: it should not depend on room.
 
+### Step 4, as built (2026-12-11)
+
+- **The layout** (compile.c, `rio_layoutProgram`): every compile without a `rio_Limits` (not a check's or a
+  REPL's) surveys first, its records in its own room (the pool's top), its tables three quarters of the room
+  as a check shares them out; a table filling reads it again with every table grown by how far it got (or,
+  read to its end with no room for its records, the tables as used). Then the compile's tables are the
+  survey's counts: exact for symbols, names, types, fields, procs, params, nesting, modules; constants and
+  slots an upper bound (the unreached procs, passed over by `skipBig`, make none); slots counted from the
+  constants' end, so the survey's numbers move down alike (`rio_SLOTS_END` crossed: surveyed again with the
+  constants exact). The code's room is known: all of it unpacked, or packed as procs end when that doesn't fit,
+  or too big (then tried the old way, which reports as before). No layout (an error in the program): as before.
+- **The hint is gone** (`rio_compileHint`, `rio_setCompileHint`, `rio_HINT_BYTES`; Rinc's `.hint` cache).
+- **Room no longer changes what's written:** a literal of constants is folded or the compile's out of room;
+  a proc's packed size never falls back to all-wide.
+- **Old bugs it found:** a packed proc's short `K` operand (a slot under 256) wasn't moved when frames were
+  shared, so with few constants a global read as 0 (`rio_relocatePacked`); and a body passed over
+  (`rio_skipBody`) read `xs[end]` as a block's end (tests/unused/tools.rio has one now).
+- **Measured** (`rinc -m`, before → after): Maps, free running 772 → 3,000 bytes, room for code and strings
+  166.5 → 181 KB (it no longer needs its procs packed as they end); Music and Paint, the same running, the
+  room 147 → 199 and 144 → 203 KB; Help 7,852 → 8,480 bytes free, Edit 10,504 → 11,084. One survey each.
+- **Left for step 5:** slots named from the frame; constants and slots exact rather than bounds (the
+  unreached procs' share counted apart); pass two writing only what's reached, at its final slots.
+
 ## Testing it
 
 - **Differential:** the old compiler and the new on the same corpus (`tests/*.rio`, every doc example,

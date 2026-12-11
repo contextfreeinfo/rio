@@ -434,6 +434,9 @@ typedef struct rio_Compiler {
   uint32_t procConsts, procStrings, procLines; /* the proc being compiled: where they stood as it began, */
   uint8_t procCallsValue; /* and whether its code calls through a proc value */
   uint8_t surveyed;       /* the real sink, a survey just made: what it writes is checked against it */
+  /* the most of these at once (a literal undone gives back what it took): constants and starting data,
+     slots, and the pool's free room a literal run or a proc packed borrowed */
+  uint32_t constsMost, slotsMost, scratchMost;
   rio_FfiDef ffi[rio_MAX_FFI];
   uint8_t *pool;          /* string pool: the rest of scratch */
 } rio_Compiler;

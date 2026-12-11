@@ -715,6 +715,7 @@ void rio_constLiteral(rio_Vm *vm, rio_Expr *e) {
   t.n = rio_litEnd(vm, m->codeLen, t.lo) - t.lo;
   t.bad = 0;
   room = c->poolCap > (uint32_t)(scratch - c->pool) ? c->poolCap - (uint32_t)(scratch - c->pool) : 0;
+  if (t.n * 5 + 4 > c->scratchMost) c->scratchMost = t.n * 5 + 4;
   if (room / 5 < t.n) rio_FAIL_FULL(, rio_Table_room, "out of compiler memory"); /* (no room to run it: again with more; what's
                                                                                    folded never depends on room) */
   t.w = (uint32_t *)(void *)scratch;
@@ -770,7 +771,9 @@ void rio_constLiteral(rio_Vm *vm, rio_Expr *e) {
     strings |= t.kind[first + i] == rio_LitKind_string;
   }
   if (m->constCount + words > vm->constCap) rio_FAIL_FULL(, rio_Table_consts, "too many constants"); /* (nor on the table's size) */
-  /* undone: its code, constants, temporaries, lines and address-taken marks */
+  /* undone: its code, constants, temporaries, lines and address-taken marks (the most used, noted first) */
+  if (vm->constCount + (c->limits.consts - vm->constCap) > c->constsMost) c->constsMost = vm->constCount + (c->limits.consts - vm->constCap);
+  if (c->slotHigh > c->slotsMost) c->slotsMost = c->slotHigh;
   vm->codeLen = m->codeLen;
   for (k = m->constCount; k < vm->constCount; k++) {
     rio_bitClear(c->constIsString, k);

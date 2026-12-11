@@ -448,7 +448,7 @@ void rio_skippedName(rio_Vm *vm, const char *name, int len) {
 static void rio_skipBody(rio_Vm *vm, int proc) {
   rio_Compiler *c = vm->compiler;
   uint32_t pool = c->poolUsed;
-  int depth = 1, opened = 0, start, t, afterSemi = 0;
+  int depth = 1, opened = 0, start, t, afterSemi = 0, brackets = 0;
   if (c->tok.kind == rio_Tok_do && !c->tok.newline) /* (a one-line proc: its line) */
     do rio_next(vm);
     while (!rio_failed(vm) && c->tok.kind != rio_Tok_eof && !c->tok.newline);
@@ -459,7 +459,10 @@ static void rio_skipBody(rio_Vm *vm, int proc) {
       if (t == rio_Tok_eof) rio_FAIL(, rio_msgMissingEnd);
       start = c->tok.newline || afterSemi; /* (a statement's start) */
       if (c->tok.newline) opened = 0;
-      if (t == rio_Tok_if || t == rio_Tok_for || t == rio_Tok_switch) {
+      if (t == '(' || t == '[' || t == '{') brackets++;
+      else if ((t == ')' || t == ']' || t == '}') && brackets) brackets--;
+      else if (brackets) {} /* (inside brackets, end is xs[end], the last: no block's) */
+      else if (t == rio_Tok_if || t == rio_Tok_for || t == rio_Tok_switch) {
         depth++;
         opened++;
       } else if (t == rio_Tok_do) {

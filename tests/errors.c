@@ -656,8 +656,8 @@ int main(void) {
     else if (rio_run(&vm)) { printf("FAIL code outgrowing its room, run: %s\n", rio_error(&vm)); fails++; }
     else if (vm.codeLen <= rio_limitsFor(sizeof room).code / 2) { /* (it starts with an eighth) */ printf("FAIL code outgrowing its room: only %u instructions\n", vm.codeLen); fails++; }
   }
-  { /* the tables share their room: a program with more procs than the tables first give them (in 256 KB, 300ish)
-       compiles, the compiler trying again with room for more, taken from tables it hardly used (the slots) */
+  { /* the tables share their room: a program with more procs than a share of the room would give them (in 256 KB,
+       300ish) compiles, its tables as the survey counts them */
     static char src[60000];
     static unsigned char room[256 << 10];
     int k, len = 0;
@@ -670,8 +670,8 @@ int main(void) {
     rio_trackUsage(&vm, &usage);
     if (rio_compile(&vm, src, (uint32_t)len)) { printf("FAIL more procs than the tables start with: %s\n", rio_error(&vm)); fails++; }
     else if (rio_run(&vm)) { printf("FAIL more procs than the tables start with, run: %s\n", rio_error(&vm)); fails++; }
-    else if (usage.cap.procs != 400 + 400 / 8 + 16) { /* (a check counted them: just that, and an eighth) */
-      printf("FAIL more procs than the tables start with: room for %u procs, not as a check counted them\n", usage.cap.procs); fails++;
+    else if (usage.cap.procs != usage.used.procs || usage.used.procs != 400) { /* (the survey counted them: just that) */
+      printf("FAIL more procs than the tables start with: room for %u procs, %u used\n", usage.cap.procs, usage.used.procs); fails++;
     }
     rio_trackUsage(&vm, 0);
     /* and an error past them: reported once (the try that ran out of procs reported nothing) */
@@ -785,16 +785,6 @@ int main(void) {
     if (rio_compile(&vm, src, (uint32_t)len)) { printf("FAIL procs packed as they end: %s\n", rio_error(&vm)); fails++; }
     else if (rio_run(&vm)) { printf("FAIL procs packed as they end, run: %s\n", rio_error(&vm)); fails++; }
     else if (!vm.packProcs) { printf("FAIL procs packed as they end: it fit without\n"); fails++; }
-    { /* its hint says so: the next compile packs them from its first try */
-      static uint8_t hint[rio_HINT_BYTES];
-      uint32_t flags;
-      rio_init(&vm, room, sizeof room, 0, 0);
-      rio_setCompileHint(&vm, hint, 0, sizeof hint);
-      n++;
-      if (rio_compile(&vm, src, (uint32_t)len) || !rio_compileHint(&vm)) { printf("FAIL procs packed as they end, a hint made: %s\n", rio_error(&vm)); fails++; }
-      memcpy(&flags, hint + 4 + sizeof(rio_Limits), 4);
-      if (!(flags & 2)) { printf("FAIL procs packed as they end: its hint doesn't say so\n"); fails++; }
-    }
 #ifndef rio_PACK_PROCS_ALWAYS
     { /* a program that fits as before: compiled as before (its procs not packed early, its code as tight) */
       static const char *const small = "f :: proc(x: Int) -> Int do return x * 2\nlog(f(3))\n";
@@ -842,48 +832,31 @@ int main(void) {
       printf("FAIL an error past a table that filled, in a small room: reported %d, line %d, \"%s\"\n", reported, rio_errorInfo(&vm).line, rio_error(&vm)); fails++;
     }
   }
-  { /* a compile's hint (rio_compileHint): the next compile of the program sized as it says, one pass over its
-       source where it took three (a table filling, the check measuring, the sized try); a stale one (another
-       program's, whose callback it had dropped) a try more, the program right all the same */
-    static char src[160 << 10], other[160 << 10];
+  { /* the layout (plans/two-pass-compiler.md): a program whose tables a share of the room wouldn't hold, and
+       most of whose procs nothing reaches, compiled with its tables exact and the unreached left out. The
+       room's tight: the survey reads it three times (its first tables, too few procs; then no room for its
+       records, the tables then as it used them), then the compile */
+    static char src[160 << 10];
     static unsigned char room[96 << 10];
-    static uint8_t hint[rio_HINT_BYTES];
     HintSrc h;
-    uint32_t hintLen, keptLen;
-    int len = 0, olen, i, first, hinted;
-    for (i = 0; i < 300; i++) { /* (the dropped procs' program; the other the same, its first proc a callback, called through a value: one the hint drops) */
+    int len = 0, i;
+    rio_Usage u;
+    for (i = 0; i < 300; i++) {
       len += sprintf(src + len, "dead%d :: proc(x: Int) -> Int\n  a := x * 3 + %d\n  b := a * a - x\n  if b > 100 do b -= a\n  return b + a * 2", i, i);
       len += sprintf(src + len, i ? " + dead%d(b)\nend\n" : "\nend\n", i - 1);
     }
-    olen = 0;
-    for (i = 0; i < 300; i++) {
-      olen += sprintf(other + olen, "dead%d :: %sproc(x: Int) -> Int\n  a := x * 3 + %d\n  b := a * a - x\n  if b > 100 do b -= a\n  return b + a * 2", i, i ? "" : "callback ", i);
-      olen += sprintf(other + olen, i ? " + dead%d(b)\nend\n" : "\nend\n", i - 1);
-    }
     len += sprintf(src + len, "zero := 0\nlast :: proc(x: Int) -> Int do return x + 1\nif last(20) != 21 do log(1 / zero)\n");
-    olen += sprintf(other + olen, "zero := 0\nf: proc(x: Int) -> Int = dead0\nif f(1) != dead0(1) do log(1 / zero)\n");
     rio_init(&vm, room, sizeof room, 0, 0);
-    rio_setCompileHint(&vm, hint, 0, sizeof hint); /* (none yet: the buffer for the one made) */
+    rio_trackUsage(&vm, &u);
     h.src = src; h.len = (uint32_t)len; h.passes = 0;
     n++;
-    if (rio_compileStream(&vm, hintRead, &h)) { printf("FAIL a compile's hint, the first compile: %s\n", rio_error(&vm)); fails++; }
-    first = h.passes;
-    hintLen = rio_compileHint(&vm);
-    rio_init(&vm, room, sizeof room, 0, 0);
-    rio_setCompileHint(&vm, hint, hintLen, sizeof hint);
-    h.passes = 0;
-    if (!hintLen || rio_compileStream(&vm, hintRead, &h) || rio_run(&vm)) { printf("FAIL a compile's hint, used: %u bytes, %s\n", hintLen, rio_error(&vm)); fails++; }
-    hinted = h.passes;
-    keptLen = rio_compileHint(&vm); /* (made again, in place) */
-#ifdef rio_SURVEY_CHECK /* (a test build, each compile surveyed first: a pass more) */
-    hinted--;
+    if (rio_compileStream(&vm, hintRead, &h) || rio_run(&vm)) { printf("FAIL the layout: %s\n", rio_error(&vm)); fails++; }
+#ifdef rio_SURVEY_CHECK /* (a test build, each compile surveyed again first: a pass more) */
+    h.passes--;
 #endif
-    if (hinted != 1 || first < 3) { printf("FAIL a compile's hint: %d passes with it, %d without\n", hinted, first); fails++; }
-    rio_init(&vm, room, sizeof room, 0, 0);
-    rio_setCompileHint(&vm, hint, keptLen, sizeof hint);
-    h.src = other; h.len = (uint32_t)olen; h.passes = 0;
-    n++;
-    if (rio_compileStream(&vm, hintRead, &h) || rio_run(&vm)) { printf("FAIL a stale hint: the program wrong, %s\n", rio_error(&vm)); fails++; }
+    if (h.passes != 4 || u.used.procs != u.cap.procs || u.used.symbols != u.cap.symbols || u.droppedProcs != 300) {
+      printf("FAIL the layout: %d passes, procs %u of %u, symbols %u of %u, %u dropped\n", h.passes, u.used.procs, u.cap.procs, u.used.symbols, u.cap.symbols, u.droppedProcs); fails++;
+    }
   }
   { /* explicit limits: tiny tables fail cleanly, and a scratch buffer too small for them is refused */
     static unsigned char scratch[1 << 16];

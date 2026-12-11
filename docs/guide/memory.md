@@ -13,17 +13,15 @@ instruction). So one buffer is the whole budget, split between code and data how
 A REPL with the code in `mem` keeps a quarter of it for code for the whole session.
 
 The compiler's tables (symbols, names, types, fields, procs, params, constants, slots...) share their room
-too. Compiled without a `rio_Limits`, a program that fills one of them first (too many procs, say), or
-fills the room code and strings share, is checked first (a statement at a time, no code kept, as an
-editor's check is), in `mem`'s room, which is free till the program runs: that counts what each table
-needs, and it's compiled again with just that, an eighth more, the code and strings getting the rest.
-(Constants and the slots' map keep their sizes: a check makes fewer constants than a compile does, and
-packing the code uses the slots' map too, an entry an instruction.) If the check can't count them (an
-error in the program, or tables too big even for it), or that still fails, it guesses: the table that
-filled twice as big, the others half as big again as they'd been used, down to half, a few tries. Nothing
-is reported for a try that's compiled again; still failing, it's compiled once more as at first, so its
-errors are reported as they'd be. Studio's Maps: 397 procs compile (were 300 at most), and about 15,900
-instructions (were 14,800).
+too. Compiled without a `rio_Limits`, a program is read twice (plans/two-pass-compiler.md): first a survey,
+which keeps no code past the statement it's in, counts what each table needs, which procs are reached
+from the top-level code, the host's names and the callbacks, and how much code and strings there'll be;
+then the compile, its tables just that big (constants and slots at most that: the procs nothing reaches
+are passed over, not compiled), the code and strings getting the rest, and its procs packed as they end
+only when the code wouldn't fit otherwise. A survey whose first tables are too small reads it again
+with more. If there's no survey (an error in the program), it's compiled as before: the table that
+filled twice as big, a few tries, the errors reported as they'd be. Studio's Maps: about 2 KB more free
+running, and 14 KB more room for code and strings while compiling, than with the tables sized by tries.
 
 ## The compiler borrows the program's memory
 
