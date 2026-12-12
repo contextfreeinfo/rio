@@ -9,7 +9,7 @@ be a `Float`.
 | type | values | size |
 |---|---|---|
 | `Int` | 32-bit signed integers; arithmetic wraps | 1 word |
-| `Float` | 32-bit IEEE floats | 1 word |
+| `Float` | 32-bit IEEE floats; `pi`, `tau` (2 pi), `inf` and `nan` name four | 1 word |
 | `Bool` | `true` and `false` | 1 word |
 | `String` | a read-only view of bytes | 2 words |
 | `Blob` | a writable view of bytes | 2 words |

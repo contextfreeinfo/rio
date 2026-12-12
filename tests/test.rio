@@ -2569,6 +2569,7 @@ clocks[0] = os.clock
 tick := os.clock
 check(tick() >= 0.0 and clocks[0]() >= 0.0, "a host proc as a proc value")
 
+check(pi > 3.14159 and pi < 3.1416 and tau == pi * 2.0 and inf > 1.0e30 and -inf < -1.0e30 and nan != nan, "pi, tau, inf, nan")
 log("bool", true, false, "int", 42, "float", 1.25, "neg", -0.5, "big", 123456789.0, "str", GREETING)
 if fails == 0
   log("all tests passed")

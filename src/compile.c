@@ -242,6 +242,11 @@ void rio_setupCompiler(rio_Vm *vm, int sources) {
   rio_formatType(vm);
   rio_addSymbol(vm, "true", 4, rio_SymKind_const, rio_TypeId_bool, 1);
   rio_addSymbol(vm, "false", 5, rio_SymKind_const, rio_TypeId_bool, 0);
+  { /* (the Floats with names: their bits, as a Float constant's value holds them) */
+    static const char *const names[] = {"pi", "tau", "inf", "nan"};
+    static const uint32_t bits[] = {0x40490FDBu, 0x40C90FDBu, 0x7F800000u, 0x7FC00000u};
+    for (i = 0; i < 4; i++) rio_addSymbol(vm, names[i], (int)strlen(names[i]), rio_SymKind_const, rio_TypeId_float, (int32_t)bits[i]);
+  }
   for (i = 0; i < rio_Builtin_count; i++)
     if (i < rio_Builtin_push || i == rio_Builtin_cap || (i >= rio_Builtin_hexBlob && i <= rio_Builtin_bitOffsetOf)) /* the rest are methods */
       rio_addSymbol(vm, rio_builtinNames[i], (int)strlen(rio_builtinNames[i]), rio_SymKind_builtin, 0, i);
