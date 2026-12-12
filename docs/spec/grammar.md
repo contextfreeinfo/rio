@@ -41,7 +41,8 @@ Strings side by side are one string on one line, and over more lines inside brac
 Keywords: `and break case continue do else end enum for if import in include is nil not or proc
 return struct switch union`. Words that mean something only in one place, and are names elsewhere:
 `as` (imports, destructuring), `by` (a `for`'s range), `callback`, `native` and `static` (before
-`proc`, and `static` on views), `host` (before `proc` or `struct`), and `self` (in methods).
+`proc`, and `static` on views), `host` (before `proc` or `struct`), `class` (after `::`, ending its line
+or before its `[T]`), and `self` (in methods).
 
 Operators and punctuation, longest first: `..< ..= >>>= <<= >>= >>> :: := == != <= >= << >> -> += -=
 *= /= %= &= |= ^=` and `+ - * / % & | ^ ~ < > = : ; , . ( ) [ ] { } ?`. `&&`, `||`, `!`, `//` and
@@ -108,7 +109,7 @@ log(area(3, 4))
 
 ```text
 declaration = constDecl | varDecl | destructure | procDecl | methodDecl | structDecl
-            | enumDecl | unionDecl | hostDecl ;
+            | classDecl | enumDecl | unionDecl | hostDecl ;
 export      = [ "*" ] ;                         top-level names only
 
 constDecl   = name export "::" expr ;          a constant, or another name for a type, proc or module
@@ -128,6 +129,8 @@ procBody    = NL body "end" | "do" oneStatement ;
 
 structDecl  = name export "::" "struct" [ typeParams ] { field } "end" ;
 field       = name { "," name } ":" ( [ "static" ] type | bitfield ) ;
+classDecl   = name export "::" "class" [ typeParams ] { classField } "end" ;
+classField  = name export { "," name export } ":" ( [ "static" ] type | bitfield ) ;   * exports a field
 bitfield    = ( "Int" | "Bool" | enumName ) "(" expr ")" ;    a constant: Int(-4), Bool(1), Shape(2)
 enumDecl    = name export "::" "enum" NL [ "nil" [ "," ] ] name { [ "," ] name } "end" ;
 unionDecl   = name export "::" "union" NL [ "nil" [ "," ] ] type { [ "," ] type } "end" ;
@@ -137,7 +140,7 @@ hostDecl    = name export "::" "host" ( procType | "struct" )
             | "(" type ")" "." name export "::" "host" procType ;   a builtin's, in core.rio
 ```
 
-Procs, structs, enums, unions and host declarations go at the top level; constants and variables go
+Procs, structs, classes, enums, unions and host declarations go at the top level; constants and variables go
 anywhere. An enum's values and a union's types start on the line after its keyword. Fields are
 written one to a line, and an enum's values and a union's types one to a line or with commas between,
 though the parser needs neither. Only the last parameters can be optional (`x?: T`), and a `&` one can't be.

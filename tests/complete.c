@@ -35,6 +35,7 @@ static void twice(rio_Vm *v, rio_Val *a) {
   "after* :: proc(n: Int) -> Int\n  return twist(n) + short(n)\nend\nAfter* :: struct\n  late: Int\nend\n"
 static const char *const files[][2] = {
   {"shapes", "Box* :: struct\n  w, h: Int\nend\narea* :: proc(b: Box) -> Int\n  return b.w * b.h\nend\nSIDES* :: 4\nhidden :: 1\n"},
+  {"locks", "Lock* :: class\n  code: Int\n  open*: Bool\nend\nLock.try* :: proc(n: Int) -> Bool do return n == self.code\n"},
   {"bodies", BODIES BODIES_END},
   {"badbodies", BODIES "  t = \"not an Int\"\n" BODIES_END},
 };
@@ -157,6 +158,7 @@ int main(void) {
   eval("mid :: callback proc(a: Point, b: &Point) -> Point\n  return Point{x = (a.x + b.x) / 2, y = (a.y + b.y) / 2}\nend\n");
   eval("pointer := mid\nposition := Point{x = 1, y = 2}\n");
   eval("import shapes\nN :: 16\n");
+  eval("import locks\nSafe :: class\n  code: Int\nend\nlk: locks.Lock\n");
 
   eval("aim :: proc(d: Dir) -> Int do return d.toInt()\n");
   /* what's expected: a name's type from its expression (compiled names'), a struct literal's fields (the
@@ -213,6 +215,10 @@ int main(void) {
   exact("Point.|", "at:m:proc(Float, ?Float) -> Point");
   exact("shapes.|", "SIDES:c:Int area:p:proc(Box) -> Int Box:t:struct");
   exact("shapes.Box.|", "");
+  exact("locks.|", "Lock:t:class");
+  exact("lk.|", "open:f:Bool try:m:proc(Int) -> Bool"); /* (another module's class: its exported fields) */
+  exact("k := locks.Lock{|", "open:f:Bool");
+  exact("f :: proc(s: Safe)\n  s.|", "code:f:Int"); /* (its own: all of them) */
   has("core.|", "log:p sqrt:p true:c !Point: !shapes:");
 
   /* names in scope, the newest of each, and the words that fit */
@@ -230,7 +236,7 @@ int main(void) {
   has("x: [..8]P|", "Point:t !position:");
   has("f :: proc(a: &|", "Point:t !position:");
   has("f :: proc() -> |", "Point:t !position:");
-  has("T :: |", "proc:k struct:k enum:k union:k static:k callback:k host:k N:c");
+  has("T :: |", "proc:k struct:k class:k enum:k union:k static:k callback:k host:k N:c");
   has("T.f :: static |", "proc:k host:k callback:k !struct:");
   has("T :: host |", "proc:k struct:k");
   has("if flag do |", "return:k break:k continue:k !end: !and: position:v");

@@ -38,6 +38,76 @@ import .geo
 log(geo.sq(2.0))  # error: not exported by that module
 ```
 
+## Classes
+
+A class is a struct its module keeps the inside of. `Name :: class` declares one as `struct` would,
+fields, methods and all, and inside its module it is just that. From other modules, two things
+differ:
+
+- **Its fields are private** unless marked `*`, as top-level names are: another module reads and sets
+  only those (`a field of another module's class, not exported`), with `.`, destructuring or
+  `offsetOf`.
+- **Only its module makes one** with a literal, `Box{...}` or `{...}` (`only its module makes a Box`).
+  Other modules get one from its procs, or hold its zero.
+
+Otherwise it's a value, as a struct is: other modules declare one (`b: shapes.Box`, a field, an
+element: its zero), copy it, pass and return it, keep it in unions and generic structs, and call its
+exported methods. `class` means this only after `::`, ending its line (or before its `[T]`); it's a name
+anywhere else.
+
+```rio file=shapes.rio
+Box* :: class
+  w*, h*: Int
+  scale: Int                     # private: only shapes.rio sees it
+end
+box* :: proc(w, h: Int) -> Box
+  return {w, h, scale = 2}
+end
+Box.area* :: proc() -> Int
+  return self.w * self.h * self.scale
+end
+```
+
+```rio
+import .shapes
+b := shapes.box(2, 3)
+c: shapes.Box                    # its zero
+c = b
+c.w = 10
+log(b.area(), c.area(), c.w)
+```
+
+```output
+12 60 10
+```
+
+```rio file=shapes.rio
+Box* :: class
+  w*, h*: Int
+  scale: Int
+end
+```
+
+```rio
+import .shapes
+b: shapes.Box
+b.scale = 3  # error: a field of another module's class, not exported
+```
+
+```rio file=shapes.rio
+Box* :: class
+  w*, h*: Int
+  scale: Int
+end
+```
+
+```rio
+import .shapes
+b := shapes.Box{w = 1, h = 1}  # error: only its module makes a Box
+```
+
+A struct's fields are all public, so `*` on one is an error: a struct is data, a class keeps its own.
+
 ## import
 
 ```rio fragment

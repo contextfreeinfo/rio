@@ -656,6 +656,16 @@ sumhp :: proc(ss: []Ship) -> Int
   return n
 end
 check(sumhp(squad[]) == 10 + 11 + 12 + 13, "inside a proc, over a slice parameter")
+FeFleet :: struct
+  ships: [4]Ship
+end
+heal :: proc(ss: []Ship, fleet: &FeFleet)
+  for s in ss do s.hp += 100
+  for s in fleet.ships do s.hp += 1000
+end
+feFleet := FeFleet{ships = squad}
+heal(squad[2..], &feFleet)
+check(squad[1].hp == 11 and squad[3].hp == 113 and feFleet.ships[0].hp == 1010 and feFleet.ships[3].hp == 1013, "fields of the caller's elements: through a slice, and a &T's array")
 
 # ---- for x in it: a struct with next() -> ?T, until nil; a variable is stepped in place
 Upto :: struct
@@ -1237,6 +1247,17 @@ eArr := [2]Int{Dir.east, Dir.west}
 eMobN := EMob{facing = .north, hp = Dir.west}
 check(eN == 2 and eN2 == 2 and eTimes10(Dir.east) == 10 and eNumber(.west) == 3, "an enum where an Int goes: assigned, passed, returned")
 check(eInts[0] == 3 and eArr[1] == 3 and eMobN.hp == 3, "an enum where an Int goes: an element, a field")
+# and as an index, its number: of an array, a slice, a builder, a Blob and a String (a variable or a constant)
+eByNum: [4]Int
+eByNum[Dir.east] = 7
+eByNum[ed] += 5                         # (ed is .south)
+eSl := eByNum[0..<4]
+eSl[Dir.west] = 9
+eBlob: Blob[4]
+eBlob[Dir.south] = 200
+eB := ed
+check(eByNum[1] == 7 and eByNum[Dir.south] == 5 and eSl[Dir.east] == 7 and eByNum[3] == 9 and eInts[Dir.north] == 3, "an enum as an index")
+check(eBlob[eB] == 200 and "abcd"[Dir.west] == 'd', "an enum as an index: Blobs and Strings")
 enames: Blob[..64]
 for d, i in Dir                         # an enum's values, in the order listed
   _ = enames.print(d, i, " ")
@@ -1661,6 +1682,27 @@ nfTwo :: proc(m, n: ?Int) -> Int
   return m + n
 end
 check(nfTwo(1, 2) == 3 and nfTwo(nil, 2) == 0 and nfTwo(1, nil) == 0, "two, or-ed")
+
+# ---- classes: in their own module, as structs are (another module's: tests/modules.c)
+Account :: class
+  owner*: String
+  cents: Int
+  flags*: Int(4)
+end
+Account.open :: static proc(owner: String) -> Account do return {owner, cents = 100}
+Account.deposit :: proc(n: Int) do self.cents += n
+Ledger :: class[T]
+  items*: []T
+  at: Int
+end
+acct := Account.open("ana")
+acct.deposit(5)
+acct2 := acct
+acct2.cents = 1
+accts := [2]Account{acct, Account{owner = "bo", cents = 7, flags = 3}}
+{cents as held} := accts[0]
+ledger := Ledger{items = accts[], at = 1}
+check(acct.cents == 105 and acct2.cents == 1 and held == 105 and accts[1].flags == 3 and ledger.items[ledger.at].cents == 7, "a class in its own module: literals, fields, methods, copies")
 
 # ---- static procs: on a type, with no self
 SpR :: struct

@@ -1110,7 +1110,8 @@ static int rio_lspFindAt(int d, int line, int character) {
         while (e > after && e[-1] == ' ') e--;
         rio_lspFound.found = 1;
         rio_lspFound.kind = !decl ? rio_Item_var : !strncmp(after, "proc", 4) || !strncmp(after, "static", 6) || !strncmp(after, "callback", 8) ? rio_Item_proc
-                            : !strncmp(after, "struct", 6) || !strncmp(after, "enum", 4) || !strncmp(after, "union", 5) ? rio_Item_type
+                            : !strncmp(after, "struct", 6) || !strncmp(after, "enum", 4) || !strncmp(after, "union", 5) ||
+                                      (!strncmp(after, "class", 5) && !rio_isAlpha(after[5]) && !rio_isDigit(after[5])) ? rio_Item_type
                                                                                                                        : rio_Item_const;
         rio_lspFound.line = line + 1;
         snprintf(rio_lspFound.name, sizeof rio_lspFound.name, "%.*s", (int)(end - w), t + w);

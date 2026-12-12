@@ -34,6 +34,8 @@ static const Case cases[] = {
   {"switch k\ncase 1\na()\ncase 2, 3\nb()\nelse\nc()\nend\n", "switch k\ncase 1\n  a()\ncase 2, 3\n  b()\nelse\n  c()\nend\n"},
   {"P :: struct\nx: Int\nend\nE :: enum\na\nend\nU :: union\nInt\nend\n",
    "P :: struct\n  x: Int\nend\nE :: enum\n  a\nend\nU :: union\n  Int\nend\n"},
+  {"C* :: class\nx * , y: Int\nend\nL :: class [T]\nitems*: []T\nend\nclass := 1\nlog(class)\n",
+   "C* :: class\n  x*, y: Int\nend\nL :: class[T]\n  items*: []T\nend\nclass := 1\nlog(class)\n"}, /* (class: a word only ending a line after ::, or before [T]) */
   {"g :: static proc()\nend\nh :: callback proc()\nend\nk :: host proc()\nn := 1\n",
    "g :: static proc()\nend\nh :: callback proc()\nend\nk :: host proc()\nn := 1\n"},
   {"f :: native proc(x: Int) -> Int\ny := x\nreturn y\nend\nP.g :: static native proc()\nend\n", /* (native proc: a body, indented) */
@@ -96,7 +98,7 @@ static uint32_t next(void) {
 /* a run of Rio's tokens (and some that aren't), with random spaces and lines */
 static uint32_t makeSoup(void) {
   static const char *const words[] = {"x", "Int", "end", "if", "else", "for", "in", "do", "switch", "case", "proc",
-    "struct", "enum", "union", "return", "not", "and", "or", "is", "nil", "static", "callback", "native", "host", "by", "import",
+    "struct", "class", "enum", "union", "return", "not", "and", "or", "is", "nil", "static", "callback", "native", "host", "by", "import",
     "1", "0x1F", "2.5", "1e-3", "1_000", "'a'", "'\\n'", "'", "\"s\"", "\"a b\"", "\"open", "\"\\\"", "# note", "::",
     ":=", "=", "==", "!=", "<", "<=", ">", ">=", "<<", ">>", ">>>", "<<=", ">>=", ">>>=", "->", "+", "-", "*", "/",
     "%", "&", "|", "^", "~", "!", "&&", "||", "+=", "-=", "*=", ".", "..<", "..=", "..", ",", ":", ";", "?", "(", ")",

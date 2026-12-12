@@ -228,8 +228,9 @@ log(
 
 ## Indexing and slicing
 
-`a[i]` is element `i` of an array, slice, builder, `String` or `Blob`, counting from 0. An index outside
-`0 <= i < a.len()` is a runtime error (or a compile error, when it's a constant).
+`a[i]` is element `i` of an array, slice, builder, `String` or `Blob`, counting from 0. `i` is an `Int`,
+or an enum's value, which is its number ([enums](types.md#enums)). An index outside `0 <= i < a.len()` is
+a runtime error (or a compile error, when it's a constant).
 
 `a[i..<j]` is a view of elements `i` up to but not including `j`, and `a[i..=j]` up to and including `j`.
 `a[i..]` runs to the end, `a[..<j]` and `a[..=j]` start at 0, and `a[]` is all of it. A [range](#ranges)

@@ -206,19 +206,22 @@ static int rio_parseValueType(rio_Vm *vm) {
   return t;
 }
 
-/* `a, b, c:`, the names before a field's or parameter's type; returns how many */
-int rio_parseNames(rio_Vm *vm, const char **names, int *lens, int *optional) {
+/* `a, b, c:`, the names before a field's or parameter's type; returns how many. mark: what may follow
+   a name, '?' (a parameter's: optional) or '*' (a class's field: exported), or 0; in *marked, a bit for
+   each name marked */
+int rio_parseNames(rio_Vm *vm, const char **names, int *lens, int mark, int *marked) {
   rio_Compiler *c = vm->compiler;
   int n = 0;
-  if (optional) *optional = 0;
+  *marked = 0;
   for (;;) {
     if (c->tok.kind != rio_Tok_id || n >= 16) rio_FAIL(0, "name expected");
     names[n] = rio_keep(vm, c->tok.text, c->tok.len);
     lens[n++] = c->tok.len;
     rio_next(vm);
-    if (c->tok.kind == '?') { /* name?: optional (a parameter's) */
-      if (!optional) rio_FAIL_AT_TOKEN(0, "only a parameter can be optional (name?: T)");
-      *optional |= 1 << (n - 1);
+    if (c->tok.kind == '?' || (c->tok.kind == '*' && mark != '?')) { /* name?: optional; name*: exported */
+      if (c->tok.kind != mark)
+        rio_FAIL_AT_TOKEN(0, c->tok.kind == '?' ? "only a parameter can be optional (name?: T)" : "a struct's fields are all public: * exports a class's field");
+      *marked |= 1 << (n - 1);
       rio_next(vm);
     }
     if (c->tok.kind != ',') break;
@@ -559,7 +562,7 @@ void rio_procDef(rio_Vm *vm, const char *name, int nameLen, int receiver, int ho
   }
   while (c->tok.kind != ')' && !rio_failed(vm)) { /* a, b: T  or  a: &T */
     const char *names[16];
-    int lens[16], opt, n = rio_parseNames(vm, names, lens, &opt), isRef, t, j, kept = 0;
+    int lens[16], opt, n = rio_parseNames(vm, names, lens, '?', &opt), isRef, t, j, kept = 0;
     if (n == 1 && lens[0] == 4 && !memcmp(names[0], "self", 4) && rio_tokIs(vm, "static", 6)) { /* self: static, a method's claim */
       rio_ProcDef *p = &c->procDefs[index];
       rio_next(vm);
@@ -684,8 +687,11 @@ static void rio_keepFieldsTogether(rio_Vm *vm, rio_Type *t, int count) {
   if (t->firstField + count == c->fieldCount) return;
   for (i = 0; i < count; i++) {
     int f = rio_newField(vm);
+    uint32_t from = (uint32_t)(t->firstField + i);
     if (f < 0) return;
-    *rio_field(vm, f) = *rio_field(vm, t->firstField + i);
+    *rio_field(vm, f) = *rio_field(vm, (int)from);
+    if (rio_bitGet(c->staticFields, from)) rio_bitSet(c->staticFields, (uint32_t)f); /* (its marks go with it) */
+    if (rio_bitGet(c->exportedFields, from)) rio_bitSet(c->exportedFields, (uint32_t)f);
   }
   t->firstField = (uint16_t)first;
 }
@@ -722,26 +728,28 @@ int rio_maybeOf(rio_Vm *vm, int t) {
 /* Name :: struct, then fields (a, b: T) one per line, then end. Fields are laid out in order. A bitfield,
    Int(n) (unsigned) or Int(-n) (signed), n 1 to 31, Bool(1), or an enum's E(n) (n bits enough for all its
    values), takes the next n bits of the word the bitfields before it started, from its low bits, or a
-   word of its own when they don't fit (never crossing words); any other field starts a new word. */
-void rio_structDef(rio_Vm *vm, const char *name, int nameLen) {
+   word of its own when they don't fit (never crossing words); any other field starts a new word.
+   Name :: class is the same but for its module's rules: its fields are private unless marked *, and only
+   its module makes one with a literal (docs/spec/modules.md#classes). */
+void rio_structDef(rio_Vm *vm, const char *name, int nameLen, int isClass) {
   rio_Compiler *c = vm->compiler;
   int index, offset = 0, bitWord = 0, bitUsed = 32; /* (the word bitfields are filling, and its bits taken) */
   int symAt = c->symCount, generic, firstParam = c->typeCount, k;
   rio_Type *st;
-  if (c->blockCount || c->curProc >= 0) rio_FAIL(, "structs must be top-level");
+  if (c->blockCount || c->curProc >= 0) rio_FAIL(, isClass ? "classes must be top-level" : "structs must be top-level");
   rio_next(vm);
   c->namingType = 1;
   generic = rio_typeParamsOfType(vm); /* struct[K, V]: its Ts named in it */
   c->namingType = 0;
-  index = rio_newType(vm, rio_TypeKind_struct, 0, 0, 0);
+  index = rio_newType(vm, rio_TypeKind_struct, 0, isClass ? 1u + (uint32_t)c->curModule : 0, 0);
   st = rio_type(vm, index);
   st->firstField = (uint16_t)c->fieldCount;
   while (c->tok.kind != rio_Tok_end && !rio_failed(vm)) {
     const char *names[16];
-    int lens[16], n, t, j, bits = 0, i, kept = 0;
+    int lens[16], n, t, j, bits = 0, i, kept = 0, exported;
     rio_Field *f;
     if (c->tok.kind == rio_Tok_eof) rio_FAIL(, rio_msgMissingEnd);
-    n = rio_parseNames(vm, names, lens, 0);
+    n = rio_parseNames(vm, names, lens, isClass ? '*' : 0, &exported);
     if (c->tok.kind == rio_Tok_id && c->peek.kind == '(' && (i = rio_lookup(vm, c->tok.text, c->tok.len)) >= 0 &&
         c->syms[i].kind == rio_SymKind_type && (c->syms[i].type == rio_TypeId_int || c->syms[i].type == rio_TypeId_bool ||
                                                 rio_type(vm, c->syms[i].type)->kind == rio_TypeKind_enum)) { /* Int(n), Bool(1), E(n): a bitfield */
@@ -781,6 +789,7 @@ void rio_structDef(rio_Vm *vm, const char *name, int nameLen) {
           offset += 4;
         }
         if (!(f = rio_addField(vm, names[j], lens[j], t, bitWord))) return;
+        if (exported >> j & 1) rio_bitSet(c->exportedFields, (uint32_t)(f - c->fields));
         f->bitAt = (uint8_t)bitUsed;
         f->bits = (int8_t)bits;
         bitUsed += width;
@@ -791,6 +800,7 @@ void rio_structDef(rio_Vm *vm, const char *name, int nameLen) {
       bitUsed = 32;
       if (!(f = rio_addField(vm, names[j], lens[j], t, offset))) return;
       if (kept) rio_bitSet(c->staticFields, (uint32_t)(f - c->fields));
+      if (exported >> j & 1) rio_bitSet(c->exportedFields, (uint32_t)(f - c->fields));
       offset += (int)rio_type(vm, t)->size;
       st->fieldCount++;
       st->hasRefs |= rio_type(vm, t)->hasRefs;
@@ -1114,6 +1124,7 @@ void rio_destructure(rio_Vm *vm) {
     int index = rio_findField(vm, st, fields[i], fieldLens[i]), k;
     rio_Field *f;
     if (index < 0) rio_FAIL(, "no such field to destructure");
+    if (rio_fieldHidden(vm, st, index)) rio_FAIL(, rio_msgHiddenField);
     f = rio_field(vm, st->firstField + index);
     rio_offsetPlace(&fe, f->offset);
     fe.type = f->type;

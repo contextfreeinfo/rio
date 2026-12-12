@@ -47,6 +47,15 @@ static const char *files[][2] = {
   {"rf", "R* :: struct\n  n: Int\nend\ninc* :: proc(r: &R, by: Int)\n  r.n += by\nend\n"},
   {"kinds", "Dir* :: enum\n  north, east\nend\nP* :: struct\n  x: Int\nend\nQ* :: struct\n  y: Float\nend\nPQ* :: union\n  nil\n  P, Q\nend\nflip* :: proc(d: Dir) -> Dir\n  switch d\n  case .north\n    return .east\n  case .east\n    return .north\n  end\n  return d\nend\n"},
   {"@two", "t* := 2\n"},
+  /* a class: its fields private but those marked *, a literal of it only its own (an included part's too) */
+  {"cl", "Box* :: class\n  w*, h*: Int\n  secret: Int\n  tag*: Int(4)\nend\n"
+          "Box.area* :: proc() -> Int\n  return self.w * self.h + self.secret\nend\n"
+          "make* :: proc(w, h: Int) -> Box\n  return {w = w, h = h, secret = 1}\nend\n"
+          "include \"clpart.rio\"\n"
+          "List* :: class[T]\n  items*: []T\n  n: Int\nend\n"
+          "List.of* :: static proc[T](items: []T) -> List[T] do return List{items = items, n = items.len()}\n"
+          "List.count* :: proc[T]() -> Int do return self.n\n"},
+  {"clpart.rio", "Box.peek* :: proc() -> Int do return self.secret\nblank* :: proc() -> Box do return Box{secret = 5}\n"},
 };
 static int loader(void *ud, const char *path, int kind, rio_Source *o) {
   size_t i; char want[128]; (void)ud;
@@ -158,6 +167,24 @@ int main(void) {
   t("import .m\nv: m.V\nlog(v.pub())\n", "1\n", rio_ErrorKind_none, 0, 0, 0);
   t("import .m\nv: m.V\nlog(v.priv())\n", 0, rio_ErrorKind_compile, 0, 3, "no such field or method");
   t("x :: 1\nlog(x)\n", "1\n", rio_ErrorKind_none, 0, 0, 0);
+  /* another module's class: held (a zero, a copy), passed, its methods and its fields marked * */
+  t("import .cl\nb := cl.make(2, 3)\nc: cl.Box\nlog(c.area(), c.w)\nc = b\nc.w = 10\nc.tag = 3\nlog(b.area(), c.area(), c.peek(), c.tag, cl.blank().peek())\n",
+    "0 0\n7 31 1 3 5\n", rio_ErrorKind_none, 0, 0, 0);
+  t("import .cl\nbs: [2]cl.Box\nbs[1] = cl.make(1, 1)\nH :: struct\n  box: cl.Box\nend\nh := H{box = bs[1]}\n"
+    "U :: union\n  nil\n  cl.Box\nend\nu: U = h.box\nif u is cl.Box do log(u.area(), bs[0].area())\n"
+    "G :: struct[T]\n  items: []T\nend\ng := G{items = bs[]}\nfor x in g.items do x.w += 1\n{w, h as ht} := bs[1]\nlog(g.items[1].area(), w, ht)\n",
+    "2 0\n3 2 1\n", rio_ErrorKind_none, 0, 0, 0); /* (in arrays, structs, unions and generic structs) */
+  t("import .cl\nxs := [3]Int{1, 2, 3}\nl := cl.List.of(xs[])\nl.items[0] = 9\nlog(l.count(), xs[0])\n", "3 9\n", rio_ErrorKind_none, 0, 0, 0);
+  t("import .cl\nb := cl.make(1, 2)\nlog(b.secret)\n", 0, rio_ErrorKind_compile, 0, 3, "a field of another module's class, not exported");
+  t("import .cl\nb: cl.Box\nb.secret = 1\n", 0, rio_ErrorKind_compile, 0, 3, "a field of another module's class, not exported");
+  t("import .cl\n{w, secret} := cl.make(1, 2)\n", 0, rio_ErrorKind_compile, 0, 2, "a field of another module's class, not exported");
+  t("import .cl\nlog(offsetOf(cl.Box, .secret))\n", 0, rio_ErrorKind_compile, 0, 2, "a field of another module's class, not exported");
+  t("import .cl\nl: cl.List[Int]\nlog(l.n)\n", 0, rio_ErrorKind_compile, 0, 3, "a field of another module's class, not exported");
+  t("import .cl\nb := cl.Box{w = 1}\n", 0, rio_ErrorKind_compile, 0, 2, "only its module makes a Box");
+  t("import .cl\nb: cl.Box = {}\n", 0, rio_ErrorKind_compile, 0, 2, "only its module makes a Box");
+  t("import .cl\nbs := [1]cl.Box{{w = 1}}\n", 0, rio_ErrorKind_compile, 0, 2, "only its module makes a Box");
+  t("import .cl\nxs: [1]Int\nl := cl.List{items = xs[]}\n", 0, rio_ErrorKind_compile, 0, 3, "only its module makes a List");
+  t("import .cl.{Box}\nf :: proc() -> Box\n  return {w = 1}\nend\n", 0, rio_ErrorKind_compile, 0, 3, "only its module makes a Box");
   t("import .a\nlog(x)\n", 0, rio_ErrorKind_compile, 0, 2, "undefined name");                  /* only through a. */
 
   { /* modules in a REPL session */

@@ -404,6 +404,7 @@ static void rio_member(rio_Vm *vm) {
   }
   if ((i = rio_findField(vm, ty, t->text, t->len)) >= 0) {
     rio_Field *f = rio_field(vm, ty->firstField + i);
+    if (rio_fieldHidden(vm, ty, i)) rio_FAIL_AT_TOKEN(, rio_msgHiddenField);
     rio_offsetPlace(e, f->offset);
     e->type = f->type;
     if (e->kind == rio_ExprKind_static) rio_partMarks(vm, e);
@@ -470,6 +471,7 @@ static void rio_index(rio_Vm *vm, rio_Expr *o, rio_Expr *i) {
     if (rio_valueType(i->type) != ty->firstField) rio_FAIL(, "index this array with its enum");
     i->type = rio_TypeId_int;
   }
+  if (rio_type(vm, rio_valueType(i->type))->kind == rio_TypeKind_enum) i->type = rio_TypeId_int; /* (its number: xs[Layer.maze]) */
   if (rio_valueType(i->type) != rio_TypeId_int) rio_FAIL(, "index must be Int");
   elem = ty->elem;
   size = (int)rio_type(vm, elem)->size;
@@ -1084,7 +1086,7 @@ static int rio_structOf(rio_Vm *vm, int p, int from, const int *bound) {
     for (j = 0; j < n && rio_field(vm, y->firstField + j)->type == types[j]; j++) {}
     if (j == n) return i;
   }
-  made = rio_newType(vm, rio_TypeKind_struct, tmpl, 0, rio_type(vm, tmpl)->size);
+  made = rio_newType(vm, rio_TypeKind_struct, tmpl, rio_type(vm, tmpl)->count, rio_type(vm, tmpl)->size); /* (a class's module too) */
   rio_type(vm, made)->firstField = (uint16_t)c->fieldCount;
   for (j = 0; j < n; j++) {
     int f = rio_newField(vm);
@@ -1092,6 +1094,7 @@ static int rio_structOf(rio_Vm *vm, int p, int from, const int *bound) {
     *rio_field(vm, f) = *rio_field(vm, rio_type(vm, tmpl)->firstField + j);
     rio_field(vm, f)->type = (uint16_t)types[j];
     if (rio_bitGet(c->staticFields, (uint32_t)(rio_type(vm, tmpl)->firstField + j))) rio_bitSet(c->staticFields, (uint32_t)f); /* (static, as declared) */
+    if (rio_bitGet(c->exportedFields, (uint32_t)(rio_type(vm, tmpl)->firstField + j))) rio_bitSet(c->exportedFields, (uint32_t)f); /* (and exported) */
   }
   rio_type(vm, made)->fieldCount = (uint16_t)n;
   rio_type(vm, made)->hasRefs = rio_type(vm, tmpl)->hasRefs;
@@ -1484,6 +1487,7 @@ static int rio_fieldPath(rio_Vm *vm, int tempStart) {
     if (c->tok.kind != rio_Tok_id) rio_FAIL_AT_TOKEN(rio_Expect_failed, "expected a field's name");
     if ((i = rio_findField(vm, ty, c->tok.text, c->tok.len)) < 0)
       rio_FAIL_AT_TOKEN(rio_Expect_failed, ty->kind == rio_TypeKind_struct ? "no such field" : "only a struct has fields");
+    if (rio_fieldHidden(vm, ty, i)) rio_FAIL_AT_TOKEN(rio_Expect_failed, rio_msgHiddenField);
     f = rio_field(vm, ty->firstField + i);
     bit += (int32_t)f->offset * 8 + (f->bits ? (int32_t)f->bitAt : 0);
     type = f->type;
@@ -1916,6 +1920,8 @@ static int rio_parseOperator(rio_Vm *vm, rio_ExprState *x) {
     k = rio_type(vm, type.type)->kind;
     isArray = k == rio_TypeKind_array || k == rio_TypeKind_builder;
     if (type.kind != rio_ExprKind_type || (k != rio_TypeKind_struct && !isArray)) return rio_Expect_done;
+    rio_classMade(vm, type.type);
+    if (rio_failed(vm)) return rio_Expect_failed;
     c->valueCount--;
     rio_openLiteral(vm);
     o = rio_pushOp(vm, rio_Pending_literal, 0, isArray);

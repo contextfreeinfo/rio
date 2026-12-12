@@ -187,9 +187,9 @@ through 2
   it changes the next value.
 - **Sequences:** `for x in xs` visits each element of an array, slice, builder, `String` or `Blob`, and
   `for x, i in xs` adds the index. Either name can be `_` for one not wanted: `for _ in 0..<n`,
-  `for _, i in xs`. `x` is the element itself, not a copy, so changing it changes `xs`
-  (unless `xs` is a `String`, which is read-only). Over a builder, the loop visits the elements it had when
-  it started.
+  `for _, i in xs`. `x` is the element itself, not a copy, so changing it (or a field of it) changes
+  `xs` (unless `xs` is a `String`, which is read-only): there's no `for &x`, and no `&xs[i]` needed. Over a
+  builder, the loop visits the elements it had when it started.
 - **Enums:** `for d in E` visits the enum's values in the order listed (`for d, i in E` adds the
   index). Over an `[E]T` array, the index is the enum value.
 - **Iterators:** `for x in it`, where `it` is a struct with a method `next() -> ?T`, calls `it.next()`
@@ -220,6 +220,36 @@ log(total)
 north
 east
 30
+```
+
+Elements that are structs change in place, field by field, with nothing copied:
+
+```rio
+Spark :: struct
+  life: Int
+end
+sparks := [3]Spark{{life = 3}, {life = 5}, {life = 1}}
+fade :: proc(some: []Spark)
+  for s in some
+    s.life -= 1               # sparks' own element
+  end
+end
+fade(sparks[1..])
+for s in sparks do s.life *= 10
+log(sparks[0].life, sparks[1].life, sparks[2].life)
+```
+
+```output
+30 40 0
+```
+
+```rio
+Spark :: struct
+  life: Int
+end
+sparks: [3]Spark
+for &s in sparks  # error: for x in xs gives the elements themselves
+end
 ```
 
 ```rio

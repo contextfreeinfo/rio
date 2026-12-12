@@ -48,6 +48,15 @@ static const Case cases[] = {
   {"n := 3\nfor x in n\nend\n", 0, 0, 0, rio_ErrorKind_compile, 2, -1, -1, "for needs a range, array, slice or builder"},
   {"xs: [2]Int\nfor x, in xs\nend\n", 0, 0, 0, rio_ErrorKind_compile, 2, 8, 2, "index name expected"},
   {"xs: [2]Int\nfor x, i on xs\nend\n", 0, 0, 0, rio_ErrorKind_compile, 2, 10, 2, "'in' expected"},
+  /* class: a word only after ::, ending its line (or before its [T]); * marks a class's exported fields, not a struct's */
+  {"S :: struct\n  a*: Int\nend\n", 0, 0, 0, rio_ErrorKind_compile, 2, 4, 1, "a struct's fields are all public: * exports a class's field"},
+  {"f :: proc(a*: Int)\nend\n", 0, 0, 0, rio_ErrorKind_compile, 1, -1, -1, "':' expected"},
+  {"f :: proc()\n  B :: class\n    a: Int\n  end\nend\n", 0, 0, 0, rio_ErrorKind_compile, 2, 8, -1, "classes must be top-level"},
+  {"class := 2\nT :: struct\n  class: Int\nend\nt := T{class = class}\nassert(t.class == 2)\n", 0, 0, 0, rio_ErrorKind_none, 0, 0, 0, ""},
+  {"B :: class\n  a*, b: Int\nend\nB.sum :: proc() -> Int do return self.a + self.b\nx := B{a = 1, b = 2}\n{b} := x\nassert(x.sum() == 3 and b == 2)\n", 0, 0, 0, rio_ErrorKind_none, 0, 0, 0, ""},
+  /* a field's marks (static, *) stay with it when a later field's type makes fields of its own */
+  {"S :: struct\n  s: static String\n  f: proc(Int, Int, Int, Int) -> Bool\nend\nkept: String\nput :: proc(v: S)\n  kept = v.s\nend\nput(S{s = \"x\"})\nassert(kept == \"x\")\n", 0, 0, 0, rio_ErrorKind_none, 0, 0, 0, ""},
+  {"xs: [2]Int\nfor &x in xs\nend\n", 0, 0, 0, rio_ErrorKind_compile, 2, 5, 1, "for x in xs gives the elements themselves (changing x changes xs): drop the &"},
   /* do: one-line blocks, and blocks for names */
   {"if true do if true do log(1)\n", 0, 0, 0, rio_ErrorKind_compile, 1, 12, -1, "one-line blocks don't nest"},
   {"for i in 0..<3 do if i == 1 do break\n", 0, 0, 0, rio_ErrorKind_compile, 1, 19, -1, "one-line blocks don't nest"},
@@ -311,7 +320,8 @@ static const Case cases[] = {
   {"Dir :: enum\n  north, east\nend\nm: ?Int = 1\nlog(m == Dir.east)\n", 0, 0, 0, rio_ErrorKind_compile, 5, -1, -1, "type mismatch"},
   {"Dir :: enum\n  north, east\nend\nds: [2]Dir\nns: []Int = ds\n", 0, 0, 0, rio_ErrorKind_compile, 5, -1, -1, "type mismatch"},
   {"Dir :: enum\n  north, east\nend\nm: ?Int = Dir.east\n", 0, 0, 0, rio_ErrorKind_compile, 4, -1, -1, ""},
-  {"Dir :: enum\n  north, east\nend\nxs: [2]Int\nlog(xs[Dir.east])\n", 0, 0, 0, rio_ErrorKind_compile, 5, -1, -1, "index must be Int"},
+  {"Dir :: enum\n  north, east\nend\nxs: [2]Int\nm: ?Dir = Dir.east\nlog(xs[m])\n", 0, 0, 0, rio_ErrorKind_compile, 6, -1, -1, "index must be Int"}, /* (an enum indexes; a maybe of one doesn't) */
+  {"Dir :: enum\n  north, east\nend\nxs: [2]Int\nlog(xs[Dir.east..])\n", 0, 0, 0, rio_ErrorKind_compile, 5, -1, -1, "slice bounds must be Int"},
   {"Dir :: enum\n  north, east\nend\nd: Dir\nx := .north\n", 0, 0, 0, rio_ErrorKind_compile, 5, -1, -1, "can't tell which enum this is"},
   {"Dir :: enum\n  north, east\nend\nd: Dir\nlog(d < .east)\n", 0, 0, 0, rio_ErrorKind_compile, 5, -1, -1, "enums compare only with == and !="},
   {"Dir :: enum\n  north, east\nend\nd: Dir\nx := Dir.fromInt(9)\n", 0, 0, 0, rio_ErrorKind_compile, 5, -1, -1, "not a value of this enum"},

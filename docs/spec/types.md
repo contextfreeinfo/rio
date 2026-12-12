@@ -83,6 +83,10 @@ log(s.pos.x, s.hp, s.tag.len())
 0.0 0 4
 ```
 
+A class (`Name :: class`) is a struct whose fields its module keeps to itself, unless marked `*`, and
+which only its module makes with a literal: see [classes](modules.md#classes). In every other way it's
+a struct: a value, copied, with methods.
+
 ### Bitfields
 
 A struct's field can be `Int(n)`, n bits of a word, for n from 1 to 31: unsigned, or signed with
@@ -180,8 +184,9 @@ order, and `for x in E` (with an index, `for x, i in E`) goes through them.
 
 Where an `Int` goes (assigned to one, passed or returned as one, an element or a field that's one), an
 enum's value is its number, with no `.toInt()`. The other way, `E.fromInt(n)` checks that `n` is one of
-its values. Operators still take two of one type (`d == 1` and `d + 1` are errors), `x := d` is the
-enum, an index is an `Int` (an array indexed by the enum is `[E]T`), and a `[]E` isn't a `[]Int`:
+its values. An index is one too: `xs[d]` is `xs[d.toInt()]`, for an array, slice, builder, `String` or
+`Blob` (a `[E]T` takes only its own enum). Operators still take two of one type (`d == 1` and `d + 1`
+are errors), `x := d` is the enum, slice bounds are `Int`s, and a `[]E` isn't a `[]Int`:
 
 ```rio
 Way :: enum
@@ -191,11 +196,12 @@ twice :: proc(n: Int) -> Int
   return n * 2
 end
 n: Int = Way.down
-log(n, twice(Way.left))
+speeds := [4]Int{10, 20, 30, 40}
+log(n, twice(Way.left), speeds[Way.right])
 ```
 
 ```output
-2 6
+2 6 20
 ```
 
 ## Unions

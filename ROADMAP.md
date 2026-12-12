@@ -12,7 +12,12 @@ with the reasons, are in [REJECTED.md](REJECTED.md).
 
 ## Decide first: changes that would break existing source
 
-- **Enums another module can grow (2026-12-12, for the user):** a switch over an enum needs a case for
+- **Classes (the user, 2026-12-12; rinc's plans/compatibility.md):** `Box* :: class`, a value type as a
+  struct is, its fields private unless marked `*`, made only by its own module (outside: zero values,
+  copies, its exported methods). Structs stay data, their fields public. Decided before 1.0.
+  Done (2026-12-12): `class` a word only after `::` (ending its line, or before `[T]`); docs/spec/modules.md#classes;
+  tests in tests/modules.c (each rule across modules), errors.c, test.rio, complete.c, fmt.c, repl.c.
+- **Enums another module can grow (2026-12-12, for the user; done: a switch on one needs an else):** a switch over an enum needs a case for
   each value or an `else`, so a value added to a library's enum (or Rinc's `pc.Button`) breaks every
   program switching over it. Recommended: an enum from another module needs an `else` in a switch (or
   is declared open), so libraries can add values; decided before 1.0 (rinc's plans/compatibility.md).
@@ -191,8 +196,20 @@ In this order:
 - **From working through Gem Hunt (the user, 2026-12-12):** an enum value as an array index without
   `.toInt()` (`level.layers[Layer.maze]`); `pi` and `tau` as constants; looping over an array's elements
   by reference (`for &s in sparks`, say) instead of `&sparks[i]`.
+  Done (2026-12-12): an enum indexes an array, slice, builder, `String` or `Blob` as its number (slice
+  bounds stay `Int`s); `for s in sparks` already gave each element itself (`s.life -= 1` changes
+  `sparks`, nothing copied), now said with an example in statements.md, and `for &s` is an error saying
+  so. `pi` and `tau` wait on the spelling (`pi`/`tau` as `nan` and `inf` are, or `PI`/`TAU` as `::`
+  constants are): either is two built-in constants, as `true` and `false` are (src/compile.c), a line of
+  the spec and a test, under 50 bytes of code.
 
 ## Leaning yes
+
+- **Switch procs on unions (the user, 2026-12-12; later):** `Shape.area* :: switch proc() -> Float` makes
+  the union's method a switch on its member's type, calling each member's `area` with the same arguments
+  (each member must have one, of that signature; `nil`, if the union has it, needs a case of its own or is an
+  error). Today it's written out (`switch self`, a case each, `self` narrowed in each). In its own module only,
+  as a union's methods are.
 
 - **Enums to Int where an Int is wanted** (the user, 2026-11-21): an enum value assigned to an `Int`
   (a variable, a field, an element) or passed or returned as one, without `.toInt()`, as a host proc's

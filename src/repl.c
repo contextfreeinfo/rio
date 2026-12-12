@@ -249,6 +249,10 @@ int rio_replIndent(const char *src, uint32_t len) {
         const char *w = p + 2;
         while (w < e && rio_isSpaceOrTab(*w)) w++;
         if (rio_wordAt(w, e, "proc") || rio_wordAt(w, e, "struct") || rio_wordAt(w, e, "enum") || rio_wordAt(w, e, "union")) opens++;
+        else if (rio_wordAt(w, e, "class")) { /* (class: only ending its line, or before its [T]) */
+          for (w += 5; w < e && rio_isSpaceOrTab(*w); w++) {}
+          if (w == e || *w == '\n' || *w == '\r' || *w == '#' || *w == '[') opens++;
+        }
         p++;
       }
     }

@@ -160,6 +160,8 @@ int rio_newField(rio_Vm *vm) {
   rio_Compiler *c = vm->compiler;
   if (c->fieldCount >= (int)c->limits.fields) rio_FAIL_FULL(-1, rio_Table_fields, "too many fields");
   c->fields[c->fieldCount].line = (uint16_t)(c->prevLine < 65535 ? c->prevLine : 0); /* (the last token read: its name, or its type, on its line) */
+  rio_bitClear(c->staticFields, (uint32_t)c->fieldCount); /* (a field the REPL took back may have left its bits) */
+  rio_bitClear(c->exportedFields, (uint32_t)c->fieldCount);
   return c->fieldCount++;
 }
 
@@ -280,6 +282,40 @@ int rio_findField(rio_Vm *vm, const rio_Type *type, const char *s, int n) {
     if (rio_nameIs(vm, f->name, f->nameLen, s, n)) return i;
   }
   return -1;
+}
+
+const char rio_msgHiddenField[] = "a field of another module's class, not exported (marked *)";
+
+/* is field i of type out of reach here: a field of another module's class, not exported (marked *) */
+int rio_fieldHidden(rio_Vm *vm, const rio_Type *type, int i) {
+  rio_Compiler *c = vm->compiler;
+  return type->kind == rio_TypeKind_struct && type->count && (int)type->count - 1 != c->curModule &&
+         !rio_bitGet(c->exportedFields, (uint32_t)(type->firstField + i));
+}
+
+/* Type{...} of another module's class fails: only its own module makes one (elsewhere, one comes from
+   its procs, or is a zero) */
+void rio_classMade(rio_Vm *vm, int type) {
+  rio_Compiler *c = vm->compiler;
+  rio_Type *y = rio_type(vm, type);
+  char text[rio_ERROR_BUF_SIZE];
+  int n, i, j;
+  if (y->kind != rio_TypeKind_struct || !y->count || (int)y->count - 1 == c->curModule) return;
+  if (y->elem) type = y->elem; /* (a generic one's: named as its template) */
+  n = rio_appendText(text, 0, "only its module makes a");
+  for (i = 0; i < c->symCount; i++)
+    if (c->syms[i].kind == rio_SymKind_type && (c->syms[i].type == type || (rio_type(vm, c->syms[i].type)->kind == rio_TypeKind_generic &&
+                                                                         rio_type(vm, c->syms[i].type)->elem == type))) {
+      const char *name = c->names + c->syms[i].name;
+      if (strchr("AEIOU", name[0])) text[n++] = 'n';
+      text[n++] = ' ';
+      for (j = 0; j < c->syms[i].nameLen && n < 80; j++) text[n++] = name[j];
+      break;
+    }
+  if (i == c->symCount) n = rio_appendText(text, n, " class");
+  n = rio_appendText(text, n, " (a class: other modules get one from its procs)");
+  text[n] = 0;
+  rio_FAIL(, text);
 }
 
 /* an enum's value by name, into *value; 0 if there's none */

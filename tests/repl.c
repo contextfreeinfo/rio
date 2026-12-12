@@ -72,6 +72,9 @@ int main(void) {
   eval("log(\"open\n", rio_ReplResult_more, "", 0);
   eval("if x > 0\n", rio_ReplResult_more, "", 0);
   eval("Pt :: struct\n", rio_ReplResult_more, "", 0);                        /* type blocks too */
+  eval("Ck :: class  # a class\n", rio_ReplResult_more, "", 0);
+  eval("Ck :: class[T]\n", rio_ReplResult_more, "", 0);
+  eval("Ck :: class\n  n*: Int\nend\nck := Ck{n = 2}\nck.n\n", 0, "2\n", 0);
   eval("Pt :: struct\n  x: Int\n", rio_ReplResult_more, "", 0);
   eval("Pt :: struct\n  x: Int\nend\n", 0, "", 0);
   eval("Pt{x = 5}.x\n", 0, "5\n", 0);

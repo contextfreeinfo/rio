@@ -64,7 +64,7 @@ static uint32_t rio_layout(rio_Compiler *c, const rio_Limits *l, int finishing) 
   uint32_t ops = rio_carve(&at, l->exprDepth, sizeof(rio_PendingOp), 8);
   uint32_t modules = rio_carve(&at, l->modules, sizeof(rio_Module), 2);
   uint32_t names = rio_carve(&at, l->nameBytes, 1, 1);
-  /* the bit sets, from exposed to paramViews, are zeroed together */
+  /* the bit sets, from exposed to exportedFields, are zeroed together */
   uint32_t exposed = rio_carve(&at, (l->slots + 7) / 8, 1, 1);
   uint32_t constIsString = rio_carve(&at, (l->consts + 7) / 8, 1, 1);
   uint32_t constIsAddr = rio_carve(&at, (l->consts + 7) / 8, 1, 1);
@@ -74,6 +74,7 @@ static uint32_t rio_layout(rio_Compiler *c, const rio_Limits *l, int finishing) 
   uint32_t staticFields = rio_carve(&at, (l->fields + 7) / 8, 1, 1);
   uint32_t staticResults = rio_carve(&at, (l->procs + 7) / 8, 1, 1);
   uint32_t staticSelves = rio_carve(&at, (l->procs + 7) / 8, 1, 1);
+  uint32_t exportedFields = rio_carve(&at, (l->fields + 7) / 8, 1, 1);
   uint32_t slotMap = rio_carve(&at, finishing ? l->slots : 0, 2, 2);
   uint32_t nativeBodies = rio_carve(&at, l->native, 1, 8);
   uint32_t code = rio_carve(&at, l->code, sizeof(rio_Instr), 8); /* (last: the code grows into the string pool's room, after it) */
@@ -97,11 +98,12 @@ static uint32_t rio_layout(rio_Compiler *c, const rio_Limits *l, int finishing) 
     c->staticFields = base + staticFields;
     c->staticResults = base + staticResults;
     c->staticSelves = base + staticSelves;
+    c->exportedFields = base + exportedFields;
     c->slotMap = (uint16_t *)(void *)(base + slotMap);
     c->modules = (rio_Module *)(void *)(base + modules);
     c->scratchCode = (rio_Instr *)(void *)(base + code);
     c->nativeBodies = base + nativeBodies;
-    memset(c->exposed, 0, staticSelves + (l->procs + 7) / 8 - exposed); /* (the bit sets, exposed to staticSelves) */
+    memset(c->exposed, 0, exportedFields + (l->fields + 7) / 8 - exposed); /* (the bit sets, exposed to exportedFields) */
   }
   return (at + 15) & ~15u;
 }

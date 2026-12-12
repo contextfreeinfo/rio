@@ -56,6 +56,7 @@ extern const char rio_msgMissingEnd[], rio_msgUnclosedBracket[], rio_msgExpected
 
 /* A type. Some fields mean more than their names, by kind:
      array: an [Enum]T array keeps its enum in firstField
+     struct: a class's count is 1 + the module that declared it (0: a struct); elem, a generic one's template
      enum: its values are fields (rio_enumValue: 0, 1, 2 ... as listed); elem is the first constant of
            their names' (address, length) string pairs, for log and print
      union: each type it lists is a field (type: rio_TypeId_void for nil, offset 4); a maybe, ?T, is a
@@ -389,6 +390,7 @@ typedef struct rio_Compiler {
   /* static views (docs/spec/types.md#static-views): the parameters, fields, procs' results and methods'
      self claimed static (a bit each, by index): what they view lasts the whole program */
   uint8_t *staticParams, *staticFields, *staticResults, *staticSelves;
+  uint8_t *exportedFields; /* a class's fields marked * (a bit each, by index): reachable from other modules */
   uint8_t *paramViews;    /* local slots that hold a view that came in through a parameter */
   int storingArgs;        /* storing call arguments: views may go to a callee */
   uint16_t byAddrRefs[8]; /* references into a by-address parameter's memory (a for-each's element over it) */
@@ -475,6 +477,11 @@ static inline int rio_tokIs(rio_Vm *vm, const char *word, int len) {
 static inline int rio_atHost(rio_Vm *vm) {
   int next = vm->compiler->peek.kind;
   return rio_tokIs(vm, "host", 4) && (next == rio_Tok_proc || next == rio_Tok_struct);
+}
+/* at `class` after a declaration's ::, ending its line (or before its [K, V]): class is a name anywhere else */
+static inline int rio_atClass(rio_Vm *vm) {
+  const rio_Token *next = &vm->compiler->peek;
+  return rio_tokIs(vm, "class", 5) && (next->newline || next->kind == rio_Tok_eof || (next->kind == '[' && !next->newline));
 }
 static inline int rio_nameIs(rio_Vm *vm, uint16_t name, uint16_t nameLen, const char *s, int len) {
   return nameLen == len && !memcmp(vm->compiler->names + name, s, (size_t)len);
@@ -578,6 +585,9 @@ int rio_builderOf(rio_Vm *vm, int elem, uint32_t count);
 int rio_maybeOf(rio_Vm *vm, int t);
 int rio_builderViewOf(rio_Vm *vm, int elem);
 int rio_findField(rio_Vm *vm, const rio_Type *type, const char *s, int n);
+int rio_fieldHidden(rio_Vm *vm, const rio_Type *type, int i);
+extern const char rio_msgHiddenField[];
+void rio_classMade(rio_Vm *vm, int type);
 int rio_load(rio_Vm *vm, const char *key, int kind, rio_Source *s);
 /* text written out (out: into it, up to cap), or compared (want: with it, cap bytes) */
 typedef struct {
@@ -756,12 +766,12 @@ void rio_setProcResult(rio_Vm *vm, int proc, int type);
 rio_Expr rio_resultPlace(rio_Vm *vm, int proc);
 void rio_beginBody(rio_Vm *vm, int proc);
 void rio_methodDef(rio_Vm *vm, int receiver);
-void rio_structDef(rio_Vm *vm, const char *name, int nameLen);
+void rio_structDef(rio_Vm *vm, const char *name, int nameLen, int isClass);
 void rio_unionDef(rio_Vm *vm, const char *name, int nameLen);
 void rio_enumDef(rio_Vm *vm, const char *name, int nameLen);
 void rio_declareVar(rio_Vm *vm);
 void rio_valueBlock(rio_Vm *vm, int how, const rio_Expr *dst, int type, const char *name, int nameLen);
-int rio_parseNames(rio_Vm *vm, const char **names, int *lens, int *optional);
+int rio_parseNames(rio_Vm *vm, const char **names, int *lens, int mark, int *marked);
 void rio_destructure(rio_Vm *vm);
 
 /* ------------------------------------------------------------------ statements.c */

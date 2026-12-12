@@ -452,6 +452,8 @@ static void rio_forStatement(rio_Vm *vm) {
     b = rio_pushBlock(vm, rio_Block_loop);
     b->a = (uint16_t)rio_label(vm);
   } else if (c->tok.kind == rio_Tok_id && (c->peek.kind == rio_Tok_in || c->peek.kind == ',')) rio_forIn(vm);
+  else if (c->tok.kind == '&' && c->peek.kind == rio_Tok_id) /* (for &x in xs: what for x in xs is) */
+    rio_FAIL_AT_TOKEN(, "for x in xs gives the elements themselves (changing x changes xs): drop the &");
   else { /* the condition is tested at the top; its end may move it to the bottom (rio_endLoop) */
     int top = rio_label(vm), jump;
     rio_Expr e = rio_parseExpr(vm);
@@ -1155,7 +1157,7 @@ static void rio_expressionStatement(rio_Vm *vm) {
 
 /* ------------------------------------------------------------------ declarations */
 
-/* Name :: proc / struct / enum / union, or Name :: a constant expression (a type, proc or module is an
+/* Name :: proc / struct / class / enum / union, or Name :: a constant expression (a type, proc or module is an
    alias). A top-level constant a -D define names takes the define's value. */
 static void rio_constantDecl(rio_Vm *vm) {
   rio_Compiler *c = vm->compiler;
@@ -1179,9 +1181,13 @@ static void rio_constantDecl(rio_Vm *vm) {
     rio_procDef(vm, name, nameLen, -1, 4);
     return;
   }
+  if (rio_atClass(vm)) { /* (class: a word only there, ending its line or before its [K, V]) */
+    rio_structDef(vm, name, nameLen, 1);
+    return;
+  }
   switch (c->tok.kind) {
   case rio_Tok_proc: rio_procDef(vm, name, nameLen, -1, 0); return;
-  case rio_Tok_struct: rio_structDef(vm, name, nameLen); return;
+  case rio_Tok_struct: rio_structDef(vm, name, nameLen, 0); return;
   case rio_Tok_enum: rio_enumDef(vm, name, nameLen); return;
   case rio_Tok_union: rio_unionDef(vm, name, nameLen); return;
   }

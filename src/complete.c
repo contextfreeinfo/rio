@@ -180,7 +180,7 @@ static int rio_cplSymbol(rio_Cpl *k, const rio_Symbol *y) {
   case rio_SymKind_const: rio_cplType(k, y->type); return rio_Item_const;
   case rio_SymKind_type:
     rio_cplPut(k, rio_type(k->vm, y->type)->kind == rio_TypeKind_enum ? "enum" : rio_type(k->vm, y->type)->kind == rio_TypeKind_union ? "union"
-                  : rio_type(k->vm, y->type)->kind == rio_TypeKind_struct ? "struct" : "type", -1);
+                  : rio_type(k->vm, y->type)->kind == rio_TypeKind_struct ? (rio_type(k->vm, y->type)->count ? "class" : "struct") : "type", -1);
     return rio_Item_type;
   case rio_SymKind_proc: rio_cplProc(k, y->value, 0); return rio_Item_proc;
   case rio_SymKind_method: rio_cplProc(k, y->value, !k->c->procDefs[y->value].isStatic); return rio_Item_method;
@@ -597,7 +597,7 @@ static void rio_cplFields(rio_Cpl *k, int type, const char *o, const char *e) {
   int j, sym = rio_cplTypeSym(k, type);
   for (j = 0; j < ty->fieldCount; j++) {
     rio_Field *f = rio_field(k->vm, ty->firstField + j);
-    if (rio_cplNamed(o, e, k->c->names + f->name, f->nameLen)) continue;
+    if (rio_cplNamed(o, e, k->c->names + f->name, f->nameLen) || rio_fieldHidden(k->vm, ty, j)) continue;
     rio_cplType(k, f->type);
     rio_cplAt(k, sym ? k->c->syms[sym - 1].file : 0, f->line, -1);
     rio_cplOffer(k, k->c->names + f->name, f->nameLen, rio_Item_field);
@@ -647,6 +647,7 @@ static void rio_cplMembers(rio_Cpl *k, rio_CplIs r) {
   for (j = 0; kind == rio_TypeKind_struct && j < ty->fieldCount; j++) {
     rio_Field *f = rio_field(k->vm, ty->firstField + j);
     int sym = rio_cplTypeSym(k, r.type);
+    if (rio_fieldHidden(k->vm, ty, j)) continue; /* (another module's class's, not exported) */
     rio_cplType(k, f->type);
     rio_cplAt(k, sym ? k->c->syms[sym - 1].file : 0, f->line, -1); /* (its struct's file) */
     rio_cplOffer(k, k->c->names + f->name, f->nameLen, rio_Item_field);
@@ -758,7 +759,8 @@ static void rio_cplTextNames(rio_Cpl *k, const char *end) {
     else if (w + 1 < end && w[0] == ':' && w[1] == ':') {
       const char *v = w + 2 + rio_cplSkipSpace(w + 2, end);
       kind = (v + 4 <= end && !memcmp(v, "proc", 4)) ? rio_Item_proc
-             : (v + 6 <= end && (!memcmp(v, "struct", 6) || !memcmp(v, "union(", 6))) || (v + 4 <= end && !memcmp(v, "enum", 4)) ? rio_Item_type
+             : (v + 6 <= end && (!memcmp(v, "struct", 6) || !memcmp(v, "union(", 6))) || (v + 4 <= end && !memcmp(v, "enum", 4)) ||
+                       (v + 5 <= end && !memcmp(v, "class", 5) && (v + 5 == end || !rio_cplWordChar(v[5]))) ? rio_Item_type
                                                                                                                                   : rio_Item_const;
     } else if (w < end && *w == ':') kind = rio_Item_var;
     else if (w < end && *w == ',') { /* a group, a, b: T (each name, then a :) */
@@ -825,7 +827,7 @@ static int rio_cplRun(rio_Vm *vm, const char *text, uint32_t at, rio_CompleteFn 
   static const char *const inBlock[] = {"end", "else", "case", "break", "continue", 0};
   static const char *const topLevel[] = {"import", "include", 0};
   static const char *const value[] = {"nil", "not", "if", "switch", 0};
-  static const char *const declaring[] = {"proc", "struct", "enum", "union", "static", "callback", "native", "host", 0};
+  static const char *const declaring[] = {"proc", "struct", "class", "enum", "union", "static", "callback", "native", "host", 0};
   static const char *const operand[] = {"and", "or", "is", 0};
   static const char *const headers[] = {"if", "switch", "case", "else", 0};
   static const char *const loop[] = {"in", "by", "do", 0};
@@ -892,7 +894,7 @@ static int rio_cplRun(rio_Vm *vm, const char *text, uint32_t at, rio_CompleteFn 
     rio_cplSymbols(&k, rio_CplSyms_scope, 0);
     return (int)(word - text);
   }
-  if (rio_cplIn(prev, prevLen, declaring + 4)) { /* static proc, callback proc, host proc and host struct */
+  if (rio_cplIn(prev, prevLen, declaring + 5)) { /* static proc, callback proc, host proc and host struct */
     static const char *const procs[] = {"proc", 0}, *const hosted[] = {"proc", "struct", 0}, *const statics[] = {"proc", "host", "callback", "native", 0};
     rio_cplNames(&k, rio_cplIs1(prev, prevLen, "host") ? hosted : rio_cplIs1(prev, prevLen, "static") ? statics : procs, rio_Item_keyword, "");
     return (int)(word - text);

@@ -172,7 +172,7 @@ static void rio_fmtItNext(rio_FmtIt *it, rio_FmtTok *t) {
 static void rio_fmtBlocks(const char *p, const char *end, int *back, int *after) {
   rio_FmtIt it;
   rio_FmtTok t, first, second, prev = {0}, last = {0};
-  int n = 0, hasDo = 0, opens = 0, label = 0, sawIf = 0, sawSwitch = 0, afterColons = -1;
+  int n = 0, hasDo = 0, opens = 0, label = 0, sawIf = 0, sawSwitch = 0, afterColons = -1, sawClass = 0;
   *back = *after = 0;
   rio_fmtItAt(&it, p, end);
   for (;;) {
@@ -185,6 +185,8 @@ static void rio_fmtBlocks(const char *p, const char *end, int *back, int *after)
       label = 1; /* outer: for ... */
     if (rio_fmtIs(&t, "do")) hasDo = 1;
     if (afterColons == 0 && (rio_fmtIs(&t, "struct") || rio_fmtIs(&t, "enum") || rio_fmtIs(&t, "union"))) opens = 1;
+    if (sawClass == 1 && rio_fmtIs(&t, "[")) opens = 1; /* (name :: class[T]) */
+    sawClass = afterColons == 0 && rio_fmtIs(&t, "class") ? 1 : 2; /* (name :: class, ending its line) */
     if (afterColons >= 0) { /* name :: proc, :: static proc, :: callback proc, :: native proc */
       if (rio_fmtIs(&t, "proc")) opens = 1;
       afterColons = rio_fmtIs(&t, "static") || rio_fmtIs(&t, "callback") || rio_fmtIs(&t, "native") ? afterColons + 1 : -2;
@@ -197,6 +199,7 @@ static void rio_fmtBlocks(const char *p, const char *end, int *back, int *after)
     n++;
   }
   if (!n) return;
+  if (sawClass == 1) opens = 1;
   if (rio_fmtIs(&first, "end")) {
     *back = *after = -1;
     return;
