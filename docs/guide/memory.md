@@ -68,8 +68,9 @@ the constants and the strings to fit in `mem` together.
 **Or the source can stay in its file.** `rio_compileStream(vm, read, ud)` reads the source a part at a
 time, through a window the compiler keeps at the top of its own memory (2 KB by default;
 `rio_setSourceWindow` sets another size before compiling). `read(ud, buf, at, n)` fills `buf` with up to
-`n` bytes from byte `at` and returns how many it read, `0` at the end, or `-1` if it can't. It's
-positional, so the compiler can go back a little, which it needs to look ahead now and then. String
+`n` bytes from byte `at` and returns how many it read (fewer than `n` only at the end, `0` past it), or
+`-1` if it can't. It's positional, so the compiler can go back a little, which it needs to look ahead now
+and then. String
 literals go into the string pool as they're read, so only the window and the strings take room, not the
 whole source. A loader can hand back its sources the same way (see [embedding](embedding.md#modules)).
 The window, and 1.5 KB more for copies of the tokens read and the names a statement keeps, comes out of

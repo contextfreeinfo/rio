@@ -1,45 +1,66 @@
-# Native procs on ARM
+# Native procs
 
-On ARM with Thumb-2, such as the RP2350's Cortex-M33, `rio_jit(vm, buf, size)` turns on a small
-ahead-of-time compiler: from then on, everything that compiles or loads (programs and images) has its
-native procs (`name :: native proc`, below) compiled to machine code in `buf` before running, and
-nothing else: what's native is what the program says, so adding code never makes something slower by
-leaving it out. `buf` must be memory the CPU can run code from (any SRAM on the RP2350).
+`name :: native proc(...)` (or `T.name :: native proc`, `static native proc`) says the proc must be
+machine code, so its speed doesn't depend on what else the program has. Nothing else is: what's native is
+what the program says, so adding code never makes something slower by leaving it out. `native` is a
+word only right after `::`: it's still a name anywhere else.
 
-- **What a native proc may hold:** integer and float math (math builtins included), compares,
-  branches (loops, nested ones, `break`, `continue` and labels, and `for` over arrays), array and field
-  reads and writes, `log`, and calls to host procs and to other native procs. Not calls through proc
-  values, nor strings, builders and unions as values. Native code calls a native proc directly; with
-  one frame per proc, a call is just a branch. `sqrt`, `abs`, `floor` and `ceil` are single
-  instructions (`floor` and `ceil` on ARMv8, such as the M33); the other math builtins and `log` call
-  into C.
-- **Same behavior:** values stay in the VM's memory (a loop's busiest values and constants sit in
-  registers while it runs), so the interpreter and native code mix freely. A runtime error in native
-  code is reported with its line, as if the VM had run it, and `rio_interrupt` stops native code too.
-- **Measured** on the Fruit Jam at 252 MHz, native vs the VM: `for n < 10_000_000 / n += 1` 0.33 s vs
-  1.75 s; a million `n += i % 7` 0.09 s vs 0.28 s; 300,000 calls to a small proc 0.087 s vs 0.168 s;
-  500 particles (structs of floats) for 100 steps 0.015 s vs 0.042 s; filling the screen with `pset`
-  0.019 s vs 0.040 s; 100,000 `sin` calls 0.078 s vs 0.090 s (mostly `sin` itself).
-- **Size:** native code is about 4.3 times the bytecode it replaces (measured when the JIT took every
-  loop and proc that qualified: the 1,100-line test suite, 9.5 KB for 47), so it's for the code that's
-  hot: mark those procs, not all of them.
-- **Asking for it: `native proc`.** `name :: native proc(...)` (or `T.name :: native proc`, `static
-  native proc`) says the proc must be native code, so its speed doesn't depend on what else the program
-  has. Compiling checks it on every machine, not only on ARM, and fails with the reason on its line if
-  the body can't be native: something the JIT doesn't compile (a call through a proc value, for one), a
-  call to a proc that isn't itself `native`, a body over 1,024 instructions, or fields or elements too
-  far for its loads. On ARM, if they don't all fit, `rio_jit` fails with "not enough room for a native
-  proc's code" instead of leaving any of them bytecode. `native` is a word only right after `::`:
-  it's still a name anywhere else.
+```rio
+sum :: native proc(xs: []Int) -> Int
+  s := 0
+  for x in xs do s += x
+  return s
+end
+```
 
-  ```rio
-  sum :: native proc(xs: []Int) -> Int
-    s := 0
-    for x in xs do s += x
-    return s
-  end
-  ```
+## What a native proc may hold
 
-Elsewhere, `rio_jit` returns -1 and changes nothing. `rio -j` uses it on ARM Linux, which is how it's
-tested: under `qemu-arm`, as ARMv7 and ARMv8, the test suite, `tests/jit*.rio` and the VM-vs-C
-differential tester all agree.
+Integer and float math (math builtins included), compares, branches (loops, nested ones, `break`,
+`continue` and labels, and `for` over arrays and ranges, but not `for ... by`), array and field reads and
+writes, `log`, a `Random`'s numbers, and calls to host procs and to other native procs. Not calls through
+proc values, nor strings, builders and unions as values, nor whole arrays or structs copied at once.
+
+Compiling checks it on every machine, the same way, and fails with the reason on its line if the body
+can't be native: something it can't hold (a call through a proc value, for one), a call to a proc that
+isn't itself `native`, a body over 1,024 instructions, fields or elements too far for its loads, or more
+than 255 native procs.
+
+## On each platform
+
+- **ARM with Thumb-2** (the RP2350's Cortex-M33; ARM Linux): the host calls `rio_jit(vm)` once, after
+  `rio_init`. From then on each native proc becomes machine code as part of compiling: its body is held
+  out of the code as it ends, and made machine code once the program's finished (its slots final). It's
+  never bytecode: what's left of it in the code is its entry, an instruction that runs the machine code,
+  and the `ret` that code returns to. The machine code goes in `mem` with the program's tables (the usage
+  report's `native code`), so `mem` must be memory the CPU can run code from (any SRAM on the RP2350), and
+  it takes room while running: a program that doesn't fit with it fails to compile, saying how much more
+  it needs and how much the machine code takes. A body that can't be machine code (no room to make it, a
+  branch too far) is a compile error at its line too. An image keeps the machine code, for that build of
+  rio only (loading one from another build, or into a vm without `rio_jit`, is an error: compile it
+  again); an image made without `rio_jit`, its native procs bytecode, won't load into a vm with it. A
+  REPL's pieces stay bytecode. `rio -j` does all this on ARM Linux, which is how it's tested: under
+  `qemu-arm`, as ARMv7 and ARMv8, `tests/*.rio` and every doc example agree with and without it.
+- **Everywhere else** (the desktop, the web): there's no machine code. `rio_jit` returns -1, and native
+  procs compile to bytecode, checked by the same rules, so a program that compiles here compiles on the
+  board too (but for room: the machine code takes more than the bytecode, which only the board's compile
+  can say). Rinc's desktop meters what the board would run as machine code (`rio_jitPlan`), for its
+  board-speed estimate.
+
+## Same behavior
+
+Values stay in the VM's memory (a proc's busiest constants, and its busiest values when it touches no
+memory, sit in registers while it runs), so the interpreter and machine code mix freely. A runtime error
+in machine code is reported with its line and file, as if the VM had run it, and `rio_interrupt` stops
+machine code too (each backward branch checks). A native proc calls another directly (one frame per
+proc: a call is just a branch), and a host proc's C directly, its arguments in the slots as the VM lays
+them out (`pc.pset` in a loop, say). `sqrt`, `abs`, `floor` and `ceil` are single instructions (`floor`
+and `ceil` on ARMv8, such as the M33); the other math builtins, `log` and a `Random`'s numbers call into C.
+
+## Measured
+
+On the Fruit Jam at 252 MHz, native vs the VM: `for n < 10_000_000 / n += 1` 0.33 s vs 1.75 s; a million
+`n += i % 7` 0.09 s vs 0.28 s; 300,000 calls to a small proc 0.087 s vs 0.168 s; 500 particles (structs
+of floats) for 100 steps 0.015 s vs 0.042 s; filling the screen with `pset` 0.019 s vs 0.040 s; 100,000
+`sin` calls 0.078 s vs 0.090 s (mostly `sin` itself). Studio's Paint, a whole picture's bucket fill (its
+five native procs): the frame 0.62 s vs 1.1 s. Machine code is bigger than the bytecode it replaces
+(Paint's five: 5.2 KB), so it's for the code that's hot: mark those procs, not all of them.

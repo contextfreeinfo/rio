@@ -509,7 +509,7 @@ static const char *rio_nativeWhat(int op) {
   case rio_Op_enumck: case rio_Op_enumname: return "native proc: this can't be native code: an enum checked or named";
   case rio_Op_fail: case rio_Op_halt: return "native proc: this can't be native code: an assert or a stop";
   case rio_Op_ffi: return "native proc: this can't be native code: a host proc called";
-  case rio_Op_rnd: return "native proc: this can't be native code: a Random's numbers (not yet: draw them outside, and pass them in)";
+  case rio_Op_forby: return "native proc: this can't be native code: a for with by (step it in a while loop)";
   }
   return "native proc: this can't be native code (strings, builders, unions, proc values and big values can't yet)";
 }
@@ -530,6 +530,63 @@ static const char *rio_nativeWhyNot(const rio_Instr *code, uint32_t first, uint3
   }
   return 0;
 }
+/* A native proc's body held out of the code, for its machine code (made once the program's finished:
+   rio_finish), its lines with it; in the code, its entry only: rio_Op_jit k, which runs the machine code,
+   and the ret it returns to. Both passes alike (the survey counts the bodies' room and the scratch making
+   their machine code takes: limits.native); the counting one keeps nothing */
+static void rio_holdNative(rio_Vm *vm, int k) {
+  rio_Compiler *c = vm->compiler;
+  rio_ProcDef *p = &c->procDefs[k];
+  rio_NativeBody h;
+  uint32_t n = (uint32_t)p->end - p->entry, lines = 0, bytes, pc, scratch;
+  uint16_t entry[2];
+  uint8_t *to = c->nativeBodies + c->nativeUsed;
+  if (c->nativeCount >= rio_JIT_MOST) {
+    rio_failAt(vm, (int)rio_compiledLine(vm, p->entry), 1, 0, "native proc: too many native procs (255 at most)");
+    return;
+  }
+  for (pc = c->poolCap; pc < c->lineTableTop; pc += 4, lines++) { /* (its lines: the newest, at the table's bottom) */
+    memcpy(entry, c->pool + pc, 4);
+    if (entry[0] < p->entry) break;
+  }
+  bytes = ((uint32_t)sizeof h + n * (uint32_t)sizeof(rio_Instr) + lines * 4u + 3u) & ~3u;
+  scratch = rio_jitScratch(n, rio_jitFixes(vm->code + p->entry, n));
+  if (scratch > c->nativeScratch) c->nativeScratch = scratch;
+  if (!c->counting) {
+    if (c->nativeUsed + bytes + c->nativeScratch > c->limits.native) rio_FAIL(, "survey: the native procs' room"); /* (it counted them) */
+    h.proc = (uint16_t)k;
+    h.native = (uint16_t)c->nativeCount;
+    h.instrs = (uint16_t)n;
+    h.lines = (uint16_t)lines;
+    h.firstLine = (uint16_t)rio_compiledLine(vm, p->entry);
+    h.pad = 0;
+    memcpy(to, &h, sizeof h);
+    to += sizeof h;
+    memcpy(to, vm->code + p->entry, n * sizeof(rio_Instr));
+    for (pc = 0; pc < n; pc++) { /* (its jumps from its start) */
+      rio_Instr *in = (rio_Instr *)(void *)(to + pc * sizeof(rio_Instr));
+      if (rio_isJump(in->op)) in->c = (uint16_t)(in->c - p->entry);
+      if (rio_hasData(in->op)) pc++;
+    }
+    to += n * sizeof(rio_Instr);
+    for (pc = 0; pc < lines; pc++) {
+      memcpy(entry, c->pool + c->poolCap + pc * 4, 4);
+      entry[0] = (uint16_t)(entry[0] - p->entry);
+      memcpy(to + pc * 4, entry, 4);
+    }
+    p->heldNative = 1;
+  }
+  c->nativeUsed += bytes;
+  c->lineCount -= lines; /* (its lines out of the table, and its code out of the code) */
+  c->poolCap += lines * 4;
+  vm->codeLen = p->entry;
+  c->lastLine = 0xFFFFFFFFu; /* (the entry's line noted afresh) */
+  rio_label(vm); /* (nothing fuses with what was before the body) */
+  rio_emit(vm, rio_Op_jit, (int)c->nativeCount++, 0, 0);
+  rio_emit(vm, rio_Op_ret, 0, 0, 0);
+  p->end = (uint16_t)vm->codeLen;
+}
+
 /* proc k is declared native (a native proc's calls go only to them) */
 static int rio_procIsNative(void *c, uint32_t k) { return ((rio_Compiler *)c)->procDefs[k].wantsNative; }
 static void rio_endProc(rio_Vm *vm, rio_Block *b) {
@@ -549,7 +606,6 @@ static void rio_endProc(rio_Vm *vm, rio_Block *b) {
   p->defined = 1;
   p->end = (uint16_t)vm->codeLen;
   p->frameEnd = (uint16_t)c->slotHigh;
-  rio_surveyEnd(vm, b->b);
   if (p->wantsNative && p->end > p->entry && !rio_failed(vm)) { /* (name :: native proc: native code it can be, or why not) */
     uint32_t at;
     const char *why = rio_nativeWhyNot(vm->code, p->entry, (uint32_t)p->end - 1u, rio_procIsNative, c, &at);
@@ -557,7 +613,9 @@ static void rio_endProc(rio_Vm *vm, rio_Block *b) {
       rio_failAt(vm, (int)rio_compiledLine(vm, at), 1, 0, why);
       return;
     }
+    if (vm->native && !vm->inRepl && !vm->checking) rio_holdNative(vm, b->b);
   }
+  rio_surveyEnd(vm, b->b);
   if (c->packing && p->end > p->entry && !rio_failed(vm)) { /* (its code packed and out of the array: plans/packed-procs.md) */
     rio_packProc(vm, b->b, b->a);
     if (b->a < vm->codeLen) rio_patchJumps(vm, b->a, rio_label(vm)); /* (the jump around it, if it stayed) */

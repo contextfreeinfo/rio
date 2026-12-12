@@ -1441,29 +1441,40 @@ int main(int argc, char **argv) {
     if (!strcmp(argv[i], "-help") || !strcmp(argv[i], "--help") || !strcmp(argv[i], "-h")) return fputs(rio_help, stdout) < 0;
     if (!strcmp(argv[i], "-license") || !strcmp(argv[i], "--license")) return fputs(rio_license, stdout) < 0;
   }
-  for (i = 1; i < at; i++) /* -M first: rio_init comes before -D */
-    if (!strcmp(argv[i], "-M") && i + 1 < argc) {
+  for (i = 1; i < at; i++) /* -M and -j first: rio_init comes before -D, rio_jit before compiling */
+    if (!strcmp(argv[i], "-j")) jit = 1;
+    else if (!strcmp(argv[i], "-M") && i + 1 < argc) {
       memSize = rio_parseMemSize(argv[++i]);
       if (!memSize) {
         fprintf(stderr, "-M: 4K to 1G\n");
         return 2;
       }
     }
-  if (!(rio_mem = (uint8_t *)calloc(1, memSize))) {
+#if defined(__linux__) || defined(__APPLE__)
+  if (jit) { /* (native procs' machine code goes in mem: it must be memory the CPU can run) */
+    void *m = mmap(0, memSize, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    rio_mem = m == MAP_FAILED ? 0 : (uint8_t *)m;
+  } else
+#endif
+  if ((rio_mem = (uint8_t *)calloc(1, memSize))) atexit(rio_freeMem);
+  if (!rio_mem) {
     fprintf(stderr, "can't get %lu bytes for -M\n", memSize);
     return 1;
   }
-  atexit(rio_freeMem);
   if (rio_init(&rio_vm, rio_mem, (uint32_t)memSize, 0, 0)) {
     fprintf(stderr, "init failed\n");
     return 1;
+  }
+  if (jit && rio_jit(&rio_vm) < 0) {
+    fprintf(stderr, "rio: -j: no native code here\n");
+    return 2;
   }
   for (i = 1; i < argc; i++) {
     char *arg = argv[i], *eq;
     if (!strcmp(arg, "-c") && i + 1 < argc) cOut = argv[++i];
     else if (!strcmp(arg, "-i") && i + 1 < argc) imageOut = argv[++i];
     else if (!strcmp(arg, "-H") && i + 1 < argc) headerOut = argv[++i];
-    else if (!strcmp(arg, "-j")) jit = 1;
+    else if (!strcmp(arg, "-j")) {}
     else if (!strcmp(arg, "-M") && i + 1 < argc) i++;
     else if (!strcmp(arg, "-m")) memReport = 1;
     else if (!strcmp(arg, "-survey")) survey = 1;
@@ -1592,18 +1603,6 @@ int main(int argc, char **argv) {
         return 1;
       }
       return 0;
-    }
-  }
-  if (jit) { /* native loops need executable memory */
-    void *buf = 0;
-    uint32_t size = 1 << 20;
-#if defined(__linux__) || defined(__APPLE__)
-    buf = mmap(0, size, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    if (buf == MAP_FAILED) buf = 0;
-#endif
-    if (!buf || rio_jit(&rio_vm, buf, size) < 0) {
-      fprintf(stderr, "rio: -j: no native code here\n");
-      return 2;
     }
   }
   if (rio_run(&rio_vm) || ((proc = rio_findProc(&rio_vm, "main")) >= 0 && rio_call(&rio_vm, proc))) {

@@ -142,6 +142,96 @@ end
 spot := Spot{x = 3, y = 4}
 check(both(3) == 317 and spot.far() == 25, "native procs: memory, calls, a method")
 
+# a Random's numbers, and a host proc called, in a native proc (through C, the slots as the vm lays them out)
+import os
+dice := Random.seeded(5)
+rolls :: native proc(n: Int) -> Int
+  t := 0
+  for i in 0..<n do t += dice.within(1..=6) + os.argCount()
+  return t
+end
+again := Random.seeded(5)
+want := 0
+for i in 0..<50 do want += again.within(1..=6)
+check(rolls(50) == want + 50 * os.argCount(), "native procs: a Random's numbers, a host proc")
+
+# a native proc whose frame is past the first 1024 slots (the globals before it take them): reached from
+# a register of its own
+pad0: [16]Int
+pad1: [16]Int
+pad2: [16]Int
+pad3: [16]Int
+pad4: [16]Int
+pad5: [16]Int
+pad6: [16]Int
+pad7: [16]Int
+pad8: [16]Int
+pad9: [16]Int
+pad10: [16]Int
+pad11: [16]Int
+pad12: [16]Int
+pad13: [16]Int
+pad14: [16]Int
+pad15: [16]Int
+pad16: [16]Int
+pad17: [16]Int
+pad18: [16]Int
+pad19: [16]Int
+pad20: [16]Int
+pad21: [16]Int
+pad22: [16]Int
+pad23: [16]Int
+pad24: [16]Int
+pad25: [16]Int
+pad26: [16]Int
+pad27: [16]Int
+pad28: [16]Int
+pad29: [16]Int
+pad30: [16]Int
+pad31: [16]Int
+pad32: [16]Int
+pad33: [16]Int
+pad34: [16]Int
+pad35: [16]Int
+pad36: [16]Int
+pad37: [16]Int
+pad38: [16]Int
+pad39: [16]Int
+pad40: [16]Int
+pad41: [16]Int
+pad42: [16]Int
+pad43: [16]Int
+pad44: [16]Int
+pad45: [16]Int
+pad46: [16]Int
+pad47: [16]Int
+pad48: [16]Int
+pad49: [16]Int
+pad50: [16]Int
+pad51: [16]Int
+pad52: [16]Int
+pad53: [16]Int
+pad54: [16]Int
+pad55: [16]Int
+pad56: [16]Int
+pad57: [16]Int
+pad58: [16]Int
+pad59: [16]Int
+pad60: [16]Int
+pad61: [16]Int
+pad62: [16]Int
+pad63: [16]Int
+pad64: [16]Int
+pad65: [16]Int
+farFrame :: native proc(n: Int) -> Int
+  a := n * 2
+  b := a + pad65[3]
+  pad0[1] = b
+  return a + b + pad0[1]
+end
+pad65[3] = 7
+check(farFrame(10) == 74 and pad0[1] == 27, "native procs: a frame past 1024 slots")
+
 check(fails == 0, "nothing failed")
 if fails == 0
   log("all jit proc tests passed")

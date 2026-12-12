@@ -279,7 +279,7 @@ static ptrdiff_t rio_refill(rio_Vm *vm, const char *keep) {
     c->textDone = 1;
     return -1;
   }
-  if (n == 0) c->textDone = 1;
+  if ((uint32_t)n < c->windowSize - have) c->textDone = 1; /* (fewer than asked: its end, read) */
   c->srcEnd = w + have + n;
   return shift;
 }
@@ -321,7 +321,7 @@ static void rio_reread(rio_Vm *vm, uint32_t at, uint32_t cursorAt) {
   c->src = c->window;
   c->srcAt = at;
   c->srcEnd = c->window + n;
-  c->textDone = 0;
+  c->textDone = (uint32_t)n < c->windowSize; /* (fewer than asked: its end, read) */
   c->cursor = c->src + (cursorAt - at < (uint32_t)n ? cursorAt - at : (uint32_t)n);
 }
 

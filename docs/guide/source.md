@@ -22,7 +22,7 @@ the compiler (single pass, no recursion; left out with rio_NO_COMPILER):
   src/host.c       host declarations, checked; modules of host procs
   src/compile.c    limits, setup, and finishing: frame sharing, the line table, final layout
   src/repl.c       REPL sessions
-src/jit.c          native loops on ARM Thumb-2 (elsewhere, rio_jit does nothing)
+src/jit.c          native procs' machine code on ARM Thumb-2 (elsewhere, rio_jit does nothing)
 src/core.rio       the builtins, declared with host (compiled by the tests, not by programs)
 src/aot.c          bytecode to C (CLI only; not needed for embedding)
 src/main.c         the CLI host (loads modules from files and -L paths; the REPL)

@@ -167,7 +167,8 @@ int rio_define(rio_Vm *vm, const char *name, const char *value);
    2 if found in more than one place. A source can be read a part at a time instead (src NULL): read,
    with readData, as for rio_compileStream; whatever readData points to must stay valid till then. */
 enum { rio_LoadKind_package = 1, rio_LoadKind_file = 2 };
-/* reads up to n bytes of a source, from byte at, into buf: how many (0: its end), or -1 if it can't */
+/* reads up to n bytes of a source, from byte at, into buf: how many (fewer than n only at its end, 0 past
+   it), or -1 if it can't */
 typedef int (*rio_SourceFn)(void *userData, char *buf, uint32_t at, uint32_t n);
 typedef struct {
   const char *src;
@@ -189,9 +190,11 @@ void rio_setLoader(rio_Vm *vm, rio_LoadFn fn, void *userData);
 /* Compiler capacities. consts is also how many words of mem are kept for constants, and slots (at
    most 65536, counting the constants) caps the register-addressable part of mem. code: room for
    instructions while compiling, when the code lives in mem, to start with: it takes more from the string
-   pool's free room as it needs it (a REPL keeps that much for good, and no more). */
+   pool's free room as it needs it (a REPL keeps that much for good, and no more). native: bytes for the
+   native procs' bodies, held out of the code as each ends, and the room to make their machine code from
+   them (rio_jit's vm only; the survey counts it). */
 typedef struct {
-  uint32_t symbols, nameBytes, types, fields, procs, params, consts, slots, blocks, exprDepth, modules, code;
+  uint32_t symbols, nameBytes, types, fields, procs, params, consts, slots, blocks, exprDepth, modules, code, native;
 } rio_Limits;
 
 /* How full compiling got, and where the program's memory goes (rio_trackUsage), for showing how close a
@@ -210,6 +213,7 @@ typedef struct {
   uint32_t wanted, left; /* compiling ran out of memory for a big value (an array or struct, over 16
                             words): its bytes, and the room there was for it (else 0) */
   uint32_t droppedProcs, droppedCode; /* procs nothing could call, and their instructions: left out */
+  uint32_t native;      /* the native procs' machine code (rio_jit), among the tables */
 } rio_Usage;
 
 /* The survey (plans/two-pass-compiler.md: pass one). Every compile has one of its own (rio_layoutProgram);
@@ -415,16 +419,16 @@ int rio_pcLine(rio_Vm *vm, uint32_t pc); /* source line of a bytecode position (
 
 /* ------------------------------------------------------------------ native code */
 
-/* Native code for simple loops (jit.c), on ARM with Thumb-2 (the RP2350's Cortex-M33): from now on,
-   whatever compiles (rio_compile) or loads (rio_loadImage) also has its simple loops and procs (math,
-   compares, branches, arrays and fields, calls, log) compiled to machine code, before it runs. The code
-   goes in buf, which must be executable and stay valid; or, with buf NULL, in the vm's own memory, where
-   the program left it free (so mem must be executable: SRAM on the RP2350). Not for a REPL's pieces.
-   Compiling needs about 8 KB of room for a while, beyond what the code takes. Returns how many loops it
-   compiled right away (for a program already compiled; loops and procs), or -1 where there's no native
-   code (any other machine). Errors and rio_interrupt work as in the VM. */
+/* Native procs (name :: native proc) as machine code (jit.c), on ARM with Thumb-2 (the RP2350's Cortex-M33):
+   called once after rio_init, it makes every compile from then on turn each native proc into machine code
+   as part of compiling (docs/guide/native.md). Its body is never kept as bytecode: what's left of it in the
+   code is its entry, an instruction that runs the machine code. The machine code goes in mem, at the end
+   of the program's tables, so mem must be memory the CPU can run code from (SRAM on the RP2350); an image
+   keeps it, for this build of rio only. A native proc that can't be machine code is a compile error, with
+   its line. Returns 0, or -1 where there's no native code (any other machine: native procs compile to
+   bytecode there, checked by the same rules). Not for a REPL's pieces, which stay bytecode. */
 typedef uint32_t (*rio_JitFn)(rio_Val *slots, rio_Vm *vm);
-int rio_jit(rio_Vm *vm, void *buf, uint32_t size);
+int rio_jit(rio_Vm *vm);
 void rio_jitOp(rio_Val *slots, rio_Vm *vm, const rio_Instr *ip); /* (for the native code) */
 #ifdef rio_METER
 /* Metering (built with rio_METER, for a host that estimates another machine's speed: Rinc's board
@@ -522,10 +526,9 @@ struct rio_Vm {
   uint64_t *meter;         /* rio_meter's: each instruction run counted, by op (+256: in code the JIT would compile) */
   const uint8_t *meterNative; /* each code unit: 1 if in code the JIT would compile (rio_jitPlan), or NULL */
 #endif
-  rio_JitFn *jitFns;       /* native loops (rio_Op_jit a: which) */
-  int (*jitHook)(rio_Vm *vm); /* set by rio_jit: compiles what was just compiled or loaded */
-  void *jitBuf;            /* the host's buffer for native code, or NULL: it goes at freeAt */
-  uint32_t jitSize, jitUsed, jitCount;
+  uint8_t native;          /* rio_jit: native procs compiled to machine code */
+  uint32_t jitAt, jitEnd;  /* the native procs' machine code in mem (0: none), after the modules' table: a word
+                              for each one's entry (from jitAt), then the code (rio_Op_jit a: which) */
   rio_Ffi ffi[rio_MAX_FFI];
   char logBuf[rio_LOG_BUF_SIZE];
   char errorText[rio_ERROR_BUF_SIZE];

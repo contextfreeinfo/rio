@@ -4,7 +4,9 @@
    (0-terminated), each registered host module source it was made with (rio_addSource): its name and its
    hash, 8 hex digits (0-terminated), padding to 4, the code (unless it lives in mem), the constants, and the finalized
    block [top, end): the code when it lives in mem (header word code: its address), strings, exports,
-   lines, procs, modules. All other memory starts as zero. Little-endian, as in mem. */
+   lines, procs, modules, and the native procs' machine code (rio_jit: header word jitAt, its start, and
+   jitStamp, the build of rio it's for, which loads it only). All other memory starts as zero.
+   Little-endian, as in mem. */
 #include "internal.h"
 
 typedef enum {
@@ -12,9 +14,9 @@ typedef enum {
   rio_Image_constCap, rio_Image_callStackAt, rio_Image_top, rio_Image_end, rio_Image_exportsAt,
   rio_Image_exportCount, rio_Image_linesAt, rio_Image_linesSize, rio_Image_modulesAt, rio_Image_moduleCount,
   rio_Image_procCount, rio_Image_procsAt, rio_Image_ffiCount, rio_Image_codeAt, rio_Image_freeAt,
-  rio_Image_sourceCount, rio_Image_headerWords
+  rio_Image_sourceCount, rio_Image_jitAt, rio_Image_jitStamp, rio_Image_headerWords
 } rio_ImageHeader;
-#define rio_IMAGE_VERSION 18 /* (18: short forms reading constants and globals, K and G; 17: pcs in 4-byte units, short instructions; 16: slots from each proc's frame, calls by proc number) (14: idxv, copyv, swapv; 15: scmp) (3: logv and pushv, numbered among the others; 4: freeAt; 5: pushf; 6: bpack, geti, seti; 7: bitfields in descriptors; 8: enums 0 to n - 1; 9: forby, ranges printed; 10: bchk, bitfields' value descriptors; 11: host module sources' hashes; 12: ushr; 13: pnum) */
+#define rio_IMAGE_VERSION 19 /* (19: native procs' machine code, jitAt to end, for one build (jitStamp); 18: short forms reading constants and globals, K and G; 17: pcs in 4-byte units, short instructions; 16: slots from each proc's frame, calls by proc number) (14: idxv, copyv, swapv; 15: scmp) (3: logv and pushv, numbered among the others; 4: freeAt; 5: pushf; 6: bpack, geti, seti; 7: bitfields in descriptors; 8: enums 0 to n - 1; 9: forby, ranges printed; 10: bchk, bitfields' value descriptors; 11: host module sources' hashes; 12: ushr; 13: pnum) */
 
 #define rio_IMAGE_MAGIC 0x494F4952u /* "RIOI" */
 
@@ -33,7 +35,7 @@ static int rio_littleEndian(void) {
 /* ------------------------------------------------------------------ saving */
 
 #ifndef rio_NO_COMPILER
-static uint32_t rio_blockEnd(rio_Vm *vm) { return vm->modulesAt + vm->moduleCount * (uint32_t)sizeof(rio_ModuleCode); }
+static uint32_t rio_blockEnd(rio_Vm *vm) { return vm->jitAt ? vm->jitEnd : vm->modulesAt + vm->moduleCount * (uint32_t)sizeof(rio_ModuleCode); }
 
 /* where the code is in mem, or 0: in the host's buffer */
 static uint32_t rio_codeAt(rio_Vm *vm) {
@@ -45,7 +47,7 @@ static uint32_t rio_codeAt(rio_Vm *vm) {
 static rio_NOINLINE uint32_t rio_imageHeader(rio_Vm *vm, uint32_t *h) {
   uint32_t size = rio_Image_headerWords * 4, i;
   uint32_t end = rio_blockEnd(vm), codeAt = rio_codeAt(vm), codeLen = codeAt ? 0 : vm->codeLen; /* codeLen: apart */
-  if (!vm->ready || vm->inRepl || vm->running || vm->jitFns || !rio_littleEndian()) return 0; /* (jit: native parts) */
+  if (!vm->ready || vm->inRepl || vm->running || !rio_littleEndian()) return 0;
   for (i = vm->constCap * 4; i < vm->top; i++)
     if (vm->mem[i]) return 0; /* it has run: memory isn't fresh */
   for (i = 0; i < (uint32_t)vm->ffiCount; i++) size += (uint32_t)(strlen(vm->ffi[i].name) + strlen(vm->ffi[i].sig) + 2);
@@ -77,6 +79,8 @@ static rio_NOINLINE uint32_t rio_imageHeader(rio_Vm *vm, uint32_t *h) {
   h[rio_Image_procCount] = (uint32_t)vm->procCount;
   h[rio_Image_procsAt] = (uint32_t)((uint8_t *)vm->procs - vm->mem);
   h[rio_Image_ffiCount] = (uint32_t)vm->ffiCount;
+  h[rio_Image_jitAt] = vm->jitAt;
+  h[rio_Image_jitStamp] = vm->jitAt ? rio_jitStamp() : 0;
   return size;
 }
 
@@ -145,7 +149,9 @@ static int rio_headerOk(const uint32_t *h) {
            h[rio_Image_procCount] > 65535 || h[rio_Image_moduleCount] > 65535 ||
            h[rio_Image_exportCount] > mem / sizeof(rio_Export) ||
            procs < top || procs + h[rio_Image_procCount] * sizeof(rio_Proc) > end ||
-           modules < top || modules + h[rio_Image_moduleCount] * sizeof(rio_ModuleCode) != end ||
+           modules < top || (h[rio_Image_jitAt] ? modules + h[rio_Image_moduleCount] * sizeof(rio_ModuleCode) > h[rio_Image_jitAt] ||
+                                                   h[rio_Image_jitAt] >= end || (h[rio_Image_jitAt] & 3)
+                                                 : modules + h[rio_Image_moduleCount] * sizeof(rio_ModuleCode) != end) ||
            exports < top || exports + h[rio_Image_exportCount] * sizeof(rio_Export) > end ||
            lines < top || lines + h[rio_Image_linesSize] > end || (procs & 1) ||
            (code && (code < top || (code & 7) || code + h[rio_Image_codeLen] * 4u > end)));
@@ -158,8 +164,7 @@ static int rio_loadStart(rio_Vm *vm, uint32_t len) {
   vm->compiler = 0;
   vm->errorKind = rio_ErrorKind_none;
   vm->errorText[0] = 0;
-  vm->jitFns = 0;
-  vm->jitUsed = vm->jitCount = 0;
+  vm->jitAt = vm->jitEnd = 0;
   if (vm->running) return rio_imageError(vm, "rio is running");
   if (!rio_littleEndian()) return rio_imageError(vm, "needs a little-endian host");
   if (len < rio_Image_headerWords * 4) return rio_imageError(vm, "too short");
@@ -173,6 +178,9 @@ static int rio_headerChecks(rio_Vm *vm, const uint32_t *h) {
     return rio_imageError(vm, vm->hostCode ? "code too large" : "its code goes in a separate buffer, and this vm has none");
   if (h[rio_Image_ffiCount] > rio_MAX_FFI) return rio_imageError(vm, "too many ffi functions");
   if (h[rio_Image_sourceCount] > 16) return rio_imageError(vm, "bad header");
+  if (h[rio_Image_jitAt] && (h[rio_Image_jitStamp] != rio_jitStamp() || !vm->native))
+    return rio_imageError(vm, vm->native ? "its native procs' machine code is for another build of rio (compile it again)"
+                                         : "its native procs are machine code, and this vm runs none (rio_jit)");
   if (!rio_headerOk(h)) return rio_imageError(vm, "bad header");
   return 0;
 }
@@ -354,8 +362,15 @@ static int rio_loadEnd(rio_Vm *vm, const uint32_t *h, const rio_Ffi *ffi) {
   vm->lineCachePos = vm->lineCachePc = vm->lineCacheLine = 0;
   vm->logLen = 0;
   vm->trapped = 0;
+  vm->jitAt = h[rio_Image_jitAt];
+  vm->jitEnd = vm->jitAt ? h[rio_Image_end] : 0;
+  if (vm->native && !vm->jitAt) { /* (made where there's no machine code: its native procs bytecode) */
+    int k;
+    for (k = 0; k < vm->procCount; k++)
+      if (vm->procs[k].native && vm->procs[k].end > vm->procs[k].entry) return rio_imageError(vm, "its native procs are bytecode, made where there's no machine code (compile it here)");
+  }
+  rio_jitReady(vm);
   vm->ready = 1;
-  if (vm->jitHook) vm->jitHook(vm);
   return 0;
 }
 /* the bytes after the header and the ffi table: the code apart, the constants, the block */

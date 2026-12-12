@@ -120,13 +120,13 @@ Each step keeps every test passing, the old way still there until the new one re
 5. **Pass two:** written at the final slots, unreachable bodies skipped, no `rio_dropUnused`, no
    relocation in `rio_shareFrames`; then packed as written (or as each proc ends). *Done as 5a
    (2026-12-11): unreachable bodies skipped, the rest kept: see below.*
-6. **Native code** from the other end, as each native proc ends.
+6. **Native code** from the other end, as each native proc ends. *Done (2026-12-12), at the finish: see below.*
 7. **The old way out:** `rio_limitsFor`'s shares, the tries, the measuring check, the hint (or the hint
    becomes the kept survey); the editor's check and the REPL on the passes. *Done (2026-12-11), but the REPL:
    see below.*
 8. **Native procs calling host procs** (with it, from the roadmap): the JIT calling a host proc's C
    directly, its arguments laid out as the VM's, so a native loop can use random numbers, maths and
-   Rinc's drawing without handing back to bytecode.
+   Rinc's drawing without handing back to bytecode. *Done (2026-12-12), with step 6.*
 
 ### Steps 2 and 3, as built (2026-12-11)
 
@@ -249,19 +249,50 @@ but the packing at the end. So writing no code in pass one would save almost not
   4.9 + 3.6 → 3.7 + 2.7; Edit 7.5 + 5.9 → 5.5 + 4.3 (about a third less). Reading the source, each pass:
   Maps 87 reads, 140 KB (Music 112 KB, Paint 156 KB, Help 65 KB, Edit 110 KB); on the desktop 4-6 ms a pass,
   most of it rinc opening the file each read.
+- **Reading on the board** (2026-12-12): a read that gets fewer bytes than asked is the text's end (no more
+  reads past it), and the text's length is found only when a table fills. In Rinc (sd.c) a run of blocks is
+  one command (CMD18; the card's wait before each command, a third of a millisecond, was most of a block's
+  time), and the files a compile reads are kept open (four, FatFs's state for each) as it goes between
+  them. Reading during a compile, board, before → after (ms): Music 1015 → 798, Paint 972 → 763, Maps
+  1105 → 876, Help 295 → 242, Edit 532 → 419. The rest is the card's wait and its transfer at 21 MHz.
 - **Left, a choice:** chaining each name hash's symbols (2 bytes a symbol and 512 for the heads: Maps 2.5 KB
   less room) takes 14% more off (Maps 16.6 ms from 19.3); finding constants (7-10%) by an index would cost
   room too.
 
-### Step 6 (native procs), not built (2026-12-11)
+### Steps 6 and 8 (native procs), as built (2026-12-12)
 
-Counting each native proc's machine code in the survey is possible (the Thumb-2 generator only writes
-halfwords, so it could run on any machine), but it isn't what limits native code: `rio_jitAll` works on an
-unpacked copy of all the program's code plus about 7 KB of scratch, in the room left free running. Paint
-(five native procs, 5 KB free running, 77 KB of packed code) has nowhere near that, so on the board its
-native procs aren't compiled, silently (`rio_jitAll` returns 0). Setting the native code's room aside in the
-layout would need the JIT to work in place (on the code before it's packed, or on the native procs' code
-alone) first: a choice for the user.
+- **Never bytecode:** with `rio_jit(vm)` called before compiling (ARM only; Rinc's board in `rinc_start`),
+  each native proc's body is held out of the code as it ends (`rio_holdNative`, statements.c): its
+  instructions and line entries go to `nativeBodies`, a table the layout carves (`rio_Limits.native`: the
+  bodies and the scratch making the biggest's machine code, counted by the survey, both passes alike), and
+  the code keeps its entry only, `jit k` and `ret`. Frames are laid out from the held bodies' calls too,
+  and their slots renumbered with the rest (`rio_mapOperands`).
+- **Made from its own code, at the finish** (`rio_nativeCode`, compile.c; `rio_jitProc`, jit.c): once the
+  slots and the code's pcs are final, each body (callees first) becomes Thumb-2 at the end of the block of
+  tables, a word for each entry then the code. No unpacked copy of the program, no room taken from what's
+  free running but the machine code itself. The code is position-independent (branches and `bl` relative,
+  the instructions handed to `rio_jitOp` found by `adr`), so it moves with the block, and an image keeps
+  it (version 19: `jitAt`, and `jitStamp`, the build it's for).
+- **A compile error when it can't be:** the rules (`rio_nativeWhyNot`, on every machine), then on ARM no room
+  for the machine code in the compiler's pool, or the program not fitting running ("out of memory: the
+  program needs N bytes more (its native procs' machine code takes M)"), at the proc's line where there is one.
+- **Failures:** machine code returns kind << 24 | native proc << 16 | line; the vm reports it in that
+  proc's file (its entry's).
+- **Host procs and Random:** a host proc's C called directly (it was); a `Random`'s numbers through
+  `rio_jitOp` (`rio_Op_rnd`, memory: its state is in mem).
+- **Smaller code:** a proc whose frame is past r0's 4 KB reach has r11 at its frame (`ldr rt, [r11, #]`
+  instead of `movw` and an indexed load); bounds compared with an immediate when the length's a constant
+  that fits; an element at offset 0 of 1, 2, 4 or 8 bytes loaded and stored by register. Paint's five native
+  procs: 7.1 KB, which didn't fit (456 bytes short), to 5.2 KB.
+- **Measured** (board): Paint compiles with its native procs as machine code, 1,456 bytes free running (it
+  was 5,160 with them bytecode: the machine code is bigger than the bytecode it replaces); a whole picture's
+  bucket fill, its frame 0.62 s against 1.1 s with them bytecode (the firmware console's `jit off`).
+- **Tested** under `qemu-arm` (`rio -j`, ARMv7 and ARMv8, the survey-check and pack-always builds too):
+  `tests/*.rio` and the doc examples the same with and without, `tests/jit_procs.rio` (now with a `Random`,
+  a host proc and a frame past 1,024 slots), `tests/native_error.rio` (a failure's line through a call),
+  images with machine code loaded again.
+- **Not:** the desktop can't count machine code, so a program that fits there may not on the board (said by
+  the board's compile). A REPL's native procs stay bytecode.
 
 ### Step 7, as built (2026-12-11)
 

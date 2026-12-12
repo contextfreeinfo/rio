@@ -228,9 +228,9 @@ static inline int rio_isLog(int op) { return op >= rio_Op_logi && op <= rio_Op_l
 
 #define rio_JIT_MAX_LEN 1024  /* longest loop compiled, in instructions */
 
-static inline int rio_touchesMemory(int op) { /* (an ffi function may write through the pointers it's given) */
+static inline int rio_touchesMemory(int op) { /* (an ffi function may write through the pointers it's given; a Random's state is memory) */
   return rio_isIndexed(op) || op == rio_Op_ldw || op == rio_Op_ldb || op == rio_Op_stw || op == rio_Op_stb || op == rio_Op_ldw2 ||
-         op == rio_Op_stw2 || op == rio_Op_ffi;
+         op == rio_Op_stw2 || op == rio_Op_ffi || op == rio_Op_rnd;
 }
 
 static inline int rio_jitSupports(int op) {
@@ -243,7 +243,7 @@ static inline int rio_jitSupports(int op) {
   case rio_Op_fmax: case rio_Op_m1: case rio_Op_m2: case rio_Op_call: case rio_Op_ret:
     return 1;
   }
-  return rio_isJump(op) || rio_touchesMemory(op) || rio_isLog(op);
+  return (rio_isJump(op) && op != rio_Op_forby) || rio_touchesMemory(op) || rio_isLog(op);
 }
  /* a running pc's instruction (counting data words), for the line table and modules */
 /* The code as compiled (rio_codeFrames' compiled form: slots from mem's start, pcs by instruction, calls
@@ -360,9 +360,49 @@ int rio_appendText(char *out, int len, const char *text);
    rio_errorInfo; returns the text's length */
 int rio_setError(rio_Vm *vm, int kind, int line, int col, int len, const char *message);
 
-/* Native code (jit.c) returns the pc to carry on from, or a failure for the vm to report as it would
-   have: (failure << 16) | the pc where it happened. */
+/* Native code (jit.c) returns the pc to carry on from (its proc's ret, in the code), or a failure for the
+   vm to report as it would have: the kind << 24 | the native proc's number << 16 | the line */
 typedef enum { rio_JitFail_div = 1, rio_JitFail_index = 2, rio_JitFail_trap = 3, rio_JitFail_interrupt = 4 } rio_JitFail;
+#define rio_JIT_MOST 255 /* native procs in a program (rio_Op_jit's a: one byte, in its short form) */
+/* the entry of native proc k, in mem (rio_Vm's jitAt: a word for each one's offset, then the code) */
+#define rio_jitEntry(vm, k) ((rio_JitFn)(uintptr_t)((uintptr_t)((vm)->mem + (vm)->jitAt + ((const uint32_t *)(const void *)((vm)->mem + (vm)->jitAt))[k]) | 1u))
+
+/* A native proc's body, held out of the code as it ended (compile.c), made machine code (jit.c): code
+   [0, n), in the compiler's form (slots from mem's start, its jumps from its start, calls by proc number);
+   frame: its frame's first slot; lines: (pc, line) entries, the last first, and the line before them; ret: the pc of its entry's ret in
+   the code, where it returns to. 0, or -1 with *why (and *at, the pc it's about) if it can't be made */
+typedef struct {
+  rio_Vm *vm;
+  uint16_t *out;            /* the machine code, from the native area's start (4-byte aligned), in halfwords */
+  uint32_t len, cap;        /* (len past cap: how much more there'd need to be) */
+  uint32_t *entries;        /* each native proc's entry, in halfwords from out, as it's made */
+  int (*nativeOf)(void *ctx, uint32_t proc); /* a proc's native number, or -1 */
+  void *ctx;
+  const uint8_t *constIsString; /* constants (below vm->constCount) whose words aren't known yet: read from memory */
+  uint8_t *scratch;         /* room for one proc: rio_jitScratch(n, fixes) */
+  uint32_t scratchSize;
+} rio_JitTarget;
+int rio_jitProc(rio_JitTarget *t, int k, const rio_Instr *code, uint32_t n, uint32_t frame, const uint16_t (*lines)[2], uint32_t lineCount,
+                uint32_t firstLine, uint32_t ret, const char **why, uint32_t *at);
+#if defined(__ARM_ARCH_ISA_THUMB) && __ARM_ARCH_ISA_THUMB >= 2 && !defined(rio_NO_JIT)
+#define rio_JIT_THUMB 1 /* (machine code for native procs: jit.c) */
+#endif
+void rio_jitReady(rio_Vm *vm);   /* the machine code in mem, where it runs: ready to (the caches) */
+uint32_t rio_jitStamp(void);       /* the build machine code is for (an image's must match), or 0: none here */
+/* the branches a body's machine code has at most (its scratch's share: rio_jitScratch) */
+static inline uint32_t rio_jitFixes(const rio_Instr *code, uint32_t n) {
+  uint32_t pc, f = 1;
+  for (pc = 0; pc < n; pc++) {
+    int op = code[pc].op;
+    if (rio_isJump(op)) f += 2; /* (and an interrupt's check, going back) */
+    else if (op == rio_Op_div || op == rio_Op_mod || rio_isIndexed(op) || op == rio_Op_ffi || op == rio_Op_call || op == rio_Op_ret) f++;
+    if (rio_hasData(op)) pc++;
+  }
+  return f;
+}
+/* the scratch making machine code of a body of n instructions takes: a label and a mark each, each
+   branch's fix (12 bytes) and exit (8) */
+static inline uint32_t rio_jitScratch(uint32_t n, uint32_t fixes) { return ((n * 3 + 7) & ~7u) + fixes * 20u + 16u; }
 
 /* vm.c: runs from pc, unless rio is already running; and a log instruction (the JIT shares it) */
 int rio_start(rio_Vm *vm, uint32_t pc, uint32_t base); /* (base: the running proc's frame, 0 for top-level code) */

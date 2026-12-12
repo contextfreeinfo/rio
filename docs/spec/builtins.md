@@ -158,7 +158,7 @@ its period 2^128 - 1), seeded through SplitMix32, so a seed's numbers are the sa
 `normal`'s last digits may differ, as `sin`'s may, from the C library's `log` and `cos`. `Random{}`, all
 zeros, is `Random.seeded(0)`: a program that never seeds one gets the same numbers every run. There's no
 clock to seed from; numbers no one can foresee come from what the player does, mixed in (`r.mix(frames)`
-as a key is pressed). A native proc can't use a `Random` yet: draw its numbers outside it, and pass them in.
+as a key is pressed). A native proc can use one too.
 
 ```rio
 dice := Random.seeded(7)

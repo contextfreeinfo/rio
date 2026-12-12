@@ -22,9 +22,9 @@ set(RIO_COMPILER_SOURCES # what compiles them
   ${CMAKE_CURRENT_LIST_DIR}/src/operators.c
   ${CMAKE_CURRENT_LIST_DIR}/src/repl.c
   ${CMAKE_CURRENT_LIST_DIR}/src/statements.c
-  ${CMAKE_CURRENT_LIST_DIR}/src/tables.c)
-set(RIO_CORE_SOURCES ${RIO_VM_SOURCES} ${RIO_COMPILER_SOURCES}
-  ${CMAKE_CURRENT_LIST_DIR}/src/jit.c) # jit.c: native loops, on ARM only
+  ${CMAKE_CURRENT_LIST_DIR}/src/tables.c
+  ${CMAKE_CURRENT_LIST_DIR}/src/jit.c) # jit.c: native procs' machine code, on ARM only
+set(RIO_CORE_SOURCES ${RIO_VM_SOURCES} ${RIO_COMPILER_SOURCES})
 if(NOT TARGET riocore)
   add_library(riocore STATIC ${RIO_CORE_SOURCES})
   target_include_directories(riocore PUBLIC ${CMAKE_CURRENT_LIST_DIR}/src)

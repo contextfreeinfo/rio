@@ -1,6 +1,7 @@
 /* vm.c - the interpreter. Bytecode operands are absolute slots (word indexes into mem): with no
    recursion, each proc has one static frame, so there's no stack of frames and no frame pointer. Calls
    push just a return address, on a small return stack in mem. */
+#include <stddef.h>
 #include "internal.h"
 #ifndef rio_NO_COMPILER
 #include "compiler.h"
@@ -113,25 +114,67 @@ void rio_logOp(rio_Vm *vm, const rio_Val *R, const rio_Instr *ip) {
   }
 }
 
-/* for native code (jit.c): an instruction it leaves to C (log, and most math) */
+/* for native code (jit.c): an instruction it leaves to C (log, a Random's numbers, and most math); its
+   slots from mem's start */
 void rio_jitOp(rio_Val *R, rio_Vm *vm, const rio_Instr *ip) {
   if (ip->op == rio_Op_m1) R[(int16_t)ip->a].f = rio_math1[ip->x](R[(int16_t)ip->b].f);
   else if (ip->op == rio_Op_m2) R[(int16_t)ip->a].f = rio_math2[ip->x](R[(int16_t)ip->b].f, R[(int16_t)ip->c].f);
+  else if (ip->op == rio_Op_rnd) rio_rnd(vm->mem, ip->x, (uint32_t *)(void *)(vm->mem + R[(int16_t)ip->b].u), &R[(int16_t)ip->a], &R[(int16_t)ip->c]);
   else rio_logOp(vm, R, ip);
 }
 
-/* what native code says failed (kind << 16 | pc), as a runtime error */
+#ifdef rio_JIT_THUMB
+int rio_jit(rio_Vm *vm) {
+  if (offsetof(rio_Vm, interrupted) >= 4096 || offsetof(rio_Vm, trapped) >= 4096) return -1; /* (the machine code's loads reach 4 KB) */
+  vm->native = 1;
+  return 0;
+}
+/* the machine code, where it runs (in mem: moved there, or loaded), ready to (the caches) */
+void rio_jitReady(rio_Vm *vm) {
+  if (!vm->jitAt) return;
+#if defined(__linux__) || defined(__APPLE__)
+  __builtin___clear_cache((char *)vm->mem + vm->jitAt, (char *)vm->mem + vm->jitEnd);
+#else
+  __asm volatile("dsb 0xF\n isb 0xF" ::: "memory");
+#endif
+}
+/* the build machine code is for: an image's must be this one's (rio_jitOp's address is in it) */
+uint32_t rio_jitStamp(void) { return (uint32_t)(uintptr_t)rio_jitOp; }
+#else
+int rio_jit(rio_Vm *vm) { /* (no machine code here: native procs stay bytecode) */
+  (void)vm;
+  return -1;
+}
+void rio_jitReady(rio_Vm *vm) { (void)vm; }
+uint32_t rio_jitStamp(void) { return 0; }
+#endif
+
+/* what native code says failed (kind << 24 | native proc << 16 | line), as a runtime error: in the file
+   of that proc (its entry's, the rio_Op_jit that runs it) */
 static rio_NOINLINE int rio_jitFailed(rio_Vm *vm, uint32_t to) {
-  switch (to >> 16) {
-  case rio_JitFail_div: return rio_runtimeError(vm, "division by zero", to & 0xFFFF);
+  const char *message = "index out of bounds";
+  uint32_t k = to >> 16 & 255, i, pc = 0;
+  char copy[rio_ERROR_BUF_SIZE];
+  switch (to >> 24) {
+  case rio_JitFail_div: message = "division by zero"; break;
   case rio_JitFail_trap: /* an ffi function called rio_trap */
     vm->trapped = 0;
-    return rio_runtimeError(vm, vm->errorText, to & 0xFFFF);
-  case rio_JitFail_interrupt: /* in a native proc */
-    vm->interrupted = 0;
-    return rio_runtimeError(vm, "interrupted", to & 0xFFFF);
-  default: return rio_runtimeError(vm, "index out of bounds", to & 0xFFFF);
+    memcpy(copy, vm->errorText, sizeof copy); /* (rio_setError rewrites errorText) */
+    message = copy;
+    break;
+  case rio_JitFail_interrupt: vm->interrupted = 0; message = "interrupted"; break;
   }
+  for (i = 0; i < (uint32_t)vm->procCount; i++) { /* (its entry: the rio_Op_jit of k) */
+    uint32_t u = ((const uint32_t *)(const void *)vm->code)[vm->procs[i].entry];
+    if (vm->procs[i].native && vm->procs[i].end > vm->procs[i].entry &&
+        ((u & 255) == rio_Op_s_jit ? u >> 8 & 255 : ((const rio_Instr *)(const void *)&u)->op == rio_Op_jit ? ((const rio_Instr *)(const void *)&u)->a : 0xFFFF) == k) {
+      pc = vm->procs[i].entry;
+      break;
+    }
+  }
+  rio_setError(vm, rio_ErrorKind_runtime, (int)(to & 0xFFFF), 0, 0, message);
+  vm->errorFile = rio_fileOfPc(vm, rio_unitIndex(vm, pc));
+  return -1;
 }
 
 /* ------------------------------------------------------------------ the interpreter */
@@ -640,10 +683,10 @@ metered:
   rio_CASE(logn) rio_logOp(vm, R, ip); rio_NEXT2();
   rio_CASE(fail) return rio_assertFailed(vm, (uint32_t)(R + (int16_t)ip->a - (rio_Val *)M), ip->x, rio_PC); /* (no message: slot 0, a constant 0) */
   rio_CASE(halt) return 0;
-  rio_CASE(jit) { /* a loop compiled to native code: it says where to carry on, or what failed where */
+  rio_CASE(jit) { /* a native proc's machine code: it says where to carry on (its ret), or what failed where */
     uint32_t to;
     if (vm->interrupted) goto interrupted;
-    to = vm->jitFns[ip->a]((rio_Val *)M, vm); /* (native code names slots from mem's start) */
+    to = rio_jitEntry(vm, ip->a)((rio_Val *)M, vm); /* (machine code names slots from mem's start) */
     if (to >> 16) return rio_jitFailed(vm, to);
     ip = rio_AT(to); /* (native code's pcs count units, as the vm's do) */
     rio_DISPATCH();
@@ -765,10 +808,10 @@ metered:
     ip = rio_AT(callStack[--depth]);
     rio_DISPATCH();
   }
-  rio_CASE(s_jit) { /* a loop compiled to native code (the jit op's short form) */
+  rio_CASE(s_jit) { /* a native proc's machine code (the jit op's short form) */
     uint32_t to;
     if (vm->interrupted) goto interrupted;
-    to = vm->jitFns[rio_SH->a]((rio_Val *)M, vm);
+    to = rio_jitEntry(vm, rio_SH->a)((rio_Val *)M, vm);
     if (to >> 16) return rio_jitFailed(vm, to);
     ip = rio_AT(to);
     rio_DISPATCH();

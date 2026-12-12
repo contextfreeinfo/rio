@@ -1,0 +1,13 @@
+# a runtime error in a native proc (machine code on ARM, with rio -j): reported at its line, through the
+# native proc that called it
+xs: [4]Int
+at :: native proc(i: Int) -> Int
+  return xs[i] + 1
+end
+sum :: native proc(n: Int) -> Int
+  t := 0
+  for i in 0..<n do t += at(i)
+  return t
+end
+log(sum(4))
+log(sum(9))

@@ -600,6 +600,19 @@ static int hintRead(void *ud, char *buf, uint32_t at, uint32_t n) {
   memcpy(buf, h->src + at, n);
   return (int)n;
 }
+/* a source read through rio_compileStream, its reads counted: all, those that got fewer bytes than asked
+   (its end), and those of one byte; the passes over it (reads from its start) */
+typedef struct { const char *src; uint32_t len; int reads, short_, bytes1, passes; } CountSrc;
+static int countRead(void *ud, char *buf, uint32_t at, uint32_t n) {
+  CountSrc *t = (CountSrc *)ud;
+  uint32_t got = at >= t->len ? 0 : n > t->len - at ? t->len - at : n;
+  t->reads++;
+  if (at == 0 && n) t->passes++;
+  if (n && got < n) t->short_++;
+  if (n == 1) t->bytes1++;
+  memcpy(buf, t->src + at, got);
+  return (int)got;
+}
 int main(void) {
   int i, fails = 0, n = (int)(sizeof cases / sizeof cases[0]), pass;
   for (pass = 0; pass < 2; pass++) /* with a code buffer, then with the code in mem */
@@ -863,6 +876,22 @@ int main(void) {
     if (u.cap.consts != (u.used.consts < 16 ? 16 : u.used.consts) || u.cap.slots > u.cap.consts + 600 + 64) {
       printf("FAIL the layout's constants and slots: constants %u of %u, slots %u for %u constants\n", u.used.consts, u.cap.consts, u.cap.slots, u.cap.consts); fails++;
     }
+  }
+  { /* reading a part at a time: a read that gets fewer bytes than it asked for has reached the text's end,
+       so nothing reads past it again (a declaration's look ahead, near the end, read the end again each
+       time), and the text's length isn't looked for unless a table fills (it read a byte at a time) */
+    static char src[8 << 10];
+    static unsigned char room[96 << 10];
+    CountSrc t;
+    int len = 0, k;
+    for (k = 0; k < 120; k++) len += sprintf(src + len, "c%d :: %d\n", k, k);
+    len += sprintf(src + len, "assert(c119 == 119, \"read\")\n");
+    t.src = src; t.len = (uint32_t)len; t.reads = t.short_ = t.bytes1 = t.passes = 0;
+    rio_init(&vm, room, sizeof room, 0, 0);
+    rio_setSourceWindow(&vm, 512);
+    n++;
+    if (rio_compileStream(&vm, countRead, &t) || rio_run(&vm)) { printf("FAIL reading a part at a time: %s\n", rio_error(&vm)); fails++; }
+    else if (t.short_ > t.passes || t.bytes1) { printf("FAIL reading a part at a time: %d reads, %d past what was read to the end, %d of a byte\n", t.reads, t.short_ - t.passes, t.bytes1); fails++; }
   }
   { /* the layout's constants: room for a literal to fold when its words are there already (it needs room
        for them, as it's folded, above what the constants come to), an unreached proc's left out */

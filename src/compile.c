@@ -36,6 +36,7 @@ rio_Limits rio_limitsFor(uint32_t bytes) {
   l.params = rio_clamp(l.symbols, 16, 65535); /* (host procs take many: Rinc's pc has more params than symbols) */
   l.modules = rio_clamp(l.symbols / 32, 8, 1024);
   l.code = rio_clamp(bytes / 32, 256, 65535); /* a quarter of the bytes, when the code lives in mem */
+  l.native = 0; /* (a compile's, as its survey counts it) */
   return l;
 }
 
@@ -74,7 +75,8 @@ static uint32_t rio_layout(rio_Compiler *c, const rio_Limits *l, int finishing) 
   uint32_t staticResults = rio_carve(&at, (l->procs + 7) / 8, 1, 1);
   uint32_t staticSelves = rio_carve(&at, (l->procs + 7) / 8, 1, 1);
   uint32_t slotMap = rio_carve(&at, finishing ? l->slots : 0, 2, 2);
-  uint32_t code = rio_carve(&at, l->code, sizeof(rio_Instr), 8);
+  uint32_t nativeBodies = rio_carve(&at, l->native, 1, 8);
+  uint32_t code = rio_carve(&at, l->code, sizeof(rio_Instr), 8); /* (last: the code grows into the string pool's room, after it) */
   if (c) {
     c->syms = (rio_Symbol *)(void *)(base + syms);
     c->symHashes = base + symHashes;
@@ -98,6 +100,7 @@ static uint32_t rio_layout(rio_Compiler *c, const rio_Limits *l, int finishing) 
     c->slotMap = (uint16_t *)(void *)(base + slotMap);
     c->modules = (rio_Module *)(void *)(base + modules);
     c->scratchCode = (rio_Instr *)(void *)(base + code);
+    c->nativeBodies = base + nativeBodies;
     memset(c->exposed, 0, staticSelves + (l->procs + 7) / 8 - exposed); /* (the bit sets, exposed to staticSelves) */
   }
   return (at + 15) & ~15u;
@@ -124,8 +127,7 @@ int rio_startCompiler(rio_Vm *vm, void *scratch, uint32_t size, const rio_Limits
   vm->errorText[0] = 0;
   vm->linesSize = 0;
   vm->procs = 0;
-  vm->jitFns = 0;
-  vm->jitUsed = vm->jitCount = 0;
+  vm->jitAt = vm->jitEnd = 0;
   vm->freeAt = 0;
   if (!below || below > vm->memSize) below = vm->memSize;
   if (vm->written && inMem && vm->written >= vm->mem && vm->written < vm->mem + below) below = (uint32_t)(vm->written - vm->mem); /* (the
@@ -527,6 +529,19 @@ static uint32_t *rio_recordUnits(rio_Compiler *c, int k);
 static uint32_t rio_packedAt1(const uint32_t *units, uint32_t at, uint32_t len, rio_Instr *out);
 static void rio_relocatePacked(rio_Vm *vm, const uint16_t *map, uint32_t lo, uint32_t hi);
 
+/* native proc k's body, held out of the code (rio_holdNative), or 0 */
+static const rio_NativeBody *rio_heldBody(rio_Compiler *c, int k) {
+  uint32_t at = 0;
+  while (at < c->nativeUsed) {
+    rio_NativeBody h;
+    memcpy(&h, c->nativeBodies + at, sizeof h);
+    if (h.proc == k) return (const rio_NativeBody *)(void *)(c->nativeBodies + at);
+    at += ((uint32_t)sizeof h + h.instrs * (uint32_t)sizeof(rio_Instr) + h.lines * 4u + 3u) & ~3u;
+  }
+  return 0;
+}
+static rio_Instr *rio_heldCode(const rio_NativeBody *h) { return (rio_Instr *)(void *)((uint8_t *)(void *)(uintptr_t)h + sizeof *h); }
+
 /* where each proc's shared frame goes, and the depth of calls: see rio_shareFrames. Returns the top of
    the shared area (in slots from its start) into *top, and the longest chain of calls. */
 static uint32_t rio_placeFrames(rio_Vm *vm, uint32_t *top) {
@@ -546,10 +561,12 @@ static uint32_t rio_placeFrames(rio_Vm *vm, uint32_t *top) {
       p->depth = 0;
       continue;
     }
-    for (pc = p->packed ? 0 : p->entry; pc < (p->packed ? (int)rio_packedLen(c, k) : p->end);) { /* above everything it can call */
+    const rio_NativeBody *held = p->heldNative ? rio_heldBody(c, k) : 0; /* (a native proc's: its body's calls) */
+    for (pc = p->packed || held ? 0 : p->entry; pc < (held ? (int)held->instrs : p->packed ? (int)rio_packedLen(c, k) : p->end);) { /* above everything it can call */
       rio_Instr got;
       const rio_Instr *in = &got;
-      if (p->packed) pc += (int)rio_packedAt1(rio_recordUnits(c, k), (uint32_t)pc, rio_packedLen(c, k), &got);
+      if (held) in = &rio_heldCode(held)[pc++];
+      else if (p->packed) pc += (int)rio_packedAt1(rio_recordUnits(c, k), (uint32_t)pc, rio_packedLen(c, k), &got);
       else in = &vm->code[pc++];
       if (in->op == rio_Op_calli) {
         for (j = 0; j < vm->procCount; j++) {
@@ -577,6 +594,27 @@ static uint32_t rio_placeFrames(rio_Vm *vm, uint32_t *top) {
   return depth;
 }
 
+/* the slots code's operands name, renumbered by map (slots [lo, hi): rio_shareFrames) */
+static uint16_t rio_mapSlot(uint32_t s, const uint16_t *map, uint32_t lo, uint32_t hi) { return (uint16_t)(s >= lo && s < hi ? map[s] : s); }
+static void rio_mapOperands(rio_Instr *code, uint32_t n, const uint16_t *map, uint32_t lo, uint32_t hi) {
+  uint32_t pc;
+  for (pc = 0; pc < n; pc++) {
+    rio_Instr *in = &code[pc];
+    int which;
+    if (in->op == rio_Op_data) { /* slice's has a slot, and a builder op's may (a T's size) */
+      int prev = pc ? code[pc - 1].op : 0;
+      if (prev == rio_Op_slice || ((prev == rio_Op_lidx || prev == rio_Op_pusha || prev == rio_Op_pushs || prev == rio_Op_popa ||
+                                    prev == rio_Op_lrem || prev == rio_Op_lswap) && in->a))
+        in->a = (uint16_t)rio_mapSlot(in->a, map, lo, hi);
+      continue;
+    }
+    which = rio_slotOperands(in->op);
+    if (which & 1) in->a = (uint16_t)rio_mapSlot(in->a, map, lo, hi);
+    if (which & 2) in->b = (uint16_t)rio_mapSlot(in->b, map, lo, hi);
+    if (which & 4) in->c = (uint16_t)rio_mapSlot(in->c, map, lo, hi);
+  }
+}
+
 /* Procs that are never running at the same time share memory. No recursion means the call graph is known
    and has no cycles, and callees are compiled first. A proc's frame moves into the shared area, just above
    the shared frames of everything it can call, unless a slot of it ever has its address taken: those must
@@ -593,7 +631,7 @@ static uint32_t rio_shareFrames(rio_Vm *vm) {
   uint32_t start = vm->inRepl ? lo : vm->constCount; /* where the slots that stay start */
   uint32_t data = vm->inRepl ? 0 : c->limits.consts - lo; /* (starting data: kept with the constants) */
   uint32_t depth = rio_placeFrames(vm, &top);
-  int k, pc;
+  int k;
   if (!top && start == lo) { /* nothing moves */
     vm->constCap = lo + data;
     if (c->packing) rio_relocatePacked(vm, 0, lo, hi);
@@ -612,20 +650,10 @@ static uint32_t rio_shareFrames(rio_Vm *vm) {
 #define rio_MAP_SLOT(x) ((uint32_t)(x) >= lo && (uint32_t)(x) < hi ? map[x] : (x))
 #define rio_MAP_ADDR(a) \
   ((uint32_t)(a) / 4 >= lo && (uint32_t)(a) / 4 < hi ? (uint32_t)map[(a) / 4] * 4 + ((a) & 3) : (uint32_t)(a))
-  for (pc = 0; pc < (int)vm->codeLen; pc++) { /* operands */
-    rio_Instr *in = &vm->code[pc];
-    int which;
-    if (in->op == rio_Op_data) { /* slice's has a slot, and a builder op's may (a T's size) */
-      int prev = pc ? vm->code[pc - 1].op : 0;
-      if (prev == rio_Op_slice || ((prev == rio_Op_lidx || prev == rio_Op_pusha || prev == rio_Op_pushs || prev == rio_Op_popa ||
-                                    prev == rio_Op_lrem || prev == rio_Op_lswap) && in->a))
-        in->a = (uint16_t)rio_MAP_SLOT(in->a);
-      continue;
-    }
-    which = rio_slotOperands(in->op);
-    if (which & 1) in->a = (uint16_t)rio_MAP_SLOT(in->a);
-    if (which & 2) in->b = (uint16_t)rio_MAP_SLOT(in->b);
-    if (which & 4) in->c = (uint16_t)rio_MAP_SLOT(in->c);
+  rio_mapOperands(vm->code, vm->codeLen, map, lo, hi);
+  for (k = 0; k < vm->procCount; k++) { /* (the native procs' bodies, held out of the code) */
+    const rio_NativeBody *held = c->procDefs[k].heldNative ? rio_heldBody(c, k) : 0;
+    if (held) rio_mapOperands(rio_heldCode(held), held->instrs, map, lo, hi);
   }
   for (i = 1; i < vm->constCount; i++) /* address constants */
     if (rio_bitGet(c->constIsAddr, i)) R[i].u = rio_MAP_ADDR(R[i].u);
@@ -950,6 +978,7 @@ static void rio_surveyUse(rio_Vm *vm, rio_Survey *s) {
   s->used.slots = c->slotHigh > c->slotsMost ? c->slotHigh : c->slotsMost;
   s->used.modules = (uint32_t)c->moduleCount;
   s->used.code = rio_codeAt(vm);
+  s->used.native = c->nativeUsed ? c->nativeUsed + c->nativeScratch : 0;
   s->scratchMost = c->scratchMost;
   s->stoppedAt = c->curFile == 1 ? c->tok.at : 0;
 }
@@ -1519,12 +1548,96 @@ static void rio_dropUnused(rio_Vm *vm) {
   rio_surveyReach(vm);
 }
 
+/* out of memory, running: "out of memory: the program needs N bytes more" (and how much its native procs'
+   machine code takes, when that's some of it) */
+static void rio_outOfMemory(rio_Vm *vm, uint32_t more, uint32_t native) {
+  char text[rio_ERROR_BUF_SIZE];
+  int n = rio_appendText(text, 0, "out of memory: the program needs ");
+  n += rio_formatInt(text + n, (int32_t)more);
+  n = rio_appendText(text, n, " bytes more");
+  if (native) {
+    n = rio_appendText(text, n, " (its native procs' machine code takes ");
+    n += rio_formatInt(text + n, (int32_t)native);
+    n = rio_appendText(text, n, ")");
+  }
+  text[n] = 0;
+  rio_fail(vm, text);
+}
+
+/* native proc k's number (rio_Op_jit's a), or -1 if it has no machine code */
+static int rio_nativeOf(void *ctx, uint32_t k) {
+  rio_Compiler *c = (rio_Compiler *)ctx;
+  const rio_NativeBody *h = c->procDefs[k].heldNative ? rio_heldBody(c, (int)k) : 0;
+  return h ? h->native : -1;
+}
+/* the line of pc in a held body: its last entry at or before it, else the line before its first */
+static uint32_t rio_heldLine(const rio_NativeBody *h, uint32_t pc) {
+  const uint8_t *lines = (const uint8_t *)(rio_heldCode(h) + h->instrs);
+  uint16_t e[2];
+  uint32_t i;
+  for (i = 0; i < h->lines; i++) { /* (the last first) */
+    memcpy(e, lines + i * 4, 4);
+    if (e[0] <= pc) return e[1];
+  }
+  return h->firstLine;
+}
+/* The native procs' machine code, made from their bodies (held out of the code as they ended:
+   rio_holdNative) into the pool at at, the end of the block that's being built (rio_finish): a word for
+   each one's entry, from at, then their code, callees first (a proc may call one that ended after it). Its
+   slots and calls are final, its entry in the code too (each returns to its entry's ret); the code moves
+   with the block (it's the same wherever it is). The block's size, or 0 if there's no room for it, or a
+   body can't be made machine code (said, at its line) */
+static uint32_t rio_nativeCode(rio_Vm *vm, uint32_t at) {
+  rio_Compiler *c = vm->compiler;
+  uint32_t n = c->nativeCount, table = n * 4u, made = 0, k, room = c->lineTableTop > at ? c->lineTableTop - at : 0;
+  rio_JitTarget t;
+  if (room < table + 64) rio_FAIL_FULL(0, rio_Table_room, "out of compiler memory");
+  t.vm = vm;
+  t.entries = (uint32_t *)(void *)(c->pool + at);
+  t.out = (uint16_t *)(void *)(c->pool + at + table);
+  t.cap = (room - table) / 2 < 65535 ? (room - table) / 2 : 65535; /* (halfwords: the JIT's labels are 16-bit) */
+  t.len = 0;
+  t.nativeOf = rio_nativeOf;
+  t.ctx = c;
+  t.constIsString = c->constIsString;
+  t.scratch = (uint8_t *)((uintptr_t)(c->nativeBodies + c->limits.native - c->nativeScratch) & ~(uintptr_t)7);
+  t.scratchSize = c->nativeScratch;
+  for (k = 0; k < n; k++) t.entries[k] = 0xFFFFFFFFu;
+  while (made < n) {
+    uint32_t was = made, from = 0;
+    while (from < c->nativeUsed) {
+      const rio_NativeBody *h = (const rio_NativeBody *)(void *)(c->nativeBodies + from);
+      const rio_Instr *code = rio_heldCode(h);
+      const rio_ProcDef *p = &c->procDefs[h->proc];
+      const char *why = 0;
+      uint32_t pc, whyAt = 0, ready = t.entries[h->native] == 0xFFFFFFFFu;
+      from += ((uint32_t)sizeof *h + h->instrs * (uint32_t)sizeof(rio_Instr) + h->lines * 4u + 3u) & ~3u;
+      for (pc = 0; ready && pc < h->instrs; pc++) /* (its callees' made first) */
+        if (code[pc].op == rio_Op_call && t.entries[rio_nativeOf(c, code[pc].c)] == 0xFFFFFFFFu) ready = 0;
+      if (!ready) continue;
+      if (rio_jitProc(&t, h->native, code, h->instrs, p->frameStart, (const uint16_t (*)[2])(const void *)(code + h->instrs), h->lines, h->firstLine,
+                      p->entry + rio_unitsAt((const uint32_t *)(void *)vm->code, p->entry, p->end), &why, &whyAt)) {
+        rio_failAt(vm, (int)rio_heldLine(h, whyAt), 1, 0, why);
+        return 0;
+      }
+      if (t.len > t.cap) { /* (out of room: made on, only measured, to say how much more) */
+        rio_failAt(vm, h->firstLine, 1, 0, "out of compiler memory: no room for a native proc's machine code");
+        return 0;
+      }
+      made++;
+    }
+    if (made == was) rio_FAIL(0, "native procs: one calls another that has no machine code"); /* (a compiler's mistake) */
+  }
+  for (k = 0; k < n; k++) t.entries[k] = table + t.entries[k] * 2; /* (halfwords from the code, to bytes from the table) */
+  return at + table + ((t.len * 2 + 3) & ~3u);
+}
+
 static void rio_finish(rio_Vm *vm) {
   rio_Compiler *c = vm->compiler;
   rio_Val *R = (rio_Val *)vm->mem;
   rio_Export *x;
   uint32_t depth, firstFree;
-  uint32_t i, n = 0, p, exportsAt, linesAt, procsAt, modulesAt, size, base, lineSize, codeSize = 0, codeAt = 0;
+  uint32_t i, n = 0, p, exportsAt, linesAt, procsAt, modulesAt, size, base, lineSize, codeSize = 0, codeAt = 0, jitAt = 0;
   uint32_t moduleCount = (uint32_t)(c->moduleCount - 2) * (c->packing ? 2u : 1u), fileNamesAt; /* (packed procs: a range of its top-level code, then of its procs) */
   int k;
   rio_dropUnused(vm);
@@ -1571,12 +1684,20 @@ static void rio_finish(rio_Vm *vm) {
   modulesAt = rio_align4(procsAt + (uint32_t)vm->procCount * (uint32_t)sizeof(rio_Proc));
   size = modulesAt + moduleCount * (uint32_t)sizeof(rio_ModuleCode);
   if (linesAt > c->poolCap || size > c->lineTableTop) rio_FAIL_FULL(, rio_Table_room, "out of compiler memory");
-  if (vm->top < size || ((vm->top - size) & ~3u) < c->slotHigh * 4) rio_FAIL(, "out of memory");
-  base = (vm->top - size) & ~3u;
-  if (vm->code == c->scratchCode) { /* the code lives in mem: just below the block */
-    codeSize = vm->codeLen * 4u; /* (units) */
-    if (base < codeSize || ((base - codeSize) & ~7u) < c->slotHigh * 4) rio_FAIL(, "out of memory");
-    codeAt = (base - codeSize) & ~7u;
+  memmove(c->pool + linesAt, c->pool + c->poolCap, lineSize); /* lines go right after the exports (written below) */
+  if (c->nativeCount) { /* the native procs' machine code, at the block's end */
+    jitAt = (size + 7) & ~7u;
+    if (!(size = rio_nativeCode(vm, jitAt))) return;
+  }
+  if (vm->code == c->scratchCode) codeSize = vm->codeLen * 4u; /* the code lives in mem: just below the block (units) */
+  { /* (where the block goes, and the code below it: above the frames and globals, or by how much it isn't, said) */
+    int64_t at = ((int64_t)vm->top - size) & ~(int64_t)3, low = codeSize ? (at - codeSize) & ~(int64_t)7 : at;
+    if (low < (int64_t)c->slotHigh * 4) {
+      rio_outOfMemory(vm, (uint32_t)((int64_t)c->slotHigh * 4 - low), jitAt ? size - jitAt : 0);
+      return;
+    }
+    base = (uint32_t)at;
+    if (codeSize) codeAt = (uint32_t)low;
   }
   x = (rio_Export *)(void *)(c->pool + exportsAt);
   p = c->poolUsed;
@@ -1591,7 +1712,6 @@ static void rio_finish(rio_Vm *vm) {
     p += y->nameLen;
     x++;
   }
-  memmove(c->pool + linesAt, c->pool + c->poolCap, lineSize); /* lines go right after the exports */
   for (i = 1; i < vm->constCap; i++) /* strings: pool offsets become addresses (starting data's too) */
     if (rio_bitGet(c->constIsString, i)) R[i].u = base + (R[i].u & 0x7FFFFFFFu);
   for (k = 0; k < vm->procCount; k++) rio_fillRuntimeProc(vm, (rio_Proc *)(void *)(c->pool + procsAt) + k, k);
@@ -1616,11 +1736,13 @@ static void rio_finish(rio_Vm *vm) {
   vm->linesSize = lineSize;
   vm->lineCachePos = vm->lineCachePc = vm->lineCacheLine = 0;
   vm->procs = (rio_Proc *)(void *)(vm->mem + base + procsAt);
+  if (jitAt) vm->jitAt = base + jitAt, vm->jitEnd = base + size;
   if (vm->usage) { /* where the memory goes, running */
     rio_Usage *u = vm->usage;
     u->consts = vm->constCount * 4; /* (starting data, after them, counts as data) */
     u->code = codeSize;
     u->tables = size;
+    u->native = jitAt ? size - jitAt : 0;
     u->free = (codeAt ? codeAt : base) - c->slotHigh * 4;
     u->data = vm->memSize - u->consts - u->code - u->tables - u->free;
   }
@@ -1835,7 +1957,8 @@ static int rio_layoutProgram(rio_Vm *vm, const char *src, uint32_t len, rio_Sour
   uint32_t window = vm->sourceWindow ? (vm->sourceWindow + 3) & ~3u : 2048, room;
   int full, tries, again = 0;
   uint32_t *table;
-  uint32_t total = read && !lim ? rio_textLength(read, readData) : len; /* (how far the survey got, against it, sizes its tables again) */
+  uint32_t total = read ? 0 : len; /* (how far the survey got, against it, sizes its tables again: the length of a text read a part at a
+                                       time found when it's wanted) */
   memset(&need, 0, sizeof need);
   if (lim) grow = *lim;
   else if (vm->checking) rio_checkLimits(vm, &grow, size);
@@ -1876,8 +1999,9 @@ static int rio_layoutProgram(rio_Vm *vm, const char *src, uint32_t len, rio_Sour
     if (full && tries == 15) break; /* (no tables it fits in) */
     if (full) { /* (the room for strings filled: the tables as used; a table: every table as the part read used them, for
                       all of it, by how far it got through the main source, that one at least twice as big) */
-      uint32_t t, *was, got = s.stoppedAt ? s.stoppedAt : 1, all = s.stoppedAt && total > got * 2 ? total : got * 2; /* (stopped in another
-                                                                                                         file: twice as much) */
+      uint32_t t, *was, got = s.stoppedAt ? s.stoppedAt : 1, all;
+      if (!total && read && !lim) total = rio_textLength(read, readData);
+      all = s.stoppedAt && total > got * 2 ? total : got * 2; /* (stopped in another file: twice as much) */
       if (vm->checking) { /* (a check, in a room that's all it has: each table as the most any read used, and a little; the
                              one that filled, twice as big) */
         for (t = rio_Table_symbols; t <= rio_Table_modules; t++) {
@@ -2023,8 +2147,8 @@ static int rio_compileOnce(rio_Vm *vm, const char *src, uint32_t len, rio_Source
     return -1;
   }
   if (inMem) vm->compiler = 0; /* (overwritten by the program's memory) */
+  rio_jitReady(vm); /* (its native procs' machine code, moved into place: ready to run) */
   vm->ready = 1;
-  if (vm->jitHook) vm->jitHook(vm);
   return 0;
 }
 
@@ -2142,6 +2266,7 @@ int rio_usageText(const rio_Usage *u, char *out, int cap) {
     n = rio_usageBytes(out, n, cap, "data", u->data);
     if (u->code) n = rio_usageBytes(out, n, cap, "code", u->code);
     n = rio_usageBytes(out, n, cap, "strings, tables", u->tables);
+    if (u->native) n = rio_usageBytes(out, n, cap, "  native code", u->native);
     n = rio_usageBytes(out, n, cap, "free", u->free);
   }
   out[n] = 0;

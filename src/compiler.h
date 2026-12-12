@@ -141,6 +141,7 @@ typedef struct {
   uint8_t wantsNative : 1; /* name :: native proc: native code it must be (rio_nativeWhyNot, as it ends) */
   uint8_t packed : 1;  /* packed as it ended, its code in the store (plans/packed-procs.md): entry is where its
                           record's top is, in 8s down from the store's top, till the end lays it out */
+  uint8_t heldNative : 1; /* a native proc whose body is held out of the code (rio_holdNative): its code is its entry */
   uint8_t usedAsValue; /* bit 1: used as a proc value; bit 2: declared a callback (name :: callback proc), so it may be */
   uint16_t optional;   /* how many of its last parameters are optional (name?: T): left out, they're zero */
   /* a generic proc, proc[T, U](...): its type parameters, types firstTypeParam on; each a hidden last
@@ -151,6 +152,12 @@ typedef struct {
   uint16_t firstTypeParam, sizeSlots;
   uint16_t selfType;   /* a generic struct's method: self's type, the struct filled in with the first Ts */
 } rio_ProcDef;
+
+/* a native proc's body, held (compiler.nativeBodies): then its instrs instructions (its jumps from its
+   start), and its lines line entries, (pc from its start, line), the last first */
+typedef struct {
+  uint16_t proc, native, instrs, lines, firstLine, pad;
+} rio_NativeBody;
 
 typedef struct {
   uint16_t type;
@@ -439,6 +446,11 @@ typedef struct rio_Compiler {
   /* the most of these at once (a literal undone gives back what it took): constants and starting data,
      slots, and the pool's free room a literal run or a proc packed borrowed */
   uint32_t constsMost, slotsMost, scratchMost;
+  /* native procs' bodies, held out of the code as each ends (rio_holdNative, vm->native's compile): in
+     nativeBodies (limits.native bytes), each a rio_NativeBody then its instructions and line entries; what
+     they take, their number, and the scratch making the biggest's machine code takes (at the room's top) */
+  uint8_t *nativeBodies;
+  uint32_t nativeUsed, nativeScratch, nativeCount;
   rio_FfiDef ffi[rio_MAX_FFI];
   uint8_t *pool;          /* string pool: the rest of scratch */
 } rio_Compiler;

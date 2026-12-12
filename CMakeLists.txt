@@ -292,6 +292,8 @@ endif()
 add_test(NAME rio_aot_unused COMMAND unused_aot)
 set_tests_properties(rio_aot_unused PROPERTIES PASS_REGULAR_EXPRESSION "unused: all ok")
 # an error late in a line that becomes many statements still reports that line
+add_test(NAME rio_cli_native_error COMMAND rio ${CMAKE_SOURCE_DIR}/tests/native_error.rio)
+set_tests_properties(rio_cli_native_error PROPERTIES PASS_REGULAR_EXPRESSION "native_error\\.rio:5: runtime error: index out of bounds")
 add_test(NAME rio_cli_runtime_error_late COMMAND rio ${CMAKE_SOURCE_DIR}/tests/runtime_error_late.rio)
 set_tests_properties(rio_cli_runtime_error_late PROPERTIES PASS_REGULAR_EXPRESSION "runtime_error_late\\.rio:6: runtime error: index out of bounds")
 add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/runtime_error_late_aot.c
