@@ -247,7 +247,9 @@ enum {
 };
 enum {
   rio_SurveyConst_withLast = 1,    /* made with the constant before it (one run of them) */
-  rio_SurveyConst_kept = 2         /* made whatever's reached: top-level code uses it (or a reached proc, the layout finds) */
+  rio_SurveyConst_kept = 2,        /* made whatever's reached: top-level code uses it (or a reached proc, the layout finds) */
+  rio_SurveyConst_layout = 4       /* its value is where another constant is (a print descriptor's): what's laid out
+                                      differently holds another value, so a number found in it may not be */
 };
 typedef struct {
   rio_SurveyProc *procs;    /* the host's: room for procCap records */

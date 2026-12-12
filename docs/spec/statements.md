@@ -335,6 +335,10 @@ case .north, .east
 end  # error: this switch has no case for .south
 ```
 
+A switch on an enum another module declares needs an `else`, cases for every value or not: that module
+may add values later, and code switching on its enum keeps compiling. (`a switch on another module's
+enum needs an else (it may gain values)`.)
+
 On a union variable, a case naming one type narrows the variable to that type inside the case, as
 `is` does in an `if`. `switch name := value` declares a variable for the switch, so any value can be
 narrowed:

@@ -12,6 +12,11 @@ with the reasons, are in [REJECTED.md](REJECTED.md).
 
 ## Decide first: changes that would break existing source
 
+- **Enums another module can grow (2026-12-12, for the user):** a switch over an enum needs a case for
+  each value or an `else`, so a value added to a library's enum (or Rinc's `pc.Button`) breaks every
+  program switching over it. Recommended: an enum from another module needs an `else` in a switch (or
+  is declared open), so libraries can add values; decided before 1.0 (rinc's plans/compatibility.md).
+
 
 Each other change here was decided against, keeping Rio as it is: `a[]` for a whole slice,
 `a[i..]` the one spelling of an open-ended slice, `end` for the last index (not C#'s `^1`), and
@@ -69,7 +74,7 @@ Rinc's and Studio's apps, would change with it.
   procs" after a long pause, with hundreds of reports).
 - **Priorities (2026-11-14), in order** (what's open now; the items below are the history of this list):
   1. **A static (global) lifetime marker** (the user's idea): done (2026-11-14), below; next, using it
-     in Cloudlamp's `say`, rinc's Song (one buffer) and tilemap.Map (arrays of its own, thing names as
+     in Cloudlamp's `say`, rinc's Song (one buffer) and tm.Map (arrays of its own, thing names as
      Strings).
   2. The memory spec, then the full spec (Before 1.0), with tests drawn from them; with them, the items
      below still open (rinc's points and sizes, Rio+ scripts, more than one error in the editor).
@@ -143,7 +148,7 @@ In this order:
   static String`, so a caller may), a field (`name: static String`, stored only so, so what's read
   lasts) and a method's self (`self: static`, called on globals only, so it may keep views of itself).
   Checked at each call and store against the claim, never against what a body does. Met in Cloudlamp
-  (`say` copying a literal into a Blob) and tilemap.Map (no arrays of its own). A proc with a static
+  (`say` copying a literal into a Blob) and tm.Map (no arrays of its own). A proc with a static
   parameter or self isn't a proc value yet: a proc type would need the claim too (Maybe, if it's met).
 
 - **Host procs' builders and places:** done (2026-11-06): a `Blob[..]` parameter (`B` in a sig), so
@@ -201,7 +206,7 @@ In this order:
   with a maybe's Int still an error; tests (test.rio, errors.c) failing without it; docs/spec/types.md.
 
 - **Smaller instructions** (2026-11-09): 8 bytes each now (Rinc's Cloudlamp: 4,845 of them, 38.8 KB of
-  code, most of it tilemap's). A denser encoding (4 bytes for the common ones, a wider form for the
+  code, most of it maps's). A denser encoding (4 bytes for the common ones, a wider form for the
   rest) would fit about twice the code in the same space, if it doesn't slow the VM much: measured
   first on the Fruit Jam, against today's dispatch. Rinc keeps its limits small on purpose: this is
   for doing more within them. The plan, with what today's code measures: plans/smaller-instructions.md.

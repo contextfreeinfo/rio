@@ -248,6 +248,8 @@ add_test(NAME rio_survey COMMAND rio -survey ${CMAKE_SOURCE_DIR}/tests/test.rio)
 set_tests_properties(rio_survey PROPERTIES PASS_REGULAR_EXPRESSION "compiled: the same")
 add_test(NAME rio_survey_unused COMMAND rio -survey ${CMAKE_SOURCE_DIR}/tests/unused/main.rio)
 set_tests_properties(rio_survey_unused PROPERTIES PASS_REGULAR_EXPRESSION "procs +20, 12 reached[^$]*compiled: the same")
+add_test(NAME rio_survey_layout COMMAND rio ${CMAKE_SOURCE_DIR}/tests/survey_layout.rio)
+set_tests_properties(rio_survey_layout PROPERTIES PASS_REGULAR_EXPRESSION "Bits\{k = 0, s = 0\}" FAIL_REGULAR_EXPRESSION "layout:")
 add_test(NAME rio_survey_modules COMMAND rio -survey -L ${CMAKE_SOURCE_DIR}/tests/modules/lib ${CMAKE_SOURCE_DIR}/tests/modules/main.rio)
 set_tests_properties(rio_survey_modules PROPERTIES PASS_REGULAR_EXPRESSION "compiled: the same")
 

@@ -804,6 +804,7 @@ void rio_surveyEnd(rio_Vm *vm, int k);
 void rio_surveyUnits(rio_Vm *vm, int k);
 void rio_surveyCall(rio_Vm *vm, int k);
 void rio_surveyConsts(rio_Vm *vm, uint32_t first, uint32_t n, int found);
+void rio_surveyLayoutWords(rio_Vm *vm, uint32_t first, uint32_t n);
 void rio_surveyUndo(rio_Vm *vm, uint32_t consts, uint32_t slots);
 void rio_surveyHead(rio_Vm *vm, int k);
 int rio_replLookup(rio_Vm *vm, const char *name, int kind);

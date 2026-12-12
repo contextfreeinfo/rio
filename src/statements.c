@@ -900,6 +900,11 @@ static void rio_endSwitch(rio_Vm *vm, rio_Block *b) {
   rio_patchJumps(vm, b->breaks, rio_label(vm));
   if (!(b->b & 2) && (rio_type(vm, b->limit)->kind == rio_TypeKind_enum || rio_type(vm, b->limit)->kind == rio_TypeKind_union)) {
     rio_Type *et = rio_type(vm, b->limit);
+    for (i = 0; i < c->symCount; i++) /* (another module's: it may gain values, so a switch on it can't count on having them all) */
+      if (c->syms[i].kind == rio_SymKind_type && c->syms[i].type == b->limit) {
+        if (c->syms[i].module && c->syms[i].module != c->curModule) rio_FAIL(, "a switch on another module's enum needs an else (it may gain values)");
+        break;
+      }
     if (et->fieldCount > 256) rio_FAIL(, "a switch on an enum this big needs an else");
     for (i = 0; i < et->fieldCount; i++)
       if (!(c->switchCases[b->switchIndex][i >> 6] >> (i & 63) & 1)) {

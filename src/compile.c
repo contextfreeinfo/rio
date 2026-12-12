@@ -902,11 +902,27 @@ void rio_surveyConsts(rio_Vm *vm, uint32_t first, uint32_t n, int found) {
     }
     return;
   }
+  for (i = first; i < first + n; i++) /* (found in words whose values are where things are: made again, maybe) */
+    if (s->constMarks[i] & rio_SurveyConst_layout) {
+      s->runWords += n;
+      break;
+    }
   for (i = first + 1; i < first + n && (s->constMarks[i] & rio_SurveyConst_withLast); i++) {}
   if (n > 1 && (i < first + n || (s->makers[first] && s->makers[first] != by)) && !rio_surveyNote(vm, by ? by - 1 : 0xFFFF, first, n))
     s->runWords += n; /* (not made all with its first, or by another proc) */
   for (i = first; i < first + n; i++)
     if (!by || (s->makers[i] && s->makers[i] != by && !rio_surveyNote(vm, by - 1, i, 0))) s->constMarks[i] |= rio_SurveyConst_kept;
+}
+
+/* Constants n from first whose values depend on where things are laid out (a print descriptor's: where its
+   names and its fields' descriptors are). Pass two lays them out otherwise, so a number pass one found among
+   them may not be there to find: such a find is counted as made again (2026-12-12: a plain 32 found in a
+   descriptor's index of constant 32, which pass two had at 31) */
+void rio_surveyLayoutWords(rio_Vm *vm, uint32_t first, uint32_t n) {
+  rio_Survey *s = vm->survey;
+  uint32_t i;
+  if (!vm->compiler->counting || !s || !s->makers || first + n > s->makerCap) return;
+  for (i = first; i < first + n; i++) s->constMarks[i] |= rio_SurveyConst_layout;
 }
 
 /* (a literal of the code being compiled undone, folded: what it took of the constants and slots for a while) */

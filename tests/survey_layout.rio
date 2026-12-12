@@ -1,0 +1,32 @@
+# a program the survey once sized one constant short (difftest's, 2026-12-12): p1, never called, makes the
+# constant 31 first; then a plain 32 is found in a print descriptor's word that is where constant 32 is,
+# which pass two, without 31, has at 31: so pass two makes 32 again. The survey counts such a find as made again
+Dir :: enum
+  north, east, south
+end
+Pt :: struct
+  x: Int
+  y: Float
+end
+PU :: union
+  nil
+end
+Bits :: struct
+  k: Int(5)
+  s: Int(-7)
+end
+arr: [8]Int
+rec: Pt
+bits: Bits
+buf: Blob[16]
+p1 :: proc(a2: Int) -> Int
+  for i4 in 0..<1
+  end
+  return bits.k
+end
+v6 := (round((3.0 / ((1000.0 / (-2.25 + 0.5)) + 0.5)))).toInt()
+s7 := arr[..<3]
+log(s7.len(), s7)
+v8 := v6
+f9 := rec.y * (((-2.25 / (3.0 + 0.5)) / ((v8).toFloat() + 0.5)) - ceil(ceil(-2.25)))
+log(arr[0], arr[7], rec.x, rec.y, bits, buf.getInt(0, 32), buf.getInt(12, -32))

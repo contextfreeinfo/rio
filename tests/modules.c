@@ -38,6 +38,7 @@ static const char *files[][2] = {
   {"cyca.rio", "a := 1\ninclude \"cycb.rio\"\n"},
   {"cycb.rio", "include \"cyca.rio\"\n"},
   {"sub/.hidden.rio", "h := 1\n"},
+  {"en", "Color* :: enum\n  red\n  green\nend\n"}, /* (another module's enum: a switch on it needs an else) */
   {"k", "N* :: 4\nHALF* :: 0.5\nNAME* :: \"rio\"\nON* :: true\nSECRET :: 9\n"
          "P* :: struct\n  x, y: Int\nend\nHid :: struct\n  a: Int\nend\n"
          "P.sum* :: proc() -> Int\n  return self.x + self.y\nend\n"
@@ -134,6 +135,9 @@ int main(void) {
   t("import .k.{NAME as nm}\nlog(nm)\n", "rio\n", rio_ErrorKind_none, 0, 0, 0);
   t("N :: 4\nN = 5\n", 0, rio_ErrorKind_compile, 0, 2, "cannot assign to this");          /* same as a local constant */
   t("import .k\nk.N = 5\n", 0, rio_ErrorKind_compile, 0, 2, "cannot assign to this");
+  t("import .en\nc := en.Color.red\nswitch c\ncase .red\n  log(1)\ncase .green\n  log(2)\nend\n", 0, rio_ErrorKind_compile, 0, 8, "a switch on another module's enum needs an else");
+  t("import .en\nc := en.Color.green\nswitch c\ncase .red\n  log(1)\nelse\n  log(2)\nend\n", "2\n", rio_ErrorKind_none, 0, 0, 0);
+  t("Color :: enum\n  red\n  green\nend\nc := Color.green\nswitch c\ncase .red\n  log(1)\ncase .green\n  log(2)\nend\n", "2\n", rio_ErrorKind_none, 0, 0, 0); /* (its own: every case, no else) */
   t("import .k.{N}\nN = 5\n", 0, rio_ErrorKind_compile, 0, 2, "cannot assign to this");
   t("import .k\nlog(k.SECRET)\n", 0, rio_ErrorKind_compile, 0, 2, "not exported by that module");
   /* imported types: in fields, arrays, builders, slices, literals, params and returns */

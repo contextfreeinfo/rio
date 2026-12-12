@@ -44,7 +44,7 @@ static int rio_argCount(rio_Vm *vm, const rio_PendingOp *call) { return vm->comp
 /* a word at the constants' end, for a descriptor */
 static void rio_descPush(rio_Vm *vm, uint32_t v) {
   int k = rio_newConsts(vm, 1);
-  if (k) ((rio_Val *)vm->mem)[k].u = v;
+  if (k) ((rio_Val *)vm->mem)[k].u = v, rio_surveyLayoutWords(vm, (uint32_t)k, 1);
 }
 
 /* a struct's name, from its symbol, as a string constant: its slot */
@@ -100,7 +100,8 @@ int rio_descriptor(rio_Vm *vm, int type) {
     if (f->bits) {
       v[0] = rio_Print_bits; v[1] = f->bitAt; v[2] = (uint32_t)(int32_t)f->bits;
       v[3] = f->type == rio_TypeId_int ? 0 : (uint32_t)rio_descriptor(vm, f->type);
-      rio_findConsts(vm, v, 4, 0);
+      int at = rio_findConsts(vm, v, 4, 0);
+      if (at) rio_surveyLayoutWords(vm, (uint32_t)at, 4);
     } else if (f->type != rio_TypeId_void) rio_descriptor(vm, f->type);
   }
   if (k == rio_TypeKind_struct) {
