@@ -334,9 +334,48 @@ but the packing at the end. So writing no code in pass one would save almost not
 - **Constant folding and strings:** pass one must count exactly what pass two writes: both fold the same
   way, in the same front.
 
+## What we learned (2026-12-12)
+
+What the work showed, with its numbers, for whoever picks the compiler up next:
+
+- **Room while running was already near exact; room while compiling wasn't.** The finish (constants
+  kept only if used, slots packed after them, frames shared, the whole program packed once) left little
+  for the passes to win at run time: Maps 772 to 3,000 bytes free, Help and Edit about 600 more, Music
+  and Paint the same. The win was while compiling: tables sized from the survey instead of shares
+  (Maps' constants and slots had held about 20 KB they never used), and no more tries.
+- **Code made only to count is cheap: lookups and lexing aren't.** Pass one's profile (desktop): name
+  lookups 35%, lexing 20%, packing each proc to count it 12%, the constant search 7%, parsing and
+  checking 25%; writing code 1.5%. So a pass one that emits nothing saves almost nothing; counts may be
+  upper bounds (pass two writes into their room, the slack is packed away).
+- **Desktop speed isn't board speed.** Pass one and two were cut by about a third on the desktop
+  (Maps 16.4 and 12.2 ms to 11.1 and 8.2), and the board's compiles hardly moved. The board's compute
+  (Music about 1.9 s against about 17 ms on the desktop) is mostly the compiler's 180 KB of code running
+  from flash through the 16 KB XIP cache (Music: 130M fetches, 96.8% hits, about 4M misses); -Os was
+  slower, and no SRAM is left to put hot code in. Measure on the board (the firmware's `frame` prints a
+  start's phases) before calling anything faster.
+- **The board's start, by phase** (Music, about 3.7 s compiling): compute about 1.9 s, reading the
+  source about 0.8 s (1.0 s before reading runs of blocks at once: the card waits about 0.33 ms before
+  each command), saving the image 0.3 to 0.9 s (the card's speed varies, about 3 times over a day),
+  top level 0.1 to 0.2 s. A cached image starts in 0.2 to 0.45 s.
+- **Still worth trying, cheapest first:** a symbol table chained by name hash (14% faster on the
+  desktop for 2 bytes a symbol and 512 more, about 2.5 KB of Maps' compile room: not taken, as the board
+  didn't follow the desktop); keeping the survey for an unchanged program (most of the old hint's
+  1.8 s start, without its guesses); the full step 5, each frame written at its shared place (about 12 KB
+  more compile room in Maps, but a large rework, and slower to write).
+- **Not worth it:** a pass one that writes nothing (1.5% of its time); packing per proc instead of once
+  at the end (wide forms for every global: Maps' code 2.1 KB bigger, as much less free); slots named from
+  the frame before step 5 needs them (only past 32,640 slots, which nothing comes near).
+- **Native code is bigger than its bytecode.** Paint's five native procs take 5,212 bytes of machine code
+  (7.1 KB before the JIT's code was tightened), and Paint's free room went from 5,160 to 1,456 bytes; a
+  fill runs in 0.63 s instead of 1.1. Only the board can count machine code, so a program can fit on the
+  desktop and not on the board.
+- **A survey checked against the real compile catches what tests don't:** a survey made off by one
+  failed 125 of Rinc's tests, and the check found a frame's sharing known only at the source's end, a
+  global's short operand not relocated, and a body skip misreading `xs[end]`.
+
 ## Open questions
 
-- Keep the hint as a kept survey (skipping pass one when nothing changed), or drop it for simplicity?
-- Pack as written (one less step) or per proc as it ends (the plan that's written: plans/packed-procs.md)?
 - The editor's check as pass one: should it also say how much room the program needs (from the
   survey), as the "fits in the app space" line does now?
+- Native code's size counted on the desktop too (a Thumb-2 size count, without running it), so a
+  program that won't fit the board says so everywhere.

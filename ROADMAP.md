@@ -183,6 +183,10 @@ In this order:
     for now. `+` for constants is a maybe (below).
 - **Then the memory spec and the full spec** (Before 1.0, below), with tests drawn from them.
 
+- **From working through Gem Hunt (the user, 2026-12-12):** an enum value as an array index without
+  `.toInt()` (`level.layers[Layer.maze]`); `pi` and `tau` as constants; looping over an array's elements
+  by reference (`for &s in sparks`, say) instead of `&sparks[i]`.
+
 ## Leaning yes
 
 - **Enums to Int where an Int is wanted** (the user, 2026-11-21): an enum value assigned to an `Int`
