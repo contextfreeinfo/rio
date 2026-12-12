@@ -212,11 +212,11 @@ typedef struct {
   uint32_t droppedProcs, droppedCode; /* procs nothing could call, and their instructions: left out */
 } rio_Usage;
 
-/* The survey (plans/two-pass-compiler.md: its pass one, being built). With one set (rio_setSurvey), each
-   compile (not a check's or a REPL's) first reads the program through with a counting sink, which keeps
-   no code past the top-level statement it's in, recording what each proc needs and which procs it calls;
-   then, writing the program as ever, checks that it wrote just that: each proc as it ends, the tables, what
-   it drops and how it shares frames. A difference is a compile error, "survey: ..." (a compiler bug). For
+/* The survey (plans/two-pass-compiler.md: pass one). Every compile has one of its own (rio_layoutProgram);
+   with one set here too (rio_setSurvey), each compile (not a check's or a REPL's) also reads the program
+   through with a counting sink as it will write it, recording what each proc needs and which procs it
+   calls; then checks that it wrote just that: each proc as it ends, the tables, what it drops and how it
+   shares frames. A difference is a compile error, "survey: ..." (a compiler bug). For
    tests and tools: rio -survey prints one, and a build with rio_SURVEY_CHECK checks every compile. */
 typedef struct {
   uint32_t at;              /* where its declaration's statement starts in its file (a byte offset) */
@@ -226,6 +226,8 @@ typedef struct {
   uint16_t units;           /* its code packed as it ends (plans/packed-procs.md), in 4-byte units */
   uint16_t calls, callees;  /* its callees, each once: the survey's calls from calls on, callees of them */
   uint16_t sharedAt, depth; /* the layout: where its frame goes in the shared area, and its longest chain of calls */
+  uint16_t head;            /* its frame's words before its body (self, parameters, result): all a body not written leaves */
+  uint16_t slotsOver, constsOver; /* the most slots and constants a literal of its took for a while, above where they went back to */
   uint8_t file;             /* its file (the compiler's module index) */
   uint8_t flags;            /* rio_SurveyFlag_ */
 } rio_SurveyProc;
@@ -239,10 +241,21 @@ enum {
   rio_SurveyFlag_ownFrame = 64,    /* a slot of its frame has its address taken: the frame stays its own */
   rio_SurveyFlag_reached = 128     /* reached from the roots through the calls: what gets written */
 };
+enum {
+  rio_SurveyConst_withLast = 1,    /* made with the constant before it (one run of them) */
+  rio_SurveyConst_kept = 2         /* made whatever's reached: top-level code uses it (or a reached proc, the layout finds) */
+};
 typedef struct {
   rio_SurveyProc *procs;    /* the host's: room for procCap records */
   uint16_t *calls;          /* and for callCap callees */
   uint32_t procCap, callCap;
+  uint16_t *makers;         /* and for makerCap constants: which made each (a proc + 1, or 0: top-level code or a host's proc), */
+  uint8_t *constMarks;      /* and how (rio_SurveyConst_) */
+  uint32_t *uses;           /* and for useCap uses, once a proc each: of a constant another proc made, proc << 16 | constant;
+                               of a run of them it found (0xFFFF: top-level code's) not all made with the first, or not by it,
+                               proc << 16 | 0x8000 | first, then how many */
+  uint32_t makerCap, useCap, useCount;
+  uint32_t runWords;        /* the words of runs found that there was no room to note (made again, as far as the layout knows) */
   int made;                 /* the last compile's survey was made (not: an error in the program, a table full, no
                                room in the arrays) */
   uint32_t procCount, callCount;
@@ -251,6 +264,11 @@ typedef struct {
   uint32_t reached, reachedInstrs, reachedStrings; /* what's reached from the roots: procs, the instructions written (top-level
                                                       code's too), and string bytes (as lexed: a bound) */
   uint32_t sharedTop, depth; /* the shared frames' area, in words, and the longest chain of calls */
+  uint32_t slots;           /* the slots when the source ended (numbered from cap.consts) */
+  uint32_t topSlotsOver, topConstsOver; /* top-level code's, as a proc's record has them */
+  uint8_t *reachedBits;      /* pass one's own records: what's reached, a bit a proc, at the top of its room (rio_Vm's written) */
+  uint32_t reachedConsts, reachedSlots; /* what's written needs: constants (word 0 and the starting data too) and slots
+                                           (numbered from cap.consts), the most at once */
   rio_Limits cap, used;     /* the compiler's tables while surveying, and the most of each the program used at once
                                (constants: with the starting data; slots: numbered from cap.consts) */
   uint32_t scratchMost;     /* the most bytes of the pool's free room a literal run or a proc packed took at once */
@@ -465,16 +483,11 @@ struct rio_Vm {
   rio_LoadFn loader;
   void *loaderData;
   uint32_t sourceWindow;   /* rio_setSourceWindow's bytes (0: the default) */
-  const rio_Limits *retryLimits; /* (compiling again after a table filled: the tables' sizes this time) */
-  int retryAllowed, retryQuiet; /* (a table filling may be tried again: then it's not reported, and stops the compile) */
-  /* procs nothing calls, by proc, a bit each, the first 1024: found by the check measuring the program
-     (from the calls it noted, rio_findUncalled), or dropped with big locals that had room (rio_dropUnused);
-     with skipBig, compiled again without their code or their big locals (nothing runs them) */
-  uint32_t droppedBig, dropBig[32];
+  int retryAllowed, retryQuiet; /* (a table filling the survey's may be read again with more: then it's not reported, and stops it) */
   uint8_t packProcs;          /* this compile's procs packed as they end (plans/packed-procs.md): its code ran out of room without */
-  int skipBig;
-  uint16_t *calls; /* (a measuring check's: each call's caller (0xFFFF: top-level code) and callee) */
-  uint32_t callCount, callCap;
+  uint8_t *written;           /* the procs the survey reached, which the compile writes (a bit each), at the top of its room, which
+                                 ends below them (rio_layoutProgram); 0: no survey */
+  uint32_t unwritten;         /* and the instructions the rest would have had (for rio_Usage) */
   uint32_t modulesAt, moduleCount; /* code ranges of modules, for naming files in errors */
   rio_Instr *code;         /* where the code is now: in mem, or the host's buffer */
   uint32_t codeCap, codeLen;

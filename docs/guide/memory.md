@@ -13,15 +13,16 @@ instruction). So one buffer is the whole budget, split between code and data how
 A REPL with the code in `mem` keeps a quarter of it for code for the whole session.
 
 The compiler's tables (symbols, names, types, fields, procs, params, constants, slots...) share their room
-too. Compiled without a `rio_Limits`, a program is read twice (plans/two-pass-compiler.md): first a survey,
-which keeps no code past the statement it's in, counts what each table needs, which procs are reached
-from the top-level code, the host's names and the callbacks, and how much code and strings there'll be;
-then the compile, its tables just that big (constants and slots at most that: the procs nothing reaches
-are passed over, not compiled), the code and strings getting the rest, and its procs packed as they end
-only when the code wouldn't fit otherwise. A survey whose first tables are too small reads it again
-with more. If there's no survey (an error in the program), it's compiled as before: the table that
-filled twice as big, a few tries, the errors reported as they'd be. Studio's Maps: about 2 KB more free
-running, and 14 KB more room for code and strings while compiling, than with the tables sized by tries.
+too. A program is read twice (plans/two-pass-compiler.md). First a survey, which keeps no code past the
+statement it's in, finds every error (in every proc, reached or not: the editor's check is the survey
+alone), and counts what each table needs, which procs are reached from the top-level code, the host's
+names and the callbacks, and how much code and strings there'll be. Then the compile, its tables just
+that big (the constants and slots what's reached needs: the procs nothing reaches are passed over, not
+compiled, nor jumped around), the code and strings getting the rest, and its procs packed as they end
+only when the code wouldn't fit otherwise. A survey whose first tables are too small reads it again with
+more (quietly: it never reads past an error). A program too big for its room fails before it's written,
+saying how much more it needs ("out of compiler memory: the program needs 3188 bytes more"). With a
+`rio_Limits` of its own, the survey and the compile both have those tables.
 
 ## The compiler borrows the program's memory
 
@@ -119,8 +120,9 @@ size (`big value`), and the room there was for it (`room for it`).
 ## Limits are chosen per compile
 
 The compiler's tables (symbols, names, types, fields, procs, params, constants, nesting depth) are carved
-out of its working memory at the start of each compile, scaled to the space available: `rio_compile`
-scales to `mem`, and `rio_compileScratch` to the buffer given. For exact numbers, fill in a `rio_Limits`:
+out of its working memory at the start of each compile: the survey's from a share of the space available
+(`rio_compile` in `mem`, `rio_compileScratch` and a check in the buffer given), the compile's exactly as
+the survey counted them. For numbers of your own (a REPL's, say), fill in a `rio_Limits`:
 
 ```c
 rio_Limits lim = rio_limitsFor(16 << 10);   // a starting point, scaled to 16 KB
@@ -130,12 +132,10 @@ uint32_t need = rio_limitsSize(&lim);       // bytes those tables take (strings 
 ```
 
 `rio_limitsFor(n)` sizes the tables to about 60% of `n` and leaves the rest for string literals.
-Compiling without a `rio_Limits` scales the tables to half the room, and the code and the strings share
-the rest.
 Running out of anything is a clean compile error ("too many symbols", "scratch too small for these
 limits", "not enough memory for the compiler").
 
-The tables are fixed shares of the room, scaled from how many symbols fit: as many params as symbols
+`rio_limitsFor`'s tables are fixed shares of the room, scaled from how many symbols fit: as many params as symbols
 (host procs take many: a host module of declarations can have more params than names), half as many
 fields, a third as many procs, a quarter as many types, twice as many constants. A program unlike that runs out of
 one table with room left in the others. The compiler's fixed state comes first, and some tables have

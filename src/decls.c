@@ -73,7 +73,7 @@ int rio_parseType(rio_Vm *vm) {
   rio_expect(vm, '(', "'(' expected");
   while (c->tok.kind != ')' && !rio_failed(vm)) {
     int names = rio_paramNames(vm), t, j, opt = 0; /* a, b: T, c?: T, or just T */
-    if (n >= 16) rio_FAIL_FULL(0, rio_Table_params, "too many parameters");
+    if (n >= 16) rio_FAIL(0, "too many parameters"); /* (a proc type's: 16 at most, whatever the tables) */
     for (j = 0; j < names; j++) { /* (each name, a ? if it's optional, and the , or : after it) */
       rio_next(vm);
       if (c->tok.kind == '?') {
@@ -86,7 +86,7 @@ int rio_parseType(rio_Vm *vm) {
     if (c->tok.kind == rio_Tok_proc) rio_FAIL_AT_TOKEN(0, "a proc type can't take or return procs");
     t = rio_parseValueType(vm);
     for (j = 0; j < (names ? names : 1); j++) {
-      if (n >= 16) rio_FAIL_FULL(0, rio_Table_params, "too many parameters");
+      if (n >= 16) rio_FAIL(0, "too many parameters"); /* (a proc type's: 16 at most, whatever the tables) */
       if (ref && (opt >> j & 1) && !c->hostType) rio_FAIL(0, "a & parameter can't be optional: it needs a place");
       refs |= ref << n;
       if (opt >> j & 1) optional++;
@@ -240,8 +240,9 @@ static void rio_addParam(rio_Vm *vm, int type, int refType, int addr) {
   param->addr = (uint32_t)addr;
 }
 
-/* The start of a proc (receiver: a method's type, or -1): a jump for top-level code to go around it, its
-   entry, and its frame, with self first for a method. Returns the proc, or -1. */
+/* The start of a proc (receiver: a method's type, or -1): a jump for top-level code to go around it (none
+   for one not written: rio_uncalled), its entry, and its frame, with self first for a method. Returns the
+   proc, or -1. */
 int rio_beginProc(rio_Vm *vm, const char *name, int nameLen, int receiver) { return rio_beginProcAt(vm, -1, name, nameLen, receiver, 0); }
 
 /* the same, at index at, kept for it already (a host proc's, used as a value: rio_ffiProcValue), or -1;
@@ -250,8 +251,7 @@ int rio_beginProcAt(rio_Vm *vm, int at, const char *name, int nameLen, int recei
   rio_Compiler *c = vm->compiler;
   rio_ProcDef *p;
   rio_Block *b;
-  int index, skip = rio_emit(vm, rio_Op_jmp, 0, 0, rio_NONE); /* top-level code goes around it */
-  index = at >= 0 ? at : vm->procCount++;
+  int index = at >= 0 ? at : vm->procCount++, skip = rio_uncalled(vm, index) ? rio_NONE : rio_emit(vm, rio_Op_jmp, 0, 0, rio_NONE);
   p = &c->procDefs[index];
   p->firstParam = (uint16_t)c->paramCount;
   p->paramCount = 0;
@@ -603,8 +603,10 @@ void rio_procDef(rio_Vm *vm, const char *name, int nameLen, int receiver, int ho
   }
   rio_beginBody(vm, index);
   if (typeCount) rio_loadTypeSizes(vm, index);
-  /* (a check's module of declarations only; or a proc the measuring check found nothing calls: its body
-     passed over, not compiled and then dropped, so its constants, strings and code take no room at all) */
+  rio_surveyHead(vm, index);
+  /* (a check's module of declarations only; or a proc nothing reaches (the survey's, or the measuring
+     check's): its body passed over, not compiled and then dropped, so its constants, slots, strings and code
+     take no room at all) */
   if ((vm->checking && c->modules[c->curFile].declsOnly) || (!vm->checking && rio_uncalled(vm, index))) rio_skipBody(vm, index);
 }
 

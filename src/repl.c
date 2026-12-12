@@ -32,7 +32,7 @@ int rio_replBegin(rio_Vm *vm, void *scratch, uint32_t size, const rio_Limits *li
     rio_setError(vm, rio_ErrorKind_compile, 0, 0, 0, "a REPL needs its own scratch buffer");
     return -1;
   }
-  if (rio_startCompiler(vm, scratch, size, lim, 1, 0)) return -1;
+  if (rio_startCompiler(vm, scratch, size, lim, rio_Start_repl, 0)) return -1;
   c = vm->compiler;
   if (vm->sourceWindow) rio_carveWindow(vm); /* (a loader's files read a part at a time, as the host asked: rio_setSourceWindow;
                                                 now, while the pool's top is free, since the line table grows down from it) */

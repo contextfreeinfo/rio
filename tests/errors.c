@@ -857,6 +857,53 @@ int main(void) {
     if (h.passes != 4 || u.used.procs != u.cap.procs || u.used.symbols != u.cap.symbols || u.droppedProcs != 300) {
       printf("FAIL the layout: %d passes, procs %u of %u, symbols %u of %u, %u dropped\n", h.passes, u.used.procs, u.cap.procs, u.used.symbols, u.cap.symbols, u.droppedProcs); fails++;
     }
+    /* (and the constants exactly what's written makes, the unreached procs' left out: theirs are 300; the
+       slots, what's written needs: of the unreached, only their heads, a parameter and a result each, 600) */
+    n++;
+    if (u.cap.consts != (u.used.consts < 16 ? 16 : u.used.consts) || u.cap.slots > u.cap.consts + 600 + 64) {
+      printf("FAIL the layout's constants and slots: constants %u of %u, slots %u for %u constants\n", u.used.consts, u.cap.consts, u.cap.slots, u.cap.consts); fails++;
+    }
+  }
+  { /* the layout's constants: room for a literal to fold when its words are there already (it needs room
+       for them, as it's folded, above what the constants come to), an unreached proc's left out */
+    static const char *const src =
+      "unused :: proc(x: Int) -> Int do return x * 1001 + 1002 * x - 1003 + 1004 * x + 1005 - 1006 * x + 1007\n"
+      "h :: proc(x: Int) -> Int do return x * 21 + 22 * x - 23 + 24 * x + 25 - 26 * x + 27 * x - 28 + 29 * x - 30 + 31 * x - 32 + 33 * x\n"
+      "f :: proc(i: Int) -> Int\n  xs := [8]Int{11, 12, 13, 14, 15, 16, 17, 18}\n  return xs[i]\nend\n"
+      "total := h(91) + f(2)\n"
+      "g :: proc(i: Int) -> Int\n  ys := [8]Int{11, 12, 13, 14, 15, 16, 17, 18}\n  return ys[i]\nend\n"
+      "assert(total + g(1) == 14588, \"folded\")\n";
+    static unsigned char room[64 << 10];
+    HintSrc h;
+    rio_Usage u;
+    h.src = src; h.len = (uint32_t)strlen(src); h.passes = 0;
+    rio_init(&vm, room, sizeof room, 0, 0);
+    rio_trackUsage(&vm, &u);
+    n++;
+    if (rio_compileStream(&vm, hintRead, &h) || rio_run(&vm)) { printf("FAIL a literal folded into the layout's constants: %s\n", rio_error(&vm)); fails++; }
+#ifdef rio_SURVEY_CHECK /* (a test build, each compile surveyed again first: a pass more) */
+    h.passes--;
+#endif
+    if (h.passes != 2 || u.used.consts != 32) { /* (tried again, the room too small: the unreached proc's constants too) */
+      printf("FAIL a literal folded into the layout's constants: %d passes, %u constants\n", h.passes, u.used.consts); fails++;
+    }
+    rio_trackUsage(&vm, 0);
+  }
+  { /* a program too big for its room: said before it's written, with how much more it needs (not, as the old
+       tries had it, an error past where a table ran out) */
+    static char src[96 << 10];
+    static unsigned char room[64 << 10];
+    int len = 0, k;
+    for (k = 0; k < 300; k++)
+      len += sprintf(src + len, "p%d :: proc(x: Int) -> Int\n  y := x * %d + 3\n  if y > 100 do y -= x\n  return y + x * 2\nend\n", k, k);
+    len += sprintf(src + len, "t := 0\n");
+    for (k = 0; k < 300; k++) len += sprintf(src + len, "t += p%d(%d)\n", k, k);
+    rio_init(&vm, room, sizeof room, 0, 0);
+    n++;
+    if (!rio_compile(&vm, src, (uint32_t)len) || !strstr(rio_error(&vm), "out of compiler memory: the program needs ") ||
+        !strstr(rio_error(&vm), " bytes more") || rio_errorInfo(&vm).line) {
+      printf("FAIL a program too big for its room: \"%s\"\n", rio_error(&vm)); fails++;
+    }
   }
   { /* explicit limits: tiny tables fail cleanly, and a scratch buffer too small for them is refused */
     static unsigned char scratch[1 << 16];

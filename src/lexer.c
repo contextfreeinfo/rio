@@ -78,14 +78,24 @@ static const struct {
   rio_KEYWORD("nil"), rio_KEYWORD("and"), rio_KEYWORD("or"), rio_KEYWORD("not"), rio_KEYWORD("do"),
 };
 #undef rio_KEYWORD
+#define rio_KEYWORD_MOST 8 /* (the longest: continue) */
+/* the keywords of each length, so a name is compared with only those: each one's place in rio_keywords, + 1
+   (a keyword added goes in both) */
+static const char rio_keywordsOfLength[rio_KEYWORD_MOST + 1][6] = {
+  {0}, {0}, {3, 6, 17, 20, 22}, {5, 7, 18, 19, 21}, {1, 4, 13, 16}, {9, 14}, {2, 8, 11, 15}, {12}, {10},
+};
+/* a character of a name after its first: a letter, a digit, or _ */
+static int rio_isNameChar(int c) { return (unsigned)((c | 32) - 'a') < 26u || (unsigned)(c - '0') < 10u || c == '_'; }
 
-/* two-character operators: the pairs, and their tokens (negative: c= assignment for operator c) */
+/* two-character operators: the pairs, and their tokens (negative: c= assignment for operator c); a pair's
+   second character is one of rio_PAIR_SECOND's */
 static const char rio_operatorPairs[] = "::" ":=" "==" "!=" "<=" ">=" "&&" "||" "<<" ">>" "->" "+=" "-=" "*=" "/=" "%=" "&=" "|=" "^=";
 static const short rio_operatorTokens[] = {
   rio_Tok_colonColon, rio_Tok_colonEq, rio_Tok_eqEq, rio_Tok_notEq, rio_Tok_lessEq, rio_Tok_greaterEq,
   rio_Tok_and, rio_Tok_or, rio_Tok_shiftLeft, rio_Tok_shiftRight, rio_Tok_arrow,
   -'+', -'-', -'*', -'/', -'%', -'&', -'|', -'^',
 };
+#define rio_PAIR_SECOND(ch) ((ch) == '=' || (ch) == ':' || (ch) == '&' || (ch) == '|' || (ch) == '<' || (ch) == '>')
 
 static int rio_digitValue(int c, int base) { /* -1: not a digit of this base */
   int v = rio_isDigit(c) ? c - '0' : (c | 32) >= 'a' && (c | 32) <= 'f' ? (c | 32) - 'a' + 10 : -1;
@@ -380,15 +390,18 @@ void rio_lex(rio_Vm *vm, rio_Token *t) {
     return;
   }
   if (rio_isAlpha(*p)) { /* a name or keyword */
-    while (p < e && (rio_isAlpha(*p) || rio_isDigit(*p))) p++;
+    while (p < e && rio_isNameChar(*p)) p++;
     if ((p >= e && rio_moreToCome(c)) || p - s >= rio_TOKEN_MOST) rio_TOKEN_FAIL("name too long (255 characters at most)");
     t->kind = rio_Tok_id;
-    if (*s >= 'a' && *s <= 'z') /* (Rio's words start with a small letter: a length, a first letter, then the rest) */
-      for (i = 0; i < (int)(sizeof rio_keywords / sizeof rio_keywords[0]); i++)
-        if (rio_keywords[i].len == p - s && rio_keywords[i].word[0] == *s && !memcmp(rio_keywords[i].word, s, (size_t)(p - s))) {
-          t->kind = rio_Tok_proc + i;
+    if (*s >= 'a' && *s <= 'z' && p - s <= rio_KEYWORD_MOST) { /* (Rio's words start with a small letter: those of its length, a
+                                                                    first letter, then the rest) */
+      const char *k = rio_keywordsOfLength[p - s];
+      for (; *k; k++)
+        if (rio_keywords[*k - 1].word[0] == *s && !memcmp(rio_keywords[*k - 1].word, s, (size_t)(p - s))) {
+          t->kind = rio_Tok_proc + *k - 1;
           break;
         }
+    }
   } else if (rio_isDigit(*p)) {
     rio_lexNumberAt(vm, t, p, start);
     return;
@@ -493,7 +506,7 @@ void rio_lex(rio_Vm *vm, rio_Token *t) {
     p += 3;
   } else { /* one character, or a pair */
     t->kind = *p++;
-    for (i = 0; p < e && i < (int)(sizeof rio_operatorTokens / sizeof rio_operatorTokens[0]); i++) {
+    for (i = 0; p < e && rio_PAIR_SECOND(*p) && i < (int)(sizeof rio_operatorTokens / sizeof rio_operatorTokens[0]); i++) {
       if (rio_operatorPairs[i * 2] == p[-1] && rio_operatorPairs[i * 2 + 1] == *p) {
         p++;
         if (rio_operatorTokens[i] < 0) {
@@ -552,7 +565,8 @@ void rio_readFrom(rio_Vm *vm, uint32_t at, uint32_t lineAt, int line) {
   c->lineAt = lineAt;
   c->line = line;
   if (c->text.read) { /* a part at a time: the window, from there */
-    if (!c->window) {
+    if (!c->window) { /* (the room full: read again with tables that leave room for it) */
+      if (!c->full) c->full = rio_Table_room;
       rio_failAt(vm, 0, 0, 0, "no room for a window to read the source through");
       return;
     }

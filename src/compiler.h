@@ -362,10 +362,11 @@ typedef struct rio_Compiler {
   int symCount, typeCount, fieldCount, paramCount, nameBytes, blockCount, valueCount, opCount;
   rio_Limits limits;  /* capacities of the tables below, all carved from scratch */
   rio_Limits high;    /* the most of the shrinking ones used: symbols, nameBytes, blocks, exprDepth (rio_Usage) */
-  uint8_t full;       /* the table that filled, if one did (rio_Table_...): compiled again with more room for it */
+  uint8_t full;       /* the table that filled, if one did (rio_Table_...): the survey read again with more room for it */
   uint32_t skipped[8]; /* a check's: the names of the private procs it skipped, hashed (a bit each, of 256) */
   uint32_t room, source; /* the compiler's room, and the source's bytes when it's in mem (rio_Usage) */
   rio_Symbol *syms;
+  uint8_t *symHashes;     /* each symbol's name, hashed to a byte (rio_nameHash): a lookup passes most by it alone */
   rio_Type *types;
   rio_Field *fields;
   rio_ProcDef *procDefs;
@@ -431,8 +432,9 @@ typedef struct rio_Compiler {
      before it let go (codeBase: how many instructions), and held is the most it held */
   uint8_t counting;
   uint32_t codeBase, held;
-  uint32_t procConsts, procStrings, procLines; /* the proc being compiled: where they stood as it began, */
-  uint8_t procCallsValue; /* and whether its code calls through a proc value */
+  uint32_t procConsts, procStrings, procLines, procUses; /* the proc being compiled: where they stood as it began, */
+  uint8_t procCallsValue; /* and whether its code calls through a proc value, */
+  uint8_t procPassable;   /* and whether its body would be passed over, not reached (a host's proc's is compiled whatever) */
   uint8_t surveyed;       /* the real sink, a survey just made: what it writes is checked against it */
   /* the most of these at once (a literal undone gives back what it took): constants and starting data,
      slots, and the pool's free room a literal run or a proc packed borrowed */
@@ -509,8 +511,7 @@ void rio_failAt(rio_Vm *vm, int line, int col, int width, const char *message);
    (rio_compileText), the first time only, then failed as rio_FAIL */
 enum { rio_Table_none, rio_Table_symbols, rio_Table_names, rio_Table_types, rio_Table_fields, rio_Table_procs, rio_Table_params,
        rio_Table_consts, rio_Table_slots, rio_Table_blocks, rio_Table_expr, rio_Table_modules, rio_Table_room,
-       rio_Table_private, /* (not a table: a check that skipped a private proc it then needed: again, keeping them) */
-       rio_Table_dropped /* (nor this: a proc the measuring check found nothing calls, called: again, keeping them) */ };
+       rio_Table_private /* (not a table: a check that skipped a private proc it then needed: again, keeping them) */ };
 #define rio_FAIL_FULL(result, table, message)                                                       \
   do {                                                                                              \
     if (vm->compiler && !vm->compiler->full && vm->errorKind == rio_ErrorKind_none) vm->compiler->full = (uint8_t)(table); \
@@ -776,18 +777,23 @@ void rio_checkHostModule(rio_Vm *vm, int module);
 
 /* ------------------------------------------------------------------ compile.c and repl.c */
 
-int rio_startCompiler(rio_Vm *vm, void *scratch, uint32_t size, const rio_Limits *lim, int repl, uint32_t below);
+enum { rio_Start_compile, rio_Start_repl, rio_Start_survey }; /* (what the compiler's started for) */
+int rio_startCompiler(rio_Vm *vm, void *scratch, uint32_t size, const rio_Limits *lim, int how, uint32_t below);
 void rio_setupCompiler(rio_Vm *vm, int sources);
 void rio_openAutoImports(rio_Vm *vm);
 void rio_compileAll(rio_Vm *vm);
 void rio_fillRuntimeProc(rio_Vm *vm, rio_Proc *out, int proc);
 /* the survey (compile.c): proc k begins and ends (in both sinks: the counting one records it, the real one
    checks it against the record), its code is packed (the counting sink's, to know its size), and the proc
-   being compiled calls k */
+   being compiled calls k; constants made or found (n from first), a literal undone (what it took for a
+   while), and proc k's head declared (its body next) */
 void rio_surveyBegin(rio_Vm *vm, int k);
 void rio_surveyEnd(rio_Vm *vm, int k);
 void rio_surveyUnits(rio_Vm *vm, int k);
 void rio_surveyCall(rio_Vm *vm, int k);
+void rio_surveyConsts(rio_Vm *vm, uint32_t first, uint32_t n, int found);
+void rio_surveyUndo(rio_Vm *vm, uint32_t consts, uint32_t slots);
+void rio_surveyHead(rio_Vm *vm, int k);
 int rio_replLookup(rio_Vm *vm, const char *name, int kind);
 const char *rio_replFileOfPc(rio_Vm *vm, uint32_t pc);
 

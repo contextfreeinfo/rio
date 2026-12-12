@@ -101,6 +101,7 @@ int rio_newConsts(rio_Vm *vm, int n) {
   uint32_t k = vm->constCount;
   if (vm->constCount + (uint32_t)n > vm->constCap) rio_FAIL_FULL(0, rio_Table_consts, "too many constants");
   vm->constCount += (uint32_t)n;
+  if (vm->compiler->counting) rio_surveyConsts(vm, k, (uint32_t)n, 0);
   return (int)k;
 }
 
@@ -147,24 +148,12 @@ void rio_patchJumps(rio_Vm *vm, int list, int to) {
   }
 }
 
-/* a call to proc k from the code being compiled: noted, in the check measuring the program (to find
-   the procs nothing calls: rio_findUncalled); in the compile after, one it found nothing calls, called
-   from code that runs: it was wrong, so it's compiled again, keeping them all */
+/* a call to proc k from the code being compiled: noted, by the survey (the calls, what's reached); in the
+   compile after, a proc it didn't reach, called from code that's written, is its mistake */
 void rio_noteCall(rio_Vm *vm, int k) {
   rio_Compiler *c = vm->compiler;
-  uint16_t from = (uint16_t)(c->curProc < 0 ? 0xFFFF : c->curProc);
-  uint32_t i;
   if (c->counting) rio_surveyCall(vm, k);
-  if (vm->calls && vm->callCount <= vm->callCap) {
-    for (i = vm->callCount; i-- > 0 && vm->calls[2 * i] == from;) /* (its calls so far: once each) */
-      if (vm->calls[2 * i + 1] == k) return;
-    if (vm->callCount == vm->callCap) { vm->callCount++; return; } /* (too many: none dropped) */
-    vm->calls[2 * vm->callCount] = from;
-    vm->calls[2 * vm->callCount + 1] = (uint16_t)k;
-    vm->callCount++;
-    return;
-  }
-  if (rio_uncalled(vm, k) && !rio_uncalled(vm, c->curProc)) rio_FAIL_FULL(, rio_Table_dropped, "a dropped proc called");
+  else if (rio_uncalled(vm, k) && !rio_uncalled(vm, c->curProc)) rio_FAIL(, "survey: a proc it didn't reach, called");
 }
 
 /* ------------------------------------------------------------------ storage */
@@ -189,9 +178,6 @@ int rio_allocSlots(rio_Vm *vm, int n) {
 uint32_t rio_allocHigh(rio_Vm *vm, uint32_t bytes) {
   rio_Compiler *c = vm->compiler;
   bytes = rio_align4(bytes);
-  if (vm->skipBig && c->curProc >= 0 && c->curProc < 1024 && vm->dropBig[c->curProc / 32] >> (c->curProc % 32) & 1 &&
-      vm->top >= bytes && vm->top - bytes >= c->slotHigh * 4)
-    return vm->top - bytes; /* (a dropped proc's, on the compile again: no room kept, as nothing runs its code) */
   if (vm->top < bytes || vm->top - bytes < c->slotHigh * 4) {
     c->bigWanted = bytes;
     c->bigLeft = vm->top > c->slotHigh * 4 ? vm->top - c->slotHigh * 4 : 0;
@@ -217,7 +203,10 @@ int rio_findConsts(rio_Vm *vm, const uint32_t *values, int n, int addrBits) {
       if (R[k].u != values[j] || rio_bitGet(c->constIsString, k) || rio_bitGet(c->constIsAddr, k) != rio_ADDR_BIT(addrBits, j))
         break;
     }
-    if (j == n) return (int)i;
+    if (j == n) {
+      if (c->counting) rio_surveyConsts(vm, i, (uint32_t)n, 1);
+      return (int)i;
+    }
   }
   if (!(i = (uint32_t)rio_newConsts(vm, n))) return 0;
   for (j = 0; j < n; j++) {
@@ -702,7 +691,7 @@ void rio_constLiteral(rio_Vm *vm, rio_Expr *e) {
   rio_Val *R = (rio_Val *)vm->mem;
   rio_LiteralMark *m;
   rio_LitRun t;
-  uint32_t words = (rio_type(vm, e->type)->size + 3) / 4, first, pc, i, j, k, at, room;
+  uint32_t words = (rio_type(vm, e->type)->size + 3) / 4, first, pc, i, j, k, at, room, peakConsts, peakSlots;
   uint8_t *scratch = c->pool + ((c->poolUsed + 3) & ~3u), kd;
   int strings = 0;
   if (c->literalCount-- > (int)(sizeof c->literals / sizeof c->literals[0])) return;
@@ -774,6 +763,9 @@ void rio_constLiteral(rio_Vm *vm, rio_Expr *e) {
   /* undone: its code, constants, temporaries, lines and address-taken marks (the most used, noted first) */
   if (vm->constCount + (c->limits.consts - vm->constCap) > c->constsMost) c->constsMost = vm->constCount + (c->limits.consts - vm->constCap);
   if (c->slotHigh > c->slotsMost) c->slotsMost = c->slotHigh;
+  peakConsts = vm->constCount > m->constCount + words ? vm->constCount : m->constCount + words; /* (the most it took, or room for
+                                                                                                  its words, above) */
+  peakSlots = c->slotHigh;
   vm->codeLen = m->codeLen;
   for (k = m->constCount; k < vm->constCount; k++) {
     rio_bitClear(c->constIsString, k);
@@ -799,6 +791,7 @@ void rio_constLiteral(rio_Vm *vm, rio_Expr *e) {
     }
     c->freshLiteral = (int32_t)k;
   }
+  if (c->counting) rio_surveyUndo(vm, peakConsts > vm->constCount ? peakConsts - vm->constCount : 0, peakSlots - c->slotHigh);
   e->value = (int32_t)k * 4;
   e->access = rio_Access_readOnly | rio_Access_literal;
 }

@@ -539,7 +539,7 @@ static void rio_endProc(rio_Vm *vm, rio_Block *b) {
   if (rio_uncalled(vm, b->b) && !p->usedAsValue) { /* (nothing calls it: its code dropped now, its room the next code's; a callback kept, a value it may be) */
     uint16_t entry[2];
     vm->codeLen = p->entry;
-    for (; c->lineCount; c->lineCount--, c->poolCap += 4) { /* (its lines too: the newest, at the table's bottom) */
+    for (; c->lineCount && c->poolCap < c->lineTableTop; c->lineCount--, c->poolCap += 4) { /* (its lines too: the newest, at the table's bottom) */
       memcpy(entry, c->pool + c->poolCap, 4);
       if (entry[0] < p->entry) break;
     }

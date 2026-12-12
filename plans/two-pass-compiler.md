@@ -118,10 +118,12 @@ Each step keeps every test passing, the old way still there until the new one re
 4. **The layout:** reachability and frames from the survey; tables carved exactly; the code's room
    known, a too-big program failing before pass two.
 5. **Pass two:** written at the final slots, unreachable bodies skipped, no `rio_dropUnused`, no
-   relocation in `rio_shareFrames`; then packed as written (or as each proc ends).
+   relocation in `rio_shareFrames`; then packed as written (or as each proc ends). *Done as 5a
+   (2026-12-11): unreachable bodies skipped, the rest kept: see below.*
 6. **Native code** from the other end, as each native proc ends.
 7. **The old way out:** `rio_limitsFor`'s shares, the tries, the measuring check, the hint (or the hint
-   becomes the kept survey); the editor's check and the REPL on the passes.
+   becomes the kept survey); the editor's check and the REPL on the passes. *Done (2026-12-11), but the REPL:
+   see below.*
 8. **Native procs calling host procs** (with it, from the roadmap): the JIT calling a host proc's C
    directly, its arguments laid out as the VM's, so a native loop can use random numbers, maths and
    Rinc's drawing without handing back to bytecode.
@@ -192,6 +194,94 @@ Each step keeps every test passing, the old way still there until the new one re
   room 147 → 199 and 144 → 203 KB; Help 7,852 → 8,480 bytes free, Edit 10,504 → 11,084. One survey each.
 - **Left for step 5:** slots named from the frame; constants and slots exact rather than bounds (the
   unreached procs' share counted apart); pass two writing only what's reached, at its final slots.
+
+### Step 5a, as built (2026-12-11)
+
+The user's choice instead of the full step 5: today's finish kept (constants kept only if used, slots packed
+after them, shared frames, the whole program packed at the end), so running memory is as it was.
+
+- **Pass two skips each unreached proc outright:** no jump around it (`rio_beginProcAt`), its body passed
+  over (`rio_skipBody`), its code dropped as it ends. Which: `vm->written`, a bit a proc, which the survey
+  leaves at the very top of its room (`rio_carveRecords`) and the compile's room ends below
+  (`rio_startCompiler`): any number of procs (the old `dropBig` held 1024).
+- **`rio_dropUnused` is only the marking** from those bits; the cutting and renumbering are gone.
+- **Constants and slots as what's written needs:** each proc's record has its head (the frame its
+  parameters take, all a body passed over leaves) and what its literals took for a while (`constsOver`,
+  `slotsOver`, with room for a fold's words); each constant its maker and whether it was made with the one
+  before; and each use of a constant another proc made, and each run found that its maker may not make
+  the same way (`rio_surveyConsts`). From them `rio_surveyFinish` counts the constants the written code makes
+  (an unreached proc's that a reached one uses, made by that one) and the slots (the unreached bodies'
+  left out). What there's no room to note is counted as made: a bound, never short. Maps: 1,845 constants
+  written, 1,965 counted (the runs found, and the literals' room on top); the slots 6,452, 6,840 counted.
+- **Fixed on the way:** an unreached proc's lines dropped with its code read past the line table when no
+  jump was before it (statements.c); a literal fold needs room for its words above what the constants come
+  to (`rio_constLiteral`); a host's proc (a builtin's check, a thunk) is compiled whatever's reached, so its
+  constants count as made.
+- **Measured** (`rinc -m`, step 4 → 5a; free running and the room for code and strings: the instructions'
+  capacity, which counts the pool's free middle, and the pool's strings and lines). Free running: the same
+  (Maps 3,000, Music 2,332, Paint 5,160, Help 8,480, Edit 11,084). Room, with the name hashes below (1 byte
+  a symbol) taken out of it: Maps 167,589 → 167,813 bytes, Music 171,776 → 172,896, Paint 172,659 → 172,291,
+  Help 216,820 → 218,148, Edit 202,250 → 203,138.
+- **Not the 12 KB hoped for:** "slots 3670 of 7342" compared the slots after frames are shared with the
+  table's size before; written code needs about 6,450 before sharing. And the room in step 4's notes
+  (181 KB for Maps) counted the pool's free middle twice. The 12 KB is in the slot tables (2.4 bytes a slot
+  before sharing): writing each frame at its shared place (step 5 as planned) would make them ~3,700.
+
+### Compile speed (D), as built (2026-12-11)
+
+Profiled on the desktop (a sampling profiler over `rinc -m`, Maps 30 times; its reads of the source taken
+out, being rinc's: the desktop opens the file at each read). Pass one, of its time: names looked up and
+declared 35%, lexing 20%, packing each proc to count its units 12%, finding constants 7%, emitting code
+(instructions, line entries, peepholes, jumps) 1.5%, the rest (parsing and checking) 25%. Pass two alike,
+but the packing at the end. So writing no code in pass one would save almost nothing: the front is the cost.
+
+- **Names hashed:** each symbol's name hashed to a byte (`symHashes`, 1 byte a symbol), the lookups reading
+  them four at a time (`rio_hashBefore`) and comparing names only where they match.
+- **Pass one's units a bound:** each instruction in the short form its operands allow, but jumps and a
+  constant's slot wide, with no pcs worked out (`rio_surveyUnits`); 11-13% over the exact count, and only
+  for a program that needs its procs packed as they end. The check build checks written ≤ counted.
+- **Lexing:** a keyword looked for only among those of its length; a two-character operator only when the
+  next character can end one; name characters in one test.
+- **One survey, not three:** a survey has no slot map (it never finishes), so its first tables are big
+  enough for Maps, Music and Paint at once.
+- **Measured** (desktop, median of 25, the source's reading taken out; before → after, ms, pass one + pass
+  two): Maps 16.4 + 12.2 → 11.1 + 8.2; Music 14.1 + 10.8 → 9.4 + 7.6; Paint 15.1 + 11.7 → 10.5 + 7.9; Help
+  4.9 + 3.6 → 3.7 + 2.7; Edit 7.5 + 5.9 → 5.5 + 4.3 (about a third less). Reading the source, each pass:
+  Maps 87 reads, 140 KB (Music 112 KB, Paint 156 KB, Help 65 KB, Edit 110 KB); on the desktop 4-6 ms a pass,
+  most of it rinc opening the file each read.
+- **Left, a choice:** chaining each name hash's symbols (2 bytes a symbol and 512 for the heads: Maps 2.5 KB
+  less room) takes 14% more off (Maps 16.6 ms from 19.3); finding constants (7-10%) by an index would cost
+  room too.
+
+### Step 6 (native procs), not built (2026-12-11)
+
+Counting each native proc's machine code in the survey is possible (the Thumb-2 generator only writes
+halfwords, so it could run on any machine), but it isn't what limits native code: `rio_jitAll` works on an
+unpacked copy of all the program's code plus about 7 KB of scratch, in the room left free running. Paint
+(five native procs, 5 KB free running, 77 KB of packed code) has nowhere near that, so on the board its
+native procs aren't compiled, silently (`rio_jitAll` returns 0). Setting the native code's room aside in the
+layout would need the JIT to work in place (on the code before it's packed, or on the native procs' code
+alone) first: a choice for the user.
+
+### Step 7, as built (2026-12-11)
+
+- **The check is pass one** (`rio_check`: the survey alone, no records), its first tables as a check's room
+  shares them out (`rio_checkLimits`), a table filling read again with each table as the most any read
+  used, and a little, the one that filled twice as big: Studio's 73 checks read their sources 133 times,
+  the old check 241.
+- **A compile's errors are pass one's,** reported as it finds them; a table filling (never after an error)
+  reads it again quietly. Pass two finding a table full is the compiler's mistake, said as one.
+- **A program too big fails before it's written:** "out of compiler memory: the program needs N bytes
+  more".
+- **Gone:** the tries (`rio_compileTry`), the measuring check (`rio_measure`, `rio_findUncalled`, the noted
+  calls), compiling again without big locals (`dropBig`, `skipBig`), `rio_limitsFor`'s shares for a compile
+  and a check (it stays for a REPL and a host's own tables), `retryLimits`, `rio_Table_dropped`.
+- **A host's tables** (`rio_compileWith` with a `rio_Limits`): surveyed with them, then compiled with them,
+  writing what's reached (or, with no room for the survey's records, everything).
+- **The REPL** is as it was: an entry is compiled into tables that last the session, so there's nothing for
+  a survey to size, and nothing dropped.
+- **Fixed on the way:** a proc type's 16 parameters at most was reported as a table filling (decls.c); a
+  window with no room to read through is the room filling, read again with tables that leave room.
 
 ## Testing it
 

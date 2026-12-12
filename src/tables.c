@@ -26,9 +26,39 @@ static void rio_failDeclared(rio_Vm *vm, const char *s, int n, int col, const ch
   vm->errorText[k] = 0;
 }
 
+/* a name hashed to a byte: symbols keep theirs (symHashes), so a lookup compares names only when they match */
+static uint8_t rio_nameHash(const char *s, int n) {
+  uint32_t h = (uint32_t)n;
+  while (n-- > 0) h = h * 31 + (uint8_t)*s++;
+  return (uint8_t)(h ^ h >> 8);
+}
+
+/* the newest symbol before `before` whose name's hash is hash, or -1: the hashes read four at a time, a word
+   with none of them passed over whole (a byte of word ^ hash's is 0 only where they match) */
+static int rio_hashBefore(const rio_Compiler *c, int before, uint8_t hash) {
+  const uint8_t *h = c->symHashes;
+  uint32_t all = hash * 0x01010101u, w;
+  int i = before - 1;
+  for (; i >= 0 && (i & 3) != 3; i--)
+    if (h[i] == hash) return i;
+  for (; i >= 3; i -= 4) {
+    memcpy(&w, h + i - 3, 4);
+    w ^= all;
+    if (!((w - 0x01010101u) & ~w & 0x80808080u)) continue; /* (no byte 0) */
+    if (h[i] == hash) return i;
+    if (h[i - 1] == hash) return i - 1;
+    if (h[i - 2] == hash) return i - 2;
+    return i - 3;
+  }
+  for (; i >= 0; i--)
+    if (h[i] == hash) return i;
+  return -1;
+}
+
 void rio_addSymbol(rio_Vm *vm, const char *s, int n, int kind, int type, int32_t value) {
   rio_Compiler *c = vm->compiler;
   rio_Symbol *y;
+  uint8_t hash = rio_nameHash(s, n);
   if (n == 1 && s[0] == '_') rio_FAIL(, rio_msgUnderscore);
   if (n && kind != rio_SymKind_method && kind != rio_SymKind_narrowed) {
     /* each name declared once at a module's top level (a REPL's pieces may declare one again); and a
@@ -38,7 +68,7 @@ void rio_addSymbol(rio_Vm *vm, const char *s, int n, int kind, int type, int32_t
     int i, local = c->blockCount > 0, from = local ? c->blocks[0].symCount : c->coreSymCount;
     int hosted = kind == rio_SymKind_ffi || kind == rio_SymKind_builtin || kind == rio_SymKind_module;
     if (!local && (c->curProc >= 0 || vm->inRepl)) from = c->symCount;
-    for (i = c->symCount - 1; i >= from; i--) {
+    for (i = rio_hashBefore(c, c->symCount, hash); i >= from; i = rio_hashBefore(c, i, hash)) {
       rio_Symbol *was = &c->syms[i];
       if (hosted && (was->kind == rio_SymKind_ffi || was->kind == rio_SymKind_builtin || was->kind == rio_SymKind_module))
         continue; /* (a host proc's other types, or the builtin it is; a module imported again) */
@@ -50,6 +80,7 @@ void rio_addSymbol(rio_Vm *vm, const char *s, int n, int kind, int type, int32_t
     }
   }
   if (c->symCount >= (int)c->limits.symbols) rio_FAIL_FULL(, rio_Table_symbols, "too many symbols");
+  c->symHashes[c->symCount] = hash;
   y = &c->syms[c->symCount++];
   if ((uint32_t)c->symCount > c->high.symbols) c->high.symbols = (uint32_t)c->symCount;
   y->name = (uint16_t)rio_addName(vm, s, n);
@@ -70,8 +101,9 @@ void rio_addSymbol(rio_Vm *vm, const char *s, int n, int kind, int type, int32_t
 /* a name in scope: the newest of the current module's or the built-in ones, methods aside */
 int rio_lookup(rio_Vm *vm, const char *s, int n) {
   rio_Compiler *c = vm->compiler;
+  uint8_t hash = rio_nameHash(s, n);
   int i;
-  for (i = c->symCount - 1; i >= 0; i--) {
+  for (i = rio_hashBefore(c, c->symCount, hash); i >= 0; i = rio_hashBefore(c, i, hash)) {
     rio_Symbol *y = &c->syms[i];
     if (y->kind != rio_SymKind_method && (y->module == c->curModule || !y->module) && rio_nameIs(vm, y->name, y->nameLen, s, n))
       return i;
@@ -82,13 +114,14 @@ int rio_lookup(rio_Vm *vm, const char *s, int n) {
 /* an exported name of module m */
 int rio_lookupExport(rio_Vm *vm, int module, const char *s, int n) {
   rio_Compiler *c = vm->compiler;
+  uint8_t hash = rio_nameHash(s, n);
   int i;
   if (!module) { /* core.name: a builtin, even one a program's own name hides */
-    for (i = c->coreSymCount - 1; i >= 0; i--)
+    for (i = rio_hashBefore(c, c->coreSymCount, hash); i >= 0; i = rio_hashBefore(c, i, hash))
       if (c->syms[i].kind != rio_SymKind_method && rio_nameIs(vm, c->syms[i].name, c->syms[i].nameLen, s, n)) return i;
     return -1;
   }
-  for (i = c->symCount - 1; i >= 0; i--) {
+  for (i = rio_hashBefore(c, c->symCount, hash); i >= 0; i = rio_hashBefore(c, i, hash)) {
     rio_Symbol *y = &c->syms[i];
     if (y->module == module && y->exported && y->kind != rio_SymKind_method && rio_nameIs(vm, y->name, y->nameLen, s, n))
       return i;
@@ -99,8 +132,9 @@ int rio_lookupExport(rio_Vm *vm, int module, const char *s, int n) {
 /* a method of type t: this module's own, or an exported one (exported methods travel with their type) */
 int rio_lookupMethod(rio_Vm *vm, int type, const char *s, int n) {
   rio_Compiler *c = vm->compiler;
+  uint8_t hash = rio_nameHash(s, n);
   int i;
-  for (i = c->symCount - 1; i >= 0; i--) {
+  for (i = rio_hashBefore(c, c->symCount, hash); i >= 0; i = rio_hashBefore(c, i, hash)) {
     rio_Symbol *y = &c->syms[i];
     if (y->kind == rio_SymKind_method && y->type == type && (y->module == c->curModule || y->exported) &&
         rio_nameIs(vm, y->name, y->nameLen, s, n))
