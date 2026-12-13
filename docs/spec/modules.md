@@ -41,14 +41,11 @@ log(geo.sq(2.0))  # error: not exported by that module
 ## Classes
 
 A class is a struct its module keeps the inside of. `Name :: class` declares one as `struct` would,
-fields, methods and all, and inside its module it is just that. From other modules, two things
-differ:
-
-- **Its fields are private** unless marked `*`, as top-level names are: another module reads and sets
-  only those (`a field of another module's class, not exported`), with `.`, destructuring or
-  `offsetOf`.
-- **Only its module makes one** with a literal, `Box{...}` or `{...}` (`only its module makes a Box`).
-  Other modules get one from its procs, or hold its zero.
+fields, methods and all, and inside its module it is just that. From other modules, its fields are
+private unless marked `*`, as top-level names are: another module reads and sets only those, with `.`,
+in a literal, or by destructuring, and names only those in `offsetOf` (`a field of another module's
+class, not exported (marked *)`). A literal there, `Box{w = 1}` or `{w = 1}`, sets fields marked `*`
+and starts the rest at zero.
 
 Otherwise it's a value, as a struct is: other modules declare one (`b: shapes.Box`, a field, an
 element: its zero), copy it, pass and return it, keep it in unions and generic structs, and call its
@@ -64,7 +61,7 @@ box* :: proc(w, h: Int) -> Box
   return {w, h, scale = 2}
 end
 Box.area* :: proc() -> Int
-  return self.w * self.h * self.scale
+  return self.w * self.h * max(self.scale, 1)
 end
 ```
 
@@ -74,11 +71,12 @@ b := shapes.box(2, 3)
 c: shapes.Box                    # its zero
 c = b
 c.w = 10
-log(b.area(), c.area(), c.w)
+d := shapes.Box{w = 4, h = 5}    # its scale starts at 0
+log(b.area(), c.area(), c.w, d.area())
 ```
 
 ```output
-12 60 10
+12 60 10 20
 ```
 
 ```rio file=shapes.rio
@@ -103,8 +101,18 @@ end
 
 ```rio
 import .shapes
-b := shapes.Box{w = 1, h = 1}  # error: only its module makes a Box
+b := shapes.Box{w = 1, scale = 2}  # error: a field of another module's class, not exported
 ```
+
+**A class's zero is a valid instance.** Any module can declare one, or make one with a literal that
+leaves its private fields at zero, so its methods must take each private field's zero to mean "not started"
+or "empty": a count of 0, a slice with nothing in it, a state of nothing loaded. Above, `area` reads a
+`scale` of 0 as 1. A method that needs more than that starts it when it finds it zero, or reports the
+instance empty.
+
+**A struct can become a class** without breaking the modules that use it, when every field it had is
+marked `*` and only fields added with it are private: other modules read and set its old fields, write
+literals of them (the new ones starting at zero), destructure them and take their `offsetOf` as before.
 
 A struct's fields are all public, so `*` on one is an error: a struct is data, a class keeps its own.
 

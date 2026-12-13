@@ -218,6 +218,7 @@ int main(void) {
   exact("locks.|", "Lock:t:class");
   exact("lk.|", "open:f:Bool try:m:proc(Int) -> Bool"); /* (another module's class: its exported fields) */
   exact("k := locks.Lock{|", "open:f:Bool");
+  exact("k: locks.Lock = {open = true, |", "");  /* (its fields marked *, in a literal outside: just those) */
   exact("f :: proc(s: Safe)\n  s.|", "code:f:Int"); /* (its own: all of them) */
   has("core.|", "log:p sqrt:p true:c !Point: !shapes:");
 

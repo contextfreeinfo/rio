@@ -587,7 +587,6 @@ int rio_builderViewOf(rio_Vm *vm, int elem);
 int rio_findField(rio_Vm *vm, const rio_Type *type, const char *s, int n);
 int rio_fieldHidden(rio_Vm *vm, const rio_Type *type, int i);
 extern const char rio_msgHiddenField[];
-void rio_classMade(rio_Vm *vm, int type);
 int rio_load(rio_Vm *vm, const char *key, int kind, rio_Source *s);
 /* text written out (out: into it, up to cap), or compared (want: with it, cap bytes) */
 typedef struct {

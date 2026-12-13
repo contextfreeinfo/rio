@@ -729,8 +729,8 @@ int rio_maybeOf(rio_Vm *vm, int t) {
    Int(n) (unsigned) or Int(-n) (signed), n 1 to 31, Bool(1), or an enum's E(n) (n bits enough for all its
    values), takes the next n bits of the word the bitfields before it started, from its low bits, or a
    word of its own when they don't fit (never crossing words); any other field starts a new word.
-   Name :: class is the same but for its module's rules: its fields are private unless marked *, and only
-   its module makes one with a literal (docs/spec/modules.md#classes). */
+   Name :: class is the same but for its module's rules: its fields are private unless marked *, so other
+   modules name only those, in a literal too (docs/spec/modules.md#classes). */
 void rio_structDef(rio_Vm *vm, const char *name, int nameLen, int isClass) {
   rio_Compiler *c = vm->compiler;
   int index, offset = 0, bitWord = 0, bitUsed = 32; /* (the word bitfields are filling, and its bits taken) */

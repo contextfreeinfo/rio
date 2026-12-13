@@ -607,6 +607,7 @@ static int rio_literalElem(rio_Vm *vm, const rio_PendingOp *lit) { return lit->o
 static void rio_setField(rio_Vm *vm, rio_PendingOp *lit, const char *name, int n) {
   int i = rio_findField(vm, rio_type(vm, lit->b), name, n);
   if (i < 0) rio_FAIL(, "no such field");
+  if (rio_fieldHidden(vm, rio_type(vm, lit->b), i)) rio_FAIL(, rio_msgHiddenField); /* (another module's class: only its fields marked *) */
   if (i < 64 && (lit->fieldsSet >> i & 1)) rio_FAIL(, "field set twice");
   if (i < 64) lit->fieldsSet |= (uint64_t)1 << i;
   lit->a = i;
@@ -1920,8 +1921,6 @@ static int rio_parseOperator(rio_Vm *vm, rio_ExprState *x) {
     k = rio_type(vm, type.type)->kind;
     isArray = k == rio_TypeKind_array || k == rio_TypeKind_builder;
     if (type.kind != rio_ExprKind_type || (k != rio_TypeKind_struct && !isArray)) return rio_Expect_done;
-    rio_classMade(vm, type.type);
-    if (rio_failed(vm)) return rio_Expect_failed;
     c->valueCount--;
     rio_openLiteral(vm);
     o = rio_pushOp(vm, rio_Pending_literal, 0, isArray);

@@ -83,9 +83,9 @@ log(s.pos.x, s.hp, s.tag.len())
 0.0 0 4
 ```
 
-A class (`Name :: class`) is a struct whose fields its module keeps to itself, unless marked `*`, and
-which only its module makes with a literal: see [classes](modules.md#classes). In every other way it's
-a struct: a value, copied, with methods.
+A class (`Name :: class`) is a struct whose fields its module keeps to itself, unless marked `*`: other
+modules name only those, in a literal too. See [classes](modules.md#classes). In every other way it's a
+struct: a value, copied, with methods.
 
 ### Bitfields
 
