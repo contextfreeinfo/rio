@@ -256,19 +256,11 @@ int rio_beginProcAt(rio_Vm *vm, int at, const char *name, int nameLen, int recei
   rio_Block *b;
   int index = at >= 0 ? at : vm->procCount++, skip = rio_uncalled(vm, index) ? rio_NONE : rio_emit(vm, rio_Op_jmp, 0, 0, rio_NONE);
   p = &c->procDefs[index];
+  memset(p, 0, sizeof *p); /* (made whole: its table's memory may be stale, as rio_newField says) */
   p->firstParam = (uint16_t)c->paramCount;
-  p->paramCount = 0;
-  p->defined = 0;
   p->resultType = rio_TypeId_void;
-  p->resultAt = 0;
-  p->bigBytes = 0;
-  p->shared = 0;
   p->bigTop = vm->top;
-  p->callsValues = p->usedAsValue = p->changesParams = p->packed = p->wantsNative = 0;
-  p->optional = 0;
   c->byAddrRefCount = c->roomCount = 0;
-  p->typeParams = p->viewTypes = 0;
-  p->selfType = 0;
   p->isStatic = (uint8_t)isStatic;
   rio_addSymbol(vm, name, nameLen, receiver < 0 ? rio_SymKind_proc : rio_SymKind_method, receiver < 0 ? 0 : receiver, index);
   if (isStatic) receiver = -1; /* (no self) */
@@ -673,8 +665,6 @@ static rio_Field *rio_addField(rio_Vm *vm, const char *name, int nameLen, int ty
   f->nameLen = (uint16_t)nameLen;
   f->type = (uint16_t)type;
   f->offset = (uint16_t)offset;
-  f->bitAt = 0;
-  f->bits = 0;
   return f;
 }
 

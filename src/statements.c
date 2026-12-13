@@ -12,15 +12,13 @@ rio_Block *rio_pushBlock(rio_Vm *vm, int kind) {
   if (c->blockCount >= (int)c->limits.blocks) rio_FAIL_FULL(&c->blocks[0], rio_Table_blocks, "blocks nested too deep");
   b = &c->blocks[c->blockCount++];
   if ((uint32_t)c->blockCount > c->high.blocks) c->high.blocks = (uint32_t)c->blockCount;
+  memset(b, 0, sizeof *b); /* (made whole: its table's memory may be stale, as rio_newField says) */
   b->kind = (uint8_t)kind;
   b->flow = (uint8_t)((c->unreachable ? rio_Flow_startUnreachable : 0) | rio_Flow_branchesEnd);
   b->symCount = (uint16_t)c->symCount;
   b->nameBytes = (uint16_t)c->nameBytes;
   b->liveSlots = (uint16_t)c->liveSlots;
   b->a = b->b = b->breaks = b->continues = b->condJump = rio_NONE;
-  b->labelLen = 0;
-  b->value = 0;
-  b->knownCount = 0;
   b->knownAfter = 255;
   return b;
 }

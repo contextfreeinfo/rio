@@ -48,6 +48,8 @@ class Gen:
     if k == 8 and self.procs:
       pn, ps = self.r.choice(self.procs)
       return f"{pn}(" + ", ".join(self.iexpr(d + 1) if t == "Int" else self.fexpr(d + 1) for t in ps) + ")"
+    if k == 11:  # a Range or a struct a method returns, read in place; a big global (stored apart from the slots)
+      return self.r.choice([f"rec.span(abs({a}) % 5).{self.r.choice(['first', 'last'])}", f"rec.moved({a}).x", f"big[abs({a}) % 300]"])
     return f"rec.x + {a}"
 
   def offset(self, size):  # a byte offset in buf (16 bytes) for size bytes: mostly in range
@@ -103,6 +105,11 @@ class Gen:
       self.emit(f"u = {self.iexpr()}" if self.r.random() < 0.5 else f"u = Pt{{x = {self.iexpr()}, y = {self.fexpr()}}}")
       self.emit("if u is Pt"); self.depth += 1; self.emit("log(\"pt\", u.x, u.y)"); self.depth -= 1
       self.emit("case u is Int"); self.depth += 1; self.emit("log(\"int\", u)"); self.depth -= 1; self.emit("end")
+    elif k == 10:  # a Range or a struct a method returns, kept; a big global written
+      v = self.name("r")
+      if self.r.random() < 0.4: self.emit(f"{v} := rec.span(abs({self.iexpr()}) % 5)"); self.emit(f"log({v}.first, {v}.last)")
+      elif self.r.random() < 0.5: self.emit(f"{v} := rec.moved({self.iexpr()})"); self.emit(f"log({v}.x, {v}.y)")
+      else: self.emit(f"big[abs({self.iexpr()}) % 300] = {self.iexpr()}")
     elif k == 12:
       self.emit(f"bits.{self.r.choice(['k', 's', 'w', 'n'])} {self.r.choice(['=', '+=', '-=', '*='])} {self.iexpr()}")
     elif k == 13:
@@ -139,7 +146,9 @@ class Gen:
     self.emit("Pt :: struct"); self.emit("  x: Int"); self.emit("  y: Float"); self.emit("end")
     self.emit("PU :: union"); self.emit("  nil"); self.emit("  Pt, Int"); self.emit("end")
     self.emit("Bits :: struct"); self.emit("  k: Int(5)"); self.emit("  s: Int(-7)"); self.emit("  w: Int(16)"); self.emit("  n: Int"); self.emit("end")
-    self.emit("arr: [8]Int"); self.emit("rec: Pt"); self.emit("u: PU"); self.emit("bits: Bits"); self.emit("buf: Blob[16]")
+    self.emit("Pt.span :: proc(n: Int) -> Range do return self.x..<self.x + n")
+    self.emit("Pt.moved :: proc(d: Int) -> Pt do return Pt{x = self.x + d, y = self.y * 0.5}")
+    self.emit("arr: [8]Int"); self.emit("rec: Pt"); self.emit("u: PU"); self.emit("bits: Bits"); self.emit("buf: Blob[16]"); self.emit("big: [300]Int")
     for _ in range(self.r.randrange(4)):
       pn = self.name("p"); ps = [self.r.choice(["Int", "Float"]) for _ in range(self.r.randrange(3))]
       args = [self.name("a") for _ in ps]
@@ -152,7 +161,7 @@ class Gen:
       self.ints, self.floats = outer_i, outer_f
       self.emit("end"); self.procs.append((pn, ps))
     for _ in range(self.r.randrange(4, 14)): self.stmt(6)
-    self.emit("log(arr[0], arr[7], rec.x, rec.y, bits, buf.getInt(0, 32), buf.getInt(12, -32))")
+    self.emit("log(arr[0], arr[7], rec.x, rec.y, bits, buf.getInt(0, 32), buf.getInt(12, -32), big[0], big[299])")
     return "\n".join(self.lines) + "\n"
 
 def run(cmd):

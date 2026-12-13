@@ -977,6 +977,30 @@ int main(void) {
       printf("FAIL a big local, few slots: \"%s\"\n", rio_error(&vm)); fails++; n++;
     } else n++;
   }
+  { /* memory left as a host's last program left it (here all ones): the compiler's tables are carved from it, so
+       each entry must be made whole, not trusted to be zero. A built-in struct's fields (Range's, Format's) once
+       kept a stale bitfield's bits, and r.last read bits of the word (found through Rinc: 2026-12-13) */
+    static const char *src = "Span :: struct\n  a: Int\n  b: Int\nend\n"
+                             "Span.range :: proc(s: Int) -> Range do return self.a + s..<self.b + s\n"
+                             "Span.width :: proc() -> Format do return Format{width = self.b, digits = self.a}\n"
+                             "t := Span{a = 1, b = 3}\nr := t.range(0)\nf := t.width()\nmore := 2..<5\n"
+                             "assert(r.first == 1 and r.last == 2 and t.range(1).last == 3 and more.last == 4)\n"
+                             "assert(f.width == 3 and f.digits == 1 and f.places == 0)\n"
+                             "apply :: proc(g: proc(Int) -> Int, x: Int) -> Int do return g(x)\n"
+                             "twice :: callback proc(x: Int) -> Int do return x * 2\nassert(apply(twice, 4) == 8)\n";
+    static unsigned char scratch[1 << 16];
+    int how;
+    for (how = 0; how < 2; how++, n++) { /* (the compiler in mem, then in a scratch of its own with limits) */
+      rio_Limits l = rio_limitsFor(sizeof scratch);
+      rio_init(&vm, mem, sizeof mem, code, 4096);
+      memset(mem, 0xFF, sizeof mem);
+      memset(scratch, 0xFF, sizeof scratch);
+      if ((how ? rio_compileWith(&vm, src, (uint32_t)strlen(src), scratch, sizeof scratch, &l) : rio_compile(&vm, src, (uint32_t)strlen(src))) ||
+          rio_run(&vm)) {
+        printf("FAIL tables carved from memory not zeroed (%s): \"%s\"\n", how ? "limits" : "in mem", rio_error(&vm)); fails++;
+      }
+    }
+  }
   { /* REPL indenting: open blocks and brackets, minus ends (a string ends with its line) */
     static const struct { const char *src; int want; } ind[] = {
       {"f :: proc()\n", 1}, {"f :: proc()\n  if x\n", 2}, {"f :: proc()\n  if x\n  end\n", 1},

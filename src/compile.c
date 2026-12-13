@@ -332,6 +332,7 @@ void rio_setupCompiler(rio_Vm *vm, int sources) {
       }
       if (c->paramCount >= (int)c->limits.params) rio_FAIL_FULL(, rio_Table_params, "too many params: the host procs' don't fit the compiler's tables (give it more room)");
       c->params[c->paramCount].refType = 0;
+      c->params[c->paramCount].addr = 0;
       c->params[c->paramCount++].type = (uint16_t)t;
       def->paramCount++;
       f->argWords = (uint8_t)(f->argWords + rio_typeWords(vm, t));

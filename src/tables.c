@@ -155,10 +155,14 @@ int rio_genericOf(rio_Vm *vm, int tmpl) {
 
 /* ------------------------------------------------------------------ types */
 
-/* a new field, at the end of the table; -1 if it's full */
+/* a new field, at the end of the table, all zero but its line; -1 if it's full. (A table's memory is as the
+   last compile or program left it: pass one's tables, the survey's records, a host's last program. So each
+   entry is made whole, never trusted to be zero: a built-in struct's field once kept a stale bitfield's
+   bits, and read part of its word) */
 int rio_newField(rio_Vm *vm) {
   rio_Compiler *c = vm->compiler;
   if (c->fieldCount >= (int)c->limits.fields) rio_FAIL_FULL(-1, rio_Table_fields, "too many fields");
+  memset(&c->fields[c->fieldCount], 0, sizeof c->fields[c->fieldCount]);
   c->fields[c->fieldCount].line = (uint16_t)(c->prevLine < 65535 ? c->prevLine : 0); /* (the last token read: its name, or its type, on its line) */
   rio_bitClear(c->staticFields, (uint32_t)c->fieldCount); /* (a field the REPL took back may have left its bits) */
   rio_bitClear(c->exportedFields, (uint32_t)c->fieldCount);
