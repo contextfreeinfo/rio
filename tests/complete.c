@@ -178,6 +178,9 @@ int main(void) {
   exact("line.dir = .|", "north:e:Dir east:e:Dir south:e:Dir west:e:Dir");
   exact("x := Line{dir = .|", "north:e:Dir east:e:Dir south:e:Dir west:e:Dir");
   exact("x := aim(.e|", "east:e:Dir");
+  exact("x := [4]Dir{.|", "north:e:Dir east:e:Dir south:e:Dir west:e:Dir"); /* (an array's literal written out: its element's) */
+  exact("x := [..8]Dir{.north, .|", "north:e:Dir east:e:Dir south:e:Dir west:e:Dir");
+  exact("x := []Point{{x = 1, y = 2}, {|", "x:f:Float y:f:Float");
   exact("x := twice(.|", ""); /* (no enum expected: nothing) */
   has("x := Point{x = |", "position:v !y:"); /* (a field's value: an expression's names) */
   /* x.: fields, then methods, then the built-in ones */

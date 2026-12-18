@@ -531,7 +531,7 @@ static int rio_cplBraceType(rio_Cpl *k, const char *o) {
    a call's argument (its parameter's), a struct literal's name = (that field's), an array literal's
    element */
 static int rio_cplWant(rio_Cpl *k, const char *p) {
-  const char *b = p, *o;
+  const char *b = p, *o, *at;
   int type = 0;
   if (k->nest >= 4) return 0;
   k->nest++;
@@ -561,6 +561,10 @@ static int rio_cplWant(rio_Cpl *k, const char *p) {
         arg += !depth && *q == ',';
       }
       if (from) type = rio_cplArgType(k, rio_cplChain(k, from, o), arg);
+    } else if (o && *o == '{' && o > k->text && rio_cplWordChar(o[-1]) && (at = rio_cplChainStart(k->text, o)) != 0 &&
+               at > k->text && at[-1] == ']') { /* [4]T{, [..8]T{, []T{: an array's literal, written out: T's */
+      rio_CplIs r = rio_cplChain(k, at, o);
+      if (r.is == rio_Is_type) type = r.type;
     } else if (o && *o == '{') { /* an array's (or builder's) literal: its element's */
       int lt = rio_cplBraceType(k, o);
       rio_Type *ty = lt ? rio_type(k->vm, lt) : 0;

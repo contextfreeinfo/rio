@@ -203,6 +203,9 @@ In this order:
   constants are): either is two built-in constants, as `true` and `false` are (src/compile.c), a line of
   the spec and a test, under 50 bytes of code.
 
+- **A `dbg` for logging an expression with its text (the user, 2026-12-18):** as Rust's `dbg!`: `dbg(x + 1)`
+  logs `x + 1 = 5` and gives the value, so it drops into an expression. The compiler has the source text.
+
 ## Leaning yes
 
 - **Switch procs on unions (the user, 2026-12-12; later):** `Shape.area* :: switch proc() -> Float` makes

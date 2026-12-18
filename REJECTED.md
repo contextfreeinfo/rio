@@ -4,6 +4,9 @@ Ideas that Rio has turned down, with the reasons, so they needn't be argued agai
 other languages have and people may expect. What's still open is in [ROADMAP.md](ROADMAP.md).
 
 - **`**`:** `pow` covers Floats.
+- **Every builder sized at run time (2026-12-18):** `[..N]T` keeps its capacity in its type, its elements
+  inline (in a struct, a global), as `[N]T` does; `[..]T` is the view of any of them, as `[]T` is of
+  arrays. A capacity word in each builder would cost RAM and blur where the bytes live from how they're used.
 - **Coroutines:** each needs a saved frame, which costs memory and is hard to specify.
 - **Traits and constraints on generics.**
 - **Ordering arrays (`<`):** arrays do arithmetic element by element, so `p < size` reads as a bounds

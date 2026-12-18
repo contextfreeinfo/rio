@@ -44,6 +44,7 @@ log(b[0], b[1], "hi"[1])
 - A **slice** `[]T` views some elements of an array (2 words: where they start, how many).
 - A **builder** `[..N]T` holds up to N elements, and knows how many it has (a length word, then N
   elements). New builders are empty, unless made from a literal.
+  TODO Should we combine builders into builder views such that the max is always dynamic, even when a constant is given?
 - A **builder view** `[..]T` views a builder, or any array, as a builder (3 words: where the length
   lives, where the elements start, the capacity). Pushing through a builder view changes the length it
   views.
@@ -110,6 +111,8 @@ raw: Blob[8]
 raw.pack(0, h)
 log(raw[0], raw.getInt(2, 16))
 ```
+
+TODO If all other type params use square brackets, should we change to `Int[4]` for bit sizes also?
 
 ```output
 Header{kind = 3, level = -3, flags = 0, size = 4464, count = 0} 4465
