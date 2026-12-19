@@ -689,7 +689,7 @@ log(t.values[find(&t, &three)], t)
 ```
 
 ```output
-three {keys = [7, 3], values = ["seven", "three"], eq = proc}
+three {keys = {7, 3}, values = {"seven", "three"}, eq = proc}
 ```
 ### The ideas behind them
 

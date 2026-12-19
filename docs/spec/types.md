@@ -298,7 +298,7 @@ at 2
 nil
 Enemy{hp = 0, target = nil}
 Point{x = 3, y = 4}
-[nil, 5, nil]
+{nil, 5, nil}
 ```
 
 Prefixes nest, innermost last: `?[]?Int` is a maybe slice of maybe `Int`s. A `?T` can't be used as a

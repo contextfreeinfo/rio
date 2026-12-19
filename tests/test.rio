@@ -369,7 +369,7 @@ end
 prP := PrPoint{x = 1, y = -2}
 check(prOut.print(prP) and prSays("PrPoint{x = 1, y = -2}"), "print a struct")
 prXs := [4]Int{1, 2, 3, 4}
-check(prOut.print(prXs, " ", prXs[1..<3]) and prSays("[1, 2, 3, 4] [2, 3]"), "print an array and a slice")
+check(prOut.print(prXs, " ", prXs[1..<3]) and prSays("{1, 2, 3, 4} {2, 3}"), "print an array and a slice")
 prS: PrShape
 check(prOut.print(prS) and prSays("nil"), "print a union holding nil")
 prS = PrBox{w = 2.5, h = 3}
@@ -377,18 +377,18 @@ check(prOut.print(prS) and prSays("PrBox{w = 2.5, h = 3.0}"), "print a union by 
 prT := PrThing{name = "say \"hi\"\n", at = prP, dir = PrDir.east, tags = {7, 8, 9}, ok = true}
 prT.label[0] = 65
 check(
-  prOut.print(prT) and prSays("PrThing{name = \"say \\\"hi\\\"\\n\", at = PrPoint{x = 1, y = -2}, dir = east, tags = [7, 8, 9], ok = true, label = \"A\\0\"}"),
+  prOut.print(prT) and prSays("PrThing{name = \"say \\\"hi\\\"\\n\", at = PrPoint{x = 1, y = -2}, dir = east, tags = {7, 8, 9}, ok = true, label = \"A\\0\"}"),
   "print a struct of structs, enums, arrays and text (quoted inside a value)",
 )
 prNs: [..8]Int
-check(prNs.push(10) and prNs.push(20) and prOut.print(prNs, " ", prNs[]) and prSays("[10, 20] [10, 20]"), "print a builder, and its view")
+check(prNs.push(10) and prNs.push(20) and prOut.print(prNs, " ", prNs[]) and prSays("{10, 20} {10, 20}"), "print a builder, and its view")
 prBig: [50]Int
 check(prOut.print(prBig) and prOut.len() == 150, "print writes all of a long array (no cut, unlike log)")
 prOut.clear()
 prTiny: Blob[..12]
 check(not prTiny.print("ab", prP) and prTiny.len() == 0, "print of a value that doesn't fit: none of it")
 prWs := [2]String{"one", "two"}
-check(prOut.print(prWs) and prSays("[\"one\", \"two\"]"), "strings inside an array are quoted")
+check(prOut.print(prWs) and prSays("{\"one\", \"two\"}"), "strings inside an array are quoted")
 
 # format: its settings first, for all the values after them
 check(prOut.format({width = 5}, 42, " ", -7) and prSays("   42    -7"), "format: width pads numbers, not text")
@@ -400,7 +400,7 @@ check(prOut.format({places = 2}, 3.14159, " ", -0.5, " ", 2.0) and prSays("3.14 
 check(prOut.format({places = 1, digits = 2, width = 6}, 1.25) and prSays("  01.3"), "format: places, digits and width together")
 check(prOut.format({digits = 3}, 1.5) and prSays("001.5"), "format: digits without places")
 check(prOut.format({textWidth = 6}, PrDir.east) and prSays("  east"), "format: an enum's name is text")
-check(prOut.format({digits = 2}, prP, " ", prXs[0..<2]) and prSays("PrPoint{x = 01, y = -02} [01, 02]"), "format: inside structs and slices too")
+check(prOut.format({digits = 2}, prP, " ", prXs[0..<2]) and prSays("PrPoint{x = 01, y = -02} {01, 02}"), "format: inside structs and slices too")
 fmtHex := Format{width = 4, digits = 4, base = 16}
 check(prOut.format(fmtHex, 48879, 10) and prSays("beef000a"), "format: settings in a variable")
 check(

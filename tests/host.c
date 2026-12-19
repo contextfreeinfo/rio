@@ -409,8 +409,8 @@ int main(int argc, char **argv) {
      "  hst.count(&n)\n  hst.count(&n)\n  return ps[2].y * 1000 + o.at.y * 10 + n\nend\nlog(f())\n", "2067\n");
   BAD("import hst\np: hst.Pos\nhst.fill(p, 1)\n", 0, 3, "this parameter is a reference: pass &x");
   BAD("import hst\nn := 1\nhst.fill(&n, 1)\n", 0, 3, "type mismatch");
-  OK("import hst\ns: [2]Int = {1, 2}\nss: [3][2]Int\nhst.grow(&s, 3)\nhst.grow(&ss[1], 5)\nlog(s, ss[1])\n", "[4, 5] [5, 5]\n"); /* (&[2]Int: &(ii)) */
-  OK("import hst\ns: [2]Int\nlog(hst.measure(5, &s), s, hst.measure(6))\n", "10 [5, 6] 12\n"); /* (optional: left out, nothing written) */
+  OK("import hst\ns: [2]Int = {1, 2}\nss: [3][2]Int\nhst.grow(&s, 3)\nhst.grow(&ss[1], 5)\nlog(s, ss[1])\n", "{4, 5} {5, 5}\n"); /* (&[2]Int: &(ii)) */
+  OK("import hst\ns: [2]Int\nlog(hst.measure(5, &s), s, hst.measure(6))\n", "10 {5, 6} 12\n"); /* (optional: left out, nothing written) */
   BAD("import hst\ns: [2]Int\nhst.grow(s, 1)\n", 0, 3, "this parameter is a reference: pass &x");
   BAD("import hst\ns: [3]Int\nhst.grow(&s, 1)\n", 0, 3, "type mismatch");
   BAD("import hsr\n", "hsr.rio", 1, "doesn't match the host's hsr.f: proc(&Int)");
@@ -422,7 +422,7 @@ int main(int argc, char **argv) {
   OK("import hst\nat := hst.Pos.at\nlog(hst.Pos.at(3, 4), at(5, 6).y)\n", "Pos{x = 3, y = 4} 6\n"); /* (a static host proc: the host's Pos_at) */
   OK("import hst\np: [2]Int = {1, 2}\nps := [2][2]Int{{9, 9}, {3, 4}}\nf := [2]Float{1.5, 2.5}\nlog(hst.box(p, ps[1], 5), hst.box({6, 7}, p + 1, 0), hst.mid(f, 2), hst.mid({1, 2}, 0.5))\n",
      "12345 67230 8.0 1.5\n"); /* (points and sizes: their words, as the host's i i) */
-  OK("import hst\ns := hst.span(2, 3)\nlog(s, s.y, hst.box(hst.span(1, 1), s * 2, 1), hst.span(4, 5) + 1)\n", "[5, 6] 6 22121 [10, 21]\n"); /* (and back) */
+  OK("import hst\ns := hst.span(2, 3)\nlog(s, s.y, hst.box(hst.span(1, 1), s * 2, 1), hst.span(4, 5) + 1)\n", "{5, 6} 6 22121 {10, 21}\n"); /* (and back) */
   BAD("import hst\nlog(hst.box({1, 2, 3}, {3, 4}, 5))\n", 0, 2, "more values than the array holds");
   BAD("P :: struct\n  x: Int\nend\nP.make :: static host proc() -> P\n", 0, 4, "the host has no proc for this: a static host proc Type.name is the host's Type_name");
   OK("import hst\nf :: proc(n: Int) -> Int\n  s := 0\n  for i in 0..<n\n    p := hst.where(i, hst.where(1).y)\n    s += p.y\n    v := hst.find(i)\n    if v is Int\n      s += v * 100\n    end\n  end\n  return s\nend\nlog(f(3))\n",

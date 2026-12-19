@@ -134,7 +134,7 @@ static int rio_holdsOk(const uint8_t *M, uint32_t d, uint32_t p) {              
   default: return 1;                                                                                     \
   }                                                                                                      \
 }                                                                                                        \
-/* n elements of descriptor d's element type from address at: text, or [a, b, ...] */                    \
+/* n elements of descriptor d's element type from address at: text, or {a, b, ...}, as source writes them */                    \
 static void rio_printElements(const uint8_t *M, rio_Out *o, uint32_t d, uint32_t at, uint32_t n, int depth) { \
   uint32_t k = rio_printWord(M, d * 4), array = (k & 255) == rio_Print_array, i, shown;                  \
   uint32_t size = rio_printWord(M, (d + 1 + array) * 4), e = rio_printWord(M, (d + 2 + array) * 4);       \
@@ -146,13 +146,13 @@ static void rio_printElements(const uint8_t *M, rio_Out *o, uint32_t d, uint32_t
     return;                                                                                              \
   }                                                                                                      \
   shown = o->capped && n > rio_Print_shown ? rio_Print_shown : n;                                         \
-  rio_outBytes(o, "[", 1);                                                                               \
+  rio_outBytes(o, "{", 1);                                                                               \
   for (i = 0; i < shown && !o->full; i++) {                                                              \
     if (i) rio_outBytes(o, ", ", 2);                                                                     \
     rio_printAt(M, o, e, at + i * size, depth + 1);                                                      \
   }                                                                                                      \
   if (shown < n) { rio_outBytes(o, ", ... ", 6); rio_outInt(o, (int32_t)(n - shown)); rio_outBytes(o, " more", 5); } \
-  rio_outBytes(o, "]", 1);                                                                               \
+  rio_outBytes(o, "}", 1);                                                                               \
 }                                                                                                        \
 /* the value at address p, of descriptor d */                                                            \
 static void rio_printAt(const uint8_t *M, rio_Out *o, uint32_t d, uint32_t p, int depth) {               \

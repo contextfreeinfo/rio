@@ -66,9 +66,12 @@ log(big)
 
 ```output
 Point{x = 1, y = 2} nil
-Point{x = 3, y = 4} ["Ann", "Bo"] ["Bo"]
-[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ... 30 more]
+Point{x = 3, y = 4} {"Ann", "Bo"} {"Bo"}
+{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ... 30 more}
 ```
+
+Each shows as the source writes it: a struct with its name and fields, an array, slice or builder its
+elements in braces (a long one's first ten, then how many more), a `String` inside one quoted.
 
 Bytes that aren't printable text show as escapes in a log (but `print` keeps them as they are):
 
@@ -162,7 +165,7 @@ log(clamp(15, 0, 10), clamp(-2.5, 0, 1), clamp([2]Float{-1, 7}, 0, 5))
 
 ```output
 4.0 -3.0 3.0 -3.0 3 2.0 1024.0
-10 0.0 [0.0, 5.0]
+10 0.0 {0.0, 5.0}
 ```
 
 ## Random
@@ -204,7 +207,7 @@ log(cards, r.weighted(weights[]), r.chance(0.5))
 ```output
 2 4 3
 -485958568 -485958568
-[5, 4, 3, 1, 2] 2 true
+{5, 4, 3, 1, 2} 2 true
 ```
 
 ## assert
@@ -328,7 +331,7 @@ log(b[])
 
 ```output
    7:  42 hp    true  03.1 -00.3 beef 000a ffffffff
-[001, 020, 300]Format{width = 0, digits = 0, places = 0, base = 10, textWidth = 0}
+{001, 020, 300}Format{width = 0, digits = 0, places = 0, base = 10, textWidth = 0}
 ```
 
 `base` writes an `Int`'s 32 bits, so a negative one has no `-` (`-1` is `ffffffff`). It's ignored for

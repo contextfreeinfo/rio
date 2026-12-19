@@ -253,7 +253,7 @@ log(xs[n - 1..<n + 1], xs[n..])
 
 ```output
 3 10 el lo he el 5
-[10, 20] [20, 30, 40]
+{10, 20} {20, 30, 40}
 ```
 
 ```rio
@@ -277,7 +277,7 @@ log(xs[end], xs[end - 2..=end], s[end], s[..<end])
 ```
 
 ```output
-50 [30, 40, 50] 111 hell
+50 {30, 40, 50} 111 hell
 ```
 
 An array indexed by an enum takes the enum's values as indexes, and as slice bounds:
@@ -568,7 +568,7 @@ log(p, abs(Point{-1.5, 2}), round(p + {0.5, 0}), p.toInt(), [3]Int{1, -2, 3}.toF
 ```
 
 ```output
-[10.0, 0.0] [1.5, 2.0] [11.0, 0.0] [10, 0] [1.0, -2.0, 3.0]
+{10.0, 0.0} {1.5, 2.0} {11.0, 0.0} {10, 0} {1.0, -2.0, 3.0}
 ```
 
 ## References

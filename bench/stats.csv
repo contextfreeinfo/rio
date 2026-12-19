@@ -108,3 +108,4 @@ date,commit,machine,arm_vm,arm_compiler,src_lines,rio_exe,compile_ms,test_img,ca
 2026-12-13,6e99dc3,puddle,42140,269155,22553,519168,45.4,84960,0.619,0.007,0.921,0.007,0.534,0.013,0.535,0.111,18892,3661,"backfilled: Allow class literals outside module"
 2026-12-13,2b6c994,puddle,42140,269227,22546,519168,45.2,84960,0.645,0.002,0.405,0.002,0.275,0.006,0.577,0.125,18885,3661,"backfilled: Clear table memory before use"
 2026-12-19,8673b20+,puddle,42140,270431,22600,521728,,,,,,,,,,,18939,3661,"dbg; Int[n] bitfields"
+2026-12-19,293dfeb+,puddle,42132,270431,22600,521728,,,,,,,,,,,18939,3661,"arrays log in braces"
