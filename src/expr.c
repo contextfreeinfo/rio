@@ -988,6 +988,11 @@ static void rio_argDone(rio_Vm *vm, rio_PendingOp *m) {
       rio_FAIL(, vm->ffi[m->b].sig[c->params[f->firstParam + m->argCount].addr] == 'E' ? "this host proc takes an enum: declare it, in its module's source, to say which"
                                                                                    : "this host proc takes a struct: declare it, in its module's source, to say which");
     rio_coerce(vm, &e, type);
+    if (rio_bitGet(c->staticParams, (uint32_t)(f->firstParam + m->argCount))) { /* (the host keeps it: a view that lasts, then) */
+      rio_slotMarks(vm, &e);
+      if (rio_isLocalView(vm, &e) || e.fromParam)
+        rio_FAIL(, "this proc keeps it (a static parameter): give it a view that lasts, a literal's, a constant's or a global's, not a local's or a parameter's");
+    }
     if (rio_type(vm, type)->kind == rio_TypeKind_struct) {
       if (e.type != type) rio_FAIL(, "type mismatch");
       rio_ffiStructArg(vm, m, &e, type);

@@ -336,7 +336,8 @@ Marked `static`, a signature or a struct says that's all it takes, or all it giv
 keep what it's given. Each use is checked against the claim, never against what a body happens to do:
 
 - **A parameter,** `s: static String`: each call must pass a view that lasts, and the proc may keep
-  it. A static parameter passed on lasts too.
+  it. A static parameter passed on lasts too. A host proc's may be static as well (`keep :: host
+  proc(xs: static []Int)`): the host keeps the view, so a call is checked the same way.
 - **A result,** `-> static String`: the proc returns only views that last, so a caller may keep the
   result whatever it passed in.
 - **A field,** `name: static String`: only views that last are stored there, so what's read from it

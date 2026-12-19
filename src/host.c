@@ -307,6 +307,8 @@ static void rio_declareHostProc(rio_Vm *vm, const char *name, int nameLen, int i
     if (p.refType) p.refType = (uint16_t)type; /* (and type stays the address word) */
     else p.type = (uint16_t)type;
     c->params[def->firstParam + j] = p;
+    if (c->hostStatics >> j & 1) rio_bitSet(c->staticParams, (uint32_t)(def->firstParam + j)); /* (name: static T: the host
+                                                                                   keeps it, so a call gives a view that lasts) */
   }
   if (spread) def->paramCount = (uint16_t)ty->fieldCount;
   def->resultType = (uint16_t)ty->elem;
@@ -331,6 +333,8 @@ void rio_ffiProcValue(rio_Vm *vm, rio_Expr *e, int type) {
   for (i = 0; i < def->paramCount; i++) {
     rio_Param *p = &c->params[def->firstParam + i];
     if (p->refType) rio_FAIL(, "a proc with & parameters can't be a value");
+    if (rio_bitGet(c->staticParams, (uint32_t)(def->firstParam + i)))
+      rio_FAIL(, "a proc that keeps what's passed (static) can't be a proc value yet: a call through it wouldn't check");
     if (p->type == rio_TypeId_void) rio_FAIL(, "this host proc takes a struct: declare it, in its module's source, to say which");
     params[i] = p->type;
   }
@@ -555,10 +559,11 @@ void rio_hostDecl(rio_Vm *vm, const char *name, int nameLen, int receiver, int l
     return;
   }
   if (c->tok.kind != rio_Tok_proc) rio_FAIL(, "'proc' or 'struct' expected after host");
-  c->hostType = 1;
+  c->hostType = 1; c->hostStatics = 0;
   procType = rio_parseType(vm); /* a proc type, as for proc values: proc(x: Int) -> Int (and &T parameters) */
   c->hostType = 0;
   if (rio_failed(vm)) return;
+  if (c->hostStatics && (isStatic || receiver >= 0)) rio_FAIL(, "static parameters are a module's host procs' (it keeps what's passed), not a method's");
   if (isStatic) {
     if (receiver < 0) rio_FAIL(, "static is for a proc on a type");
     rio_declareStaticHost(vm, name, nameLen, receiver, procType, exporting, line, col);

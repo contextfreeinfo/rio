@@ -72,7 +72,7 @@ int rio_parseType(rio_Vm *vm) {
   c->namingType = 0;
   rio_expect(vm, '(', "'(' expected");
   while (c->tok.kind != ')' && !rio_failed(vm)) {
-    int names = rio_paramNames(vm), t, j, opt = 0; /* a, b: T, c?: T, or just T */
+    int names = rio_paramNames(vm), t, j, opt = 0, kept; /* a, b: T, c?: T, or just T */
     if (n >= 16) rio_FAIL(0, "too many parameters"); /* (a proc type's: 16 at most, whatever the tables) */
     for (j = 0; j < names; j++) { /* (each name, a ? if it's optional, and the , or : after it) */
       rio_next(vm);
@@ -82,10 +82,14 @@ int rio_parseType(rio_Vm *vm) {
       }
       rio_next(vm);
     }
+    kept = c->hostType && names && rio_tokIs(vm, "static", 6) && c->peek.kind != ',' && c->peek.kind != ')'; /* (a host proc's
+                                                                         name: static T: it keeps what's passed) */
+    if (kept) rio_next(vm);
     if ((ref = c->tok.kind == '&')) rio_next(vm);
     if (c->tok.kind == rio_Tok_proc) rio_FAIL_AT_TOKEN(0, "a proc type can't take or return procs");
     t = rio_parseValueType(vm);
     for (j = 0; j < (names ? names : 1); j++) {
+      if (kept && n < 32) c->hostStatics |= 1u << n;
       if (n >= 16) rio_FAIL(0, "too many parameters"); /* (a proc type's: 16 at most, whatever the tables) */
       if (ref && (opt >> j & 1) && !c->hostType) rio_FAIL(0, "a & parameter can't be optional: it needs a place");
       refs |= ref << n;

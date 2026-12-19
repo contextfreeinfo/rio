@@ -37,6 +37,8 @@ static const char *files[][2] = {
   {"hse", "E* :: enum\n  b, a\nend\nf* :: host proc(e: E)\n"},
   {"hsq", "P* :: struct\n  b: Int\nend\nf* :: host proc(n: Int) -> P\n"},
   {"hsv2", "P* :: struct\n  s: String\nend\nf* :: host proc(n: Int) -> P\n"},
+  /* host procs that keep what's passed (static): a view that lasts, then */
+  {"hkeep", "keep* :: host proc(s: static String)\nkeepAll* :: host proc(n: Int, xs: static []Int)\n"},
 };
 static int loader(void *ud, const char *path, int kind, rio_Source *o) {
   size_t i; (void)ud;
@@ -163,6 +165,8 @@ static void t(const char *auto_, const char *src, const char *printed, int kind,
   rio_addFfi(&vm, "hse.f", "Enum{a,b}", nothing);
   rio_addFfi(&vm, "hsw.f", "{a:Int,b:Int}", nothing);
   rio_addFfi(&vm, "hsv.f", "{a:Int}", nothing); /* (no source: a module made from it can't say which struct) */
+  rio_addFfi(&vm, "hkeep.keep", "s", nothing);
+  rio_addFfi(&vm, "hkeep.keepAll", "i[i]", nothing);
   if (auto_) rio_autoImport(&vm, auto_);
   if (!rio_compile(&vm, src, (uint32_t)strlen(src))) rio_run(&vm);
   e = rio_errorInfo(&vm);
@@ -369,6 +373,12 @@ int main(int argc, char **argv) {
   if (cleared != 1) { printf("FAIL: hsb.cls(true) got %d\n", cleared); fails++; }
   OK("import hopt\nlog(hopt.add(5), hopt.add(5, 2))\nhopt.cls()\n", "5 7\n"); /* optional, as declared: left out, zero */
   if (cleared != 0) { printf("FAIL: hopt.cls() got %d\n", cleared); fails++; }
+  /* a host proc's static parameter: it keeps what's passed, so a call gives a literal's, a constant's or a global's view */
+  OK("import hkeep\ng := \"hi\"\nxs := [2]Int{1, 2}\nhkeep.keep(g)\nhkeep.keep(\"lit\")\nhkeep.keepAll(1, xs[])\nf :: proc() do hkeep.keepAll(2, xs[])\nf()\nlog(1)\n", "1\n");
+  BAD("import hkeep\nf :: proc()\n  b: Blob[4]\n  hkeep.keep(b[].asString())\nend\n", 0, 4, "a static parameter");
+  BAD("import hkeep\nf :: proc()\n  xs: [2]Int\n  hkeep.keepAll(1, xs[])\nend\n", 0, 4, "a static parameter");
+  BAD("import hkeep\nf :: proc(t: String) do hkeep.keep(t)\n", 0, 2, "a static parameter");
+  BAD("import hkeep\np: proc(s: String) = hkeep.keep\n", 0, 2, "can't be a proc value");
   OK("import hst\nlog(hst.draw(9))\n", "9: 0 0 0 0 0 0 0  0 0\n90\n"); /* (a struct left out: zeros) */
   { /* a registered source comes back as it went in; one never registered, NULL */
     uint32_t len = 0;

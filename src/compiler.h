@@ -403,6 +403,7 @@ typedef struct rio_Compiler {
   int roomCount;
   int namingType;         /* parsing Name :: ...: a generic proc type may be named, proc[T](...) */
   int hostType;           /* parsing a host proc's type: a & parameter may be optional (left out, the host gets 0s) */
+  uint32_t hostStatics;   /* (and its parameters marked static, by place: name: static T, kept by the host) */
   int hostStatic;         /* in Type.name :: static host proc: a static host proc, the host's Type_name */
   int hostTypeParams;     /* in ([..]T).push :: host proc[T](...): its Ts already stand for types, so [T] is skipped */
   struct {
