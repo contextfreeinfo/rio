@@ -721,7 +721,7 @@ typedef enum {
   rio_Builtin_sqrt, rio_Builtin_sin, rio_Builtin_cos, rio_Builtin_tan, rio_Builtin_asin, rio_Builtin_acos,
   rio_Builtin_atan, rio_Builtin_exp, rio_Builtin_ln, rio_Builtin_floor, rio_Builtin_ceil, rio_Builtin_round,
   rio_Builtin_atan2, rio_Builtin_pow, rio_Builtin_fmod, /* (from here on, two arguments) */
-  rio_Builtin_assert,
+  rio_Builtin_assert, rio_Builtin_dbg,
   /* builder methods */
   rio_Builtin_push, rio_Builtin_pop, rio_Builtin_clear, rio_Builtin_cap, rio_Builtin_remove,
   rio_Builtin_swapRemove, rio_Builtin_pushAll, rio_Builtin_swap, rio_Builtin_format, rio_Builtin_print,

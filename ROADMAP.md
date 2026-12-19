@@ -203,8 +203,10 @@ In this order:
   constants are): either is two built-in constants, as `true` and `false` are (src/compile.c), a line of
   the spec and a test, under 50 bytes of code.
 
-- **A `dbg` for logging an expression with its text (the user, 2026-12-18):** as Rust's `dbg!`: `dbg(x + 1)`
-  logs `x + 1 = 5` and gives the value, so it drops into an expression. The compiler has the source text.
+- Done (2026-12-19): **`dbg`**, logging an expression with its text, as Rust's `dbg!`: `dbg(x + 1)` logs
+  `x + 1 = 5` and is the value, so it drops into an expression; its text from the source (read again when
+  the window's moved on); inside a `log`, an error (log writes as it goes). And bitfields' bits in square
+  brackets, `Int[4]`, `Bool[1]`, `E[2]`, as every other type's size (`Int(4)`: an error saying so).
 
 ## Leaning yes
 

@@ -145,8 +145,8 @@ void rio_hostPutInt(rio_HostText *o, int32_t v) {
 }
 
 /* A type's layout, as a host sees it: what each word is, by name. A struct's is {name:T,...}, with T as
-   C reads it: Int (a Bool's too), Enum{a,b,c} for an enum (its values' names, in order: Enum(n){...} for
-   a bitfield), Int(n) for a bitfield (negative n: signed), Float,
+   C reads it: Int (a Bool's too), Enum{a,b,c} for an enum (its values' names, in order: Enum[n]{...} for
+   a bitfield), Int[n] for a bitfield (negative n: signed), Float,
    String, Blob, []T, [..]T, [N]T, Blob[N], [..N]T, a struct's own layout, Proc, Union{T|...}. A host
    proc's sig has a struct parameter's in braces: a host reads it by its address with this layout, and
    an image made when it had fewer fields at its end still fits (rio_ffiFits). */
@@ -155,10 +155,10 @@ void rio_layoutOf(rio_Vm *vm, int type, int bits, rio_HostText *o) {
   rio_Type *ty = rio_type(vm, type);
   int i, byte = ty->elem == rio_TypeId_byte && ty->kind != rio_TypeKind_struct && ty->kind != rio_TypeKind_union;
   if (ty->kind == rio_TypeKind_enum) { /* its values' names, so a reorder doesn't fit */
-    rio_hostPut(o, bits ? "Enum(" : "Enum{", -1);
+    rio_hostPut(o, bits ? "Enum[" : "Enum{", -1);
     if (bits) {
       rio_hostPutInt(o, bits);
-      rio_hostPut(o, "){", 2);
+      rio_hostPut(o, "]{", 2);
     }
     for (i = 0; i < ty->fieldCount; i++) {
       rio_Field *f = rio_field(vm, ty->firstField + i);
@@ -169,9 +169,9 @@ void rio_layoutOf(rio_Vm *vm, int type, int bits, rio_HostText *o) {
     return;
   }
   if (bits) {
-    rio_hostPut(o, "Int(", 4);
+    rio_hostPut(o, "Int[", 4);
     rio_hostPutInt(o, bits);
-    rio_hostPut(o, ")", 1);
+    rio_hostPut(o, "]", 1);
     return;
   }
   switch (ty->kind) {

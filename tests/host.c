@@ -278,11 +278,11 @@ static void core(const char *path) {
 static void header(void) {
   static unsigned char scratch[256 << 10];
   static char text[4096];
-  static const char *src = "P* :: struct\n  a: Int\n  on: Bool(1)\nend\nf* :: host proc(p: P, n: Int) -> Float\ng* :: host proc()\nh* :: host proc(s: String, p: P)\n";
+  static const char *src = "P* :: struct\n  a: Int\n  on: Bool[1]\nend\nf* :: host proc(p: P, n: Int) -> Float\ng* :: host proc()\nh* :: host proc(s: String, p: P)\n";
   n++;
   rio_init(&vm, mem, sizeof mem, code, 8192);
   if (!rio_hostHeader(&vm, src, (uint32_t)strlen(src), scratch, sizeof scratch, "m", text, sizeof text) ||
-      !strstr(text, "typedef struct {\n  int32_t a;\n  uint32_t bits4;\n} m_P;\n") || !strstr(text, "#define m_P_LAYOUT \"{a:Int,on:Int(1)}\"\n") ||
+      !strstr(text, "typedef struct {\n  int32_t a;\n  uint32_t bits4;\n} m_P;\n") || !strstr(text, "#define m_P_LAYOUT \"{a:Int,on:Int[1]}\"\n") ||
       !strstr(text, "#define m_f_SIG m_P_LAYOUT \"i>f\"\n") || !strstr(text, "#define m_g_SIG \"\"\n") ||
       !strstr(text, "#define m_h_SIG \"s\" m_P_LAYOUT\n")) {
     printf("FAIL: rio_hostHeader: %s\n%s\n", rio_error(&vm), text);

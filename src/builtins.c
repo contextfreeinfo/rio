@@ -6,7 +6,7 @@
 
 const char *const rio_builtinNames[rio_Builtin_count] = {
   "log", "len", "min", "max", "clamp", "abs", "sqrt", "sin", "cos", "tan", "asin", "acos",
-  "atan", "exp", "ln", "floor", "ceil", "round", "atan2", "pow", "fmod", "assert",
+  "atan", "exp", "ln", "floor", "ceil", "round", "atan2", "pow", "fmod", "assert", "dbg",
   "push", "pop", "clear", "cap", "remove", "swapRemove", "pushAll", "swap", "format", "print",
   "pack", "unpack", "getInt", "setInt",
   "toInt", "toFloat", "toBool", "asString", "fromInt", "has", "hexBlob", "sizeOf", "offsetOf", "bitOffsetOf",
@@ -1093,6 +1093,49 @@ static void rio_randomCall(rio_Vm *vm, rio_PendingOp *call) {
   else rio_callResult(vm, call, rio_exprOf(rio_ExprKind_static, give, d * 4));
 }
 
+/* dbg(x): logs x as it's written, " =" and its value (as log does), and is x, so it drops into an
+   expression: dbg(a + 1) * 2 logs "a + 1 = 4" and is 8. Its text, from the call's source: where its
+   argument started (punAt) and its ')' (c), from the source's start; a run of spaces or lines one space;
+   cut at 60 characters; "dbg" if the source it was in is gone (a long one, read in parts) */
+static void rio_dbgCall(rio_Vm *vm, rio_PendingOp *call) {
+  rio_Compiler *c = vm->compiler;
+  rio_Expr v, text;
+  rio_PendingOp one = *call;
+  char buf[2 * 60 + 8], raw[60 * 2];
+  int n = 0, space = 0, keep = (int)c->freeSlot, got = -1;
+  uint32_t from = (uint32_t)call->punAt, to = (uint32_t)call->c, at;
+  const char *text0 = 0;
+  if (rio_argCount(vm, call) != 1) rio_FAIL(, "dbg takes one value: dbg(x)");
+  v = c->values[call->valueBase];
+  if (v.type == rio_TypeId_void) rio_FAIL(, "dbg needs a value");
+  for (at = 0; at < (uint32_t)c->opCount; at++) /* (log writes each value as it's worked out: dbg's line would land inside its) */
+    if (c->ops[at].kind == rio_Pending_call && c->ops[at].a == rio_ExprKind_builtin && c->ops[at].b == rio_Builtin_log)
+      rio_FAIL(, "dbg inside log: log shows the value already");
+  if (to > from + sizeof raw) to = from + sizeof raw;
+  if (from >= c->srcAt && to >= from && to - c->srcAt <= (uint32_t)(c->srcEnd - c->src)) text0 = c->src + (from - c->srcAt), got = (int)(to - from);
+  else if (to >= from && c->text.read && (got = c->text.read(c->text.readData, raw, from, to - from)) >= 0) text0 = raw; /* (read in parts, the window moved on: read again) */
+  if (text0)
+    for (at = 0; at < (uint32_t)got && n < 2 * 60; at++) {
+      char ch = text0[at];
+      if (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n') { space = n > 0; continue; }
+      if (space) buf[n++] = ' ', space = 0;
+      if (ch == '\\') buf[n++] = '\\'; /* (a backslash as written: rio_stringConst reads escapes) */
+      buf[n++] = ch;
+    }
+  if (!n) { memcpy(buf, "dbg", 3); n = 3; }
+  if (n >= 2 * 60) { memcpy(buf + n, "...", 3); n += 3; }
+  buf[n++] = ' '; buf[n++] = '=';
+  text = rio_stringConst(vm, buf, n);
+  if (rio_failed(vm)) return;
+  rio_emitX(vm, rio_Op_logs, 0, rio_toSlot2(vm, &text));
+  rio_pushResult(vm, v, v.tempStart); /* (its value, logged as log's second argument: after a space) */
+  one.argCount = 1;
+  rio_logArg(vm, &one);
+  rio_emit(vm, rio_Op_loge, 0, 0, 0);
+  c->freeSlot = (uint32_t)keep; /* (what it's in kept: it's the call's value) */
+  rio_callResult(vm, call, v);
+}
+
 void rio_finishBuiltinCall(rio_Vm *vm, rio_PendingOp *call) {
   int id = call->b;
   if (id >= rio_Builtin_rndNext && id <= rio_Builtin_rndSeeded) { rio_randomCall(vm, call); return; }
@@ -1102,6 +1145,7 @@ void rio_finishBuiltinCall(rio_Vm *vm, rio_PendingOp *call) {
   else if (id == rio_Builtin_min || id == rio_Builtin_max) rio_minMaxCall(vm, call);
   else if (id == rio_Builtin_clamp) rio_clampCall(vm, call);
   else if (id == rio_Builtin_assert) rio_assertCall(vm, call);
+  else if (id == rio_Builtin_dbg) rio_dbgCall(vm, call);
   else if (id == rio_Builtin_format || id == rio_Builtin_print) rio_finishFormat(vm, call);
   else if (id == rio_Builtin_hexBlob) rio_hexBlobCall(vm, call);
   else if (id == rio_Builtin_sizeOf) rio_sizeOfCall(vm, call);

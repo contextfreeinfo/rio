@@ -145,7 +145,7 @@ class Gen:
     self.emit("Dir :: enum"); self.emit("  north, east, south"); self.emit("end")
     self.emit("Pt :: struct"); self.emit("  x: Int"); self.emit("  y: Float"); self.emit("end")
     self.emit("PU :: union"); self.emit("  nil"); self.emit("  Pt, Int"); self.emit("end")
-    self.emit("Bits :: struct"); self.emit("  k: Int(5)"); self.emit("  s: Int(-7)"); self.emit("  w: Int(16)"); self.emit("  n: Int"); self.emit("end")
+    self.emit("Bits :: struct"); self.emit("  k: Int[5]"); self.emit("  s: Int[-7]"); self.emit("  w: Int[16]"); self.emit("  n: Int"); self.emit("end")
     self.emit("Pt.span :: proc(n: Int) -> Range do return self.x..<self.x + n")
     self.emit("Pt.moved :: proc(d: Int) -> Pt do return Pt{x = self.x + d, y = self.y * 0.5}")
     self.emit("arr: [8]Int"); self.emit("rec: Pt"); self.emit("u: PU"); self.emit("bits: Bits"); self.emit("buf: Blob[16]"); self.emit("big: [300]Int")

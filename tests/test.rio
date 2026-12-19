@@ -1687,7 +1687,7 @@ check(nfTwo(1, 2) == 3 and nfTwo(nil, 2) == 0 and nfTwo(1, nil) == 0, "two, or-e
 Account :: class
   owner*: String
   cents: Int
-  flags*: Int(4)
+  flags*: Int[4]
 end
 Account.open :: static proc(owner: String) -> Account do return {owner, cents = 100}
 Account.deposit :: proc(n: Int) do self.cents += n
@@ -2437,16 +2437,16 @@ procGrid: [2][2]proc(Int) -> Int
 procGrid[1][0] = procDouble
 check(procMachine.steps[1](procMachine.n) == 6 and procGrid[1][0](21) == 42, "in a struct, and nested arrays")
 
-# ---- bitfields: Int(n) fields sharing words
+# ---- bitfields: Int[n] fields sharing words
 BitHead :: struct
-  kind: Int(4)
-  level: Int(-4)
-  flags: Int(8)
-  size: Int(16)
+  kind: Int[4]
+  level: Int[-4]
+  flags: Int[8]
+  size: Int[16]
   count: Int
-  a, b: Int(3)
-  wide: Int(31)
-  low: Int(-31)
+  a, b: Int[3]
+  wide: Int[31]
+  low: Int[-31]
 end
 BitOuter :: struct
   tag: Int

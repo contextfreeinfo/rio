@@ -1428,6 +1428,7 @@ static void rio_closeBracket(rio_Vm *vm, int t, int hasArg) {
   if (m->kind != (t == ')' ? rio_Pending_call : rio_Pending_literal)) rio_FAIL(, t == ')' ? "unexpected ')'" : "unexpected '}'");
   if (hasArg) rio_argDone(vm, m);
   o = c->ops[--c->opCount];
+  if (t == ')' && o.a == rio_ExprKind_builtin && o.b == rio_Builtin_dbg) o.c = (int32_t)c->tok.at; /* (and ends) */
   if (t == ')') rio_finishCall(vm, &o);
   else rio_finishLiteral(vm, &o);
 }
@@ -1769,6 +1770,7 @@ static int rio_openCall(rio_Vm *vm, rio_ExprState *x) {
   if (callee.kind == rio_ExprKind_ffi) rio_ffiRoom(vm, o, callee.value);
   x->depth++;
   rio_next(vm);
+  if (callee.kind == rio_ExprKind_builtin && callee.value == rio_Builtin_dbg) o->punAt = (int32_t)c->tok.at; /* (where its argument's text starts) */
   return rio_Expect_operand;
 }
 

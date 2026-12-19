@@ -48,7 +48,7 @@ static const char *files[][2] = {
   {"kinds", "Dir* :: enum\n  north, east\nend\nP* :: struct\n  x: Int\nend\nQ* :: struct\n  y: Float\nend\nPQ* :: union\n  nil\n  P, Q\nend\nflip* :: proc(d: Dir) -> Dir\n  switch d\n  case .north\n    return .east\n  case .east\n    return .north\n  end\n  return d\nend\n"},
   {"@two", "t* := 2\n"},
   /* a class: its fields private but those marked *: only its own module (an included part too) sets the rest, in a literal or not */
-  {"cl", "Box* :: class\n  w*, h*: Int\n  secret: Int\n  tag*: Int(4)\nend\n"
+  {"cl", "Box* :: class\n  w*, h*: Int\n  secret: Int\n  tag*: Int[4]\nend\n"
           "Box.area* :: proc() -> Int\n  return self.w * self.h + self.secret\nend\n"
           "make* :: proc(w, h: Int) -> Box\n  return {w = w, h = h, secret = 1}\nend\n"
           "include \"clpart.rio\"\n"

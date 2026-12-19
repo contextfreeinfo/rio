@@ -149,6 +149,8 @@ Blob.setInt* :: host proc(at: Int, bits: Int, value: Int)   # its low bits
 #
 #   log*[T: Printable] :: host proc(values: ..T)     # any values; one line, spaces
 #                                                     # between
+#   dbg*[T: Printable] :: host proc(value: T) -> T   # value, logged as written, " = ", and as
+#                                                     # log shows it; then value itself
 #   (Blob[..]).print*[T: Printable] :: host proc(values: ..T) -> Bool   # as text, all or nothing
 #   (Blob[..]).format*[T: Printable] :: host proc(settings: Format, values: ..T) -> Bool
 #                                                     # as print, as settings say, inside values too

@@ -109,6 +109,36 @@ How values become text, in `log`, `print` and `format` (unless format's settings
   ten, like `1.5e12`. Either way: about 7 significant digits, at most 6 after the point, rounded, with
   trailing zeros dropped down to one.
 
+## dbg
+
+`dbg(x)` logs `x` as it's written, ` = ` and its value (as `log` shows it), on a line of its own, and is
+`x`: so it drops into an expression to see a value along the way, and comes out again without changing
+anything. Its text is the source's, spaces and line breaks one space, cut at 60 characters.
+
+```rio
+a := 3
+b := dbg(a + 1) * 2
+P :: struct
+  x, y: Int
+end
+p := dbg(P{x = 1,
+           y = a})
+log(b, p.y)
+```
+
+```output
+a + 1 = 4
+P{x = 1, y = a} = P{x = 1, y = 3}
+8 3
+```
+
+It takes one value. Inside a `log` it's an error (`log` writes each value as it's worked out, and shows
+it already):
+
+```rio
+log(dbg(1) + 1)  # error: dbg inside log: log shows the value already
+```
+
 ## Math
 
 | | |
@@ -429,9 +459,9 @@ Shape :: enum
   circle, box, tri
 end
 Rec :: struct
-  kind: Shape(2)
-  solid: Bool(1)
-  height: Int(5)
+  kind: Shape[2]
+  solid: Bool[1]
+  height: Int[5]
   count: Int
   name: Blob[6]
 end

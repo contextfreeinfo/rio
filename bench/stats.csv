@@ -107,3 +107,4 @@ date,commit,machine,arm_vm,arm_compiler,src_lines,rio_exe,compile_ms,test_img,ca
 2026-12-12,98345b5,puddle,42140,269682,22580,520192,39.3,84960,0.621,0.007,0.568,0.007,0.416,0.011,0.55,0.11,18919,3661,"backfilled: Add named float values"
 2026-12-13,6e99dc3,puddle,42140,269155,22553,519168,45.4,84960,0.619,0.007,0.921,0.007,0.534,0.013,0.535,0.111,18892,3661,"backfilled: Allow class literals outside module"
 2026-12-13,2b6c994,puddle,42140,269227,22546,519168,45.2,84960,0.645,0.002,0.405,0.002,0.275,0.006,0.577,0.125,18885,3661,"backfilled: Clear table memory before use"
+2026-12-19,8673b20+,puddle,42140,270431,22600,521728,,,,,,,,,,,18939,3661,"dbg; Int[n] bitfields"

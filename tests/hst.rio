@@ -8,9 +8,9 @@ end
 Opts* :: struct
   at: Pos
   scale: Float
-  kind: Shape(2)
-  flip: Bool(1)
-  lean: Int(-5)
+  kind: Shape[2]
+  flip: Bool[1]
+  lean: Int[-5]
   tag: Blob[6]
   name: String
   ps: [2]Pos

@@ -96,10 +96,10 @@ clock :: host proc() -> Int  # error: doesn't match the host's clock: proc() -> 
   end
   Text* :: struct
     at: Pos
-    color: Int(8)
-    big: Bool(1)
+    color: Int[8]
+    big: Bool[1]
   end
-  text* :: host proc(s: String, t: Text)   # the host's sig: "s{at:{x:Int,y:Int},color:Int(8),big:Int(1)}"
+  text* :: host proc(s: String, t: Text)   # the host's sig: "s{at:{x:Int,y:Int},color:Int[8],big:Int[1]}"
   pc.text("hi", {at = {x = 3, y = 4}, big = true})   # color 0
   ```
 

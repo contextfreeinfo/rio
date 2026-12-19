@@ -403,22 +403,23 @@ static const Case cases[] = {
   {"m: ?proc(Int) -> Int\n", 0, 0, 0, rio_ErrorKind_compile, 1, -1, -1, "a proc value can't be a maybe"},
   {"m: [2]proc(Int) -> proc(Int)\n", 0, 0, 0, rio_ErrorKind_compile, 1, -1, -1, "a proc type can't take or return procs"},
   /* bitfields */
-  {"x: Int(3)\n", 0, 0, 0, rio_ErrorKind_compile, 1, -1, -1, "a bitfield (Int(n), Bool(1), or an enum's E(n)) is only a struct's field"},
-  {"S :: struct\n  a: [4]Int(3)\nend\n", 0, 0, 0, rio_ErrorKind_compile, 2, -1, -1, "a bitfield (Int(n), Bool(1), or an enum's E(n)) is only a struct's field"},
-  {"S :: struct\n  a: Int(0)\nend\n", 0, 0, 0, rio_ErrorKind_compile, 2, -1, -1, "a bitfield is Int(n), n 1 to 31 bits (negative: signed)"},
-  {"S :: struct\n  a: Int(32)\nend\n", 0, 0, 0, rio_ErrorKind_compile, 2, -1, -1, "a bitfield is Int(n), n 1 to 31 bits (negative: signed)"},
-  {"S :: struct\n  a: Int(4)\nend\ns: S\nr := &s.a\n", 0, 0, 0, rio_ErrorKind_compile, 5, -1, -1, "a bitfield has no address of its own"},
-  {"S :: struct\n  a: Int(4)\nend\nf :: proc(n: &Int)\n  n = 1\nend\ns: S\nf(&s.a)\n", 0, 0, 0, rio_ErrorKind_compile, 8, -1, -1, "a bitfield has no address of its own"},
-  {"E :: enum\n  a, b, c\nend\nS :: struct\n  k: E(1)\nend\n", 0, 0, 0, rio_ErrorKind_compile, 5, -1, -1, "too few bits for every value of this enum"},
-  {"E :: enum\n  a, b, c\nend\nS :: struct\n  k: E(-2)\nend\n", 0, 0, 0, rio_ErrorKind_compile, 5, -1, -1, "an enum's bitfield is unsigned: E(n), n 1 to 31 bits"},
-  {"S :: struct\n  on: Bool(2)\nend\n", 0, 0, 0, rio_ErrorKind_compile, 2, -1, -1, "a Bool bitfield is Bool(1)"},
-  {"E :: enum\n  a, b, c\nend\nx: E(2)\n", 0, 0, 0, rio_ErrorKind_compile, 4, -1, -1, "a bitfield (Int(n), Bool(1), or an enum's E(n)) is only a struct's field"},
-  {"b: Bool(1)\n", 0, 0, 0, rio_ErrorKind_compile, 1, -1, -1, "a bitfield (Int(n), Bool(1), or an enum's E(n)) is only a struct's field"},
-  {"E :: enum\n  a, b, c\nend\nS :: struct\n  k: E(2)\nend\ns: S\nr := &s.k\n", 0, 0, 0, rio_ErrorKind_compile, 8, -1, -1, "a bitfield has no address of its own"},
-  {"E :: enum\n  a, b, c\nend\nS :: struct\n  k: E(2)\nend\ns: S\ns.k = 1\n", 0, 0, 0, rio_ErrorKind_compile, 8, -1, -1, "type mismatch"},
-  {"S :: struct\n  on: Bool(1)\nend\ns: S\ns.on = 1\n", 0, 0, 0, rio_ErrorKind_compile, 5, -1, -1, "type mismatch"},
-  {"E :: enum\n  a, b, c\nend\nS :: struct\n  k: E(2)\n  on: Bool(1)\n  n: Int(-5)\nend\ns := S{k = .c, on = true, n = -3}\ns.k = .b\nb: Blob[4]\nb.pack(0, s)\nt: S\nb.unpack(0, &t)\nassert(t.k == .b and t.on and t.n == -3 and b.getInt(0, 32) == 1 | 4 | 29 << 3)\nlog(t)\n", 0, 0, 0, rio_ErrorKind_none, 0, 0, 0, ""},
-  {"E :: enum\n  a, b, c\nend\nS :: struct\n  k: E(2)\nend\nb: Blob[4]\nb[0] = 3\ns: S\nb.unpack(0, &s)\n", 0, 0, 0, rio_ErrorKind_runtime, 10, 0, 0, "unpacked a value its type doesn't have"},
+  {"x: Int[3]\n", 0, 0, 0, rio_ErrorKind_compile, 1, -1, -1, "a bitfield (Int[n], Bool[1], or an enum's E[n]) is only a struct's field"},
+  {"S :: struct\n  a: Int(4)\nend\n", 0, 0, 0, rio_ErrorKind_compile, 2, -1, -1, "a bitfield's bits go in square brackets: Int[n], Bool[1], E[n]"},
+  {"S :: struct\n  a: [4]Int[3]\nend\n", 0, 0, 0, rio_ErrorKind_compile, 2, -1, -1, "a bitfield (Int[n], Bool[1], or an enum's E[n]) is only a struct's field"},
+  {"S :: struct\n  a: Int[0]\nend\n", 0, 0, 0, rio_ErrorKind_compile, 2, -1, -1, "a bitfield is Int[n], n 1 to 31 bits (negative: signed)"},
+  {"S :: struct\n  a: Int[32]\nend\n", 0, 0, 0, rio_ErrorKind_compile, 2, -1, -1, "a bitfield is Int[n], n 1 to 31 bits (negative: signed)"},
+  {"S :: struct\n  a: Int[4]\nend\ns: S\nr := &s.a\n", 0, 0, 0, rio_ErrorKind_compile, 5, -1, -1, "a bitfield has no address of its own"},
+  {"S :: struct\n  a: Int[4]\nend\nf :: proc(n: &Int)\n  n = 1\nend\ns: S\nf(&s.a)\n", 0, 0, 0, rio_ErrorKind_compile, 8, -1, -1, "a bitfield has no address of its own"},
+  {"E :: enum\n  a, b, c\nend\nS :: struct\n  k: E[1]\nend\n", 0, 0, 0, rio_ErrorKind_compile, 5, -1, -1, "too few bits for every value of this enum"},
+  {"E :: enum\n  a, b, c\nend\nS :: struct\n  k: E[-2]\nend\n", 0, 0, 0, rio_ErrorKind_compile, 5, -1, -1, "an enum's bitfield is unsigned: E[n], n 1 to 31 bits"},
+  {"S :: struct\n  on: Bool[2]\nend\n", 0, 0, 0, rio_ErrorKind_compile, 2, -1, -1, "a Bool bitfield is Bool[1]"},
+  {"E :: enum\n  a, b, c\nend\nx: E[2]\n", 0, 0, 0, rio_ErrorKind_compile, 4, -1, -1, "a bitfield (Int[n], Bool[1], or an enum's E[n]) is only a struct's field"},
+  {"b: Bool[1]\n", 0, 0, 0, rio_ErrorKind_compile, 1, -1, -1, "a bitfield (Int[n], Bool[1], or an enum's E[n]) is only a struct's field"},
+  {"E :: enum\n  a, b, c\nend\nS :: struct\n  k: E[2]\nend\ns: S\nr := &s.k\n", 0, 0, 0, rio_ErrorKind_compile, 8, -1, -1, "a bitfield has no address of its own"},
+  {"E :: enum\n  a, b, c\nend\nS :: struct\n  k: E[2]\nend\ns: S\ns.k = 1\n", 0, 0, 0, rio_ErrorKind_compile, 8, -1, -1, "type mismatch"},
+  {"S :: struct\n  on: Bool[1]\nend\ns: S\ns.on = 1\n", 0, 0, 0, rio_ErrorKind_compile, 5, -1, -1, "type mismatch"},
+  {"E :: enum\n  a, b, c\nend\nS :: struct\n  k: E[2]\n  on: Bool[1]\n  n: Int[-5]\nend\ns := S{k = .c, on = true, n = -3}\ns.k = .b\nb: Blob[4]\nb.pack(0, s)\nt: S\nb.unpack(0, &t)\nassert(t.k == .b and t.on and t.n == -3 and b.getInt(0, 32) == 1 | 4 | 29 << 3)\nlog(t)\n", 0, 0, 0, rio_ErrorKind_none, 0, 0, 0, ""},
+  {"E :: enum\n  a, b, c\nend\nS :: struct\n  k: E[2]\nend\nb: Blob[4]\nb[0] = 3\ns: S\nb.unpack(0, &s)\n", 0, 0, 0, rio_ErrorKind_runtime, 10, 0, 0, "unpacked a value its type doesn't have"},
   {"E :: enum\n  a, b, c\nend\nb: Blob[4]\nb[0] = 3\ne: E\nb.unpack(0, &e)\n", 0, 0, 0, rio_ErrorKind_runtime, 7, 0, 0, "unpacked a value its type doesn't have"},
   {"b: Blob[4]\nb[0] = 2\nx: Bool\nb.unpack(0, &x)\n", 0, 0, 0, rio_ErrorKind_runtime, 4, 0, 0, "unpacked a value its type doesn't have"},
   {"U :: union\n  Int\n  Float\nend\nb: Blob[8]\nb[0] = 2\nu: U\nb.unpack(0, &u)\n", 0, 0, 0, rio_ErrorKind_runtime, 8, 0, 0, "unpacked a value its type doesn't have"},
@@ -464,12 +465,12 @@ static const Case cases[] = {
   {"f :: proc(a: Int, b?: Int) -> Int\n  return a\nend\ng: proc(a, b: Int) -> Int = f\n", 0, 0, 0, rio_ErrorKind_compile, 4, -1, -1, "this proc's parameters or result don't match"},
   {"f :: callback proc(a: Int, b?: Int)\nend\nv: proc(a: Int, b?: Int) = f\nv()\n", 0, 0, 0, rio_ErrorKind_compile, 4, -1, -1, "wrong number of arguments"},
   /* sizeOf, offsetOf, bitOffsetOf */
-  {"T :: struct\n  x: Float\n  y: Int(8)\n  z: Int(8)\nend\nS :: struct\n  a: Int(3)\n  b: Int(5)\n  c: Blob[6]\n  d: T\nend\nN :: sizeOf(S)\nb: Blob[N]\ns: S\nassert(N == 20 and b.len() == 20 and sizeOf(s) == 20 and sizeOf(s.d) == 8 and sizeOf(Blob[3]) == 4 and sizeOf([3]T) == 24)\nassert(offsetOf(S, .b) == 0 and bitOffsetOf(S, .b) == 3 and offsetOf(S, .c) == 4 and offsetOf(s, .d.z) == 17 and bitOffsetOf(S, .d.z) == 136)\n", 0, 0, 0, rio_ErrorKind_none, 0, 0, 0, ""},
-  {"T :: struct\n  x: Float\n  y: Int(8)\n  z: Int(8)\nend\nlog(offsetOf(T, .w))\n", 0, 0, 0, rio_ErrorKind_compile, 6, -1, -1, "no such field"},
-  {"T :: struct\n  x: Float\n  y: Int(8)\n  z: Int(8)\nend\nlog(offsetOf(T, .x.y))\n", 0, 0, 0, rio_ErrorKind_compile, 6, -1, -1, "only a struct has fields"},
+  {"T :: struct\n  x: Float\n  y: Int[8]\n  z: Int[8]\nend\nS :: struct\n  a: Int[3]\n  b: Int[5]\n  c: Blob[6]\n  d: T\nend\nN :: sizeOf(S)\nb: Blob[N]\ns: S\nassert(N == 20 and b.len() == 20 and sizeOf(s) == 20 and sizeOf(s.d) == 8 and sizeOf(Blob[3]) == 4 and sizeOf([3]T) == 24)\nassert(offsetOf(S, .b) == 0 and bitOffsetOf(S, .b) == 3 and offsetOf(S, .c) == 4 and offsetOf(s, .d.z) == 17 and bitOffsetOf(S, .d.z) == 136)\n", 0, 0, 0, rio_ErrorKind_none, 0, 0, 0, ""},
+  {"T :: struct\n  x: Float\n  y: Int[8]\n  z: Int[8]\nend\nlog(offsetOf(T, .w))\n", 0, 0, 0, rio_ErrorKind_compile, 6, -1, -1, "no such field"},
+  {"T :: struct\n  x: Float\n  y: Int[8]\n  z: Int[8]\nend\nlog(offsetOf(T, .x.y))\n", 0, 0, 0, rio_ErrorKind_compile, 6, -1, -1, "only a struct has fields"},
   {"log(offsetOf(Int, .a))\n", 0, 0, 0, rio_ErrorKind_compile, 1, -1, -1, "only a struct has fields"},
-  {"T :: struct\n  x: Float\n  y: Int(8)\n  z: Int(8)\nend\nlog(offsetOf(T, 4))\n", 0, 0, 0, rio_ErrorKind_compile, 6, -1, -1, "offsetOf takes a struct and a field: offsetOf(S, .field)"},
-  {"T :: struct\n  x: Float\n  y: Int(8)\n  z: Int(8)\nend\nlog(bitOffsetOf(T))\n", 0, 0, 0, rio_ErrorKind_compile, 6, -1, -1, "offsetOf takes a struct and a field: offsetOf(S, .field)"},
+  {"T :: struct\n  x: Float\n  y: Int[8]\n  z: Int[8]\nend\nlog(offsetOf(T, 4))\n", 0, 0, 0, rio_ErrorKind_compile, 6, -1, -1, "offsetOf takes a struct and a field: offsetOf(S, .field)"},
+  {"T :: struct\n  x: Float\n  y: Int[8]\n  z: Int[8]\nend\nlog(bitOffsetOf(T))\n", 0, 0, 0, rio_ErrorKind_compile, 6, -1, -1, "offsetOf takes a struct and a field: offsetOf(S, .field)"},
   {"xs: []Int\nlog(sizeOf(xs))\n", 0, 0, 0, rio_ErrorKind_compile, 2, -1, -1, "a view's bytes are its elements': s.len() * sizeOf(T)"},
   {"log(sizeOf(String))\n", 0, 0, 0, rio_ErrorKind_compile, 1, -1, -1, "a view's bytes are its elements': s.len() * sizeOf(T)"},
   {"log(sizeOf(Int, 2))\n", 0, 0, 0, rio_ErrorKind_compile, 1, -1, -1, "sizeOf takes a type or a value"},
@@ -949,7 +950,7 @@ int main(void) {
     static const char *many = "a := 1\nb := 2\nc := 3\nd := 4\ne := 5\nf := 6\ng := 7\nh := 8\n";
     rio_Limits l = rio_limitsFor(sizeof scratch);
     rio_Error e;
-    l.symbols = 47; /* the builtins take 42 (core too: pi, tau, inf and nan among them), so the 6th global is one too many */
+    l.symbols = 48; /* the builtins take 43 (core too: pi, tau, inf and nan among them), so the 6th global is one too many */
     rio_init(&vm, mem, sizeof mem, code, 4096);
     if (!rio_compileWith(&vm, many, (uint32_t)strlen(many), scratch, sizeof scratch, &l) ||
         !strstr((e = rio_errorInfo(&vm)).msg, "too many symbols") || e.line != 6) {

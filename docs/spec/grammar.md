@@ -131,7 +131,7 @@ structDecl  = name export "::" "struct" [ typeParams ] { field } "end" ;
 field       = name { "," name } ":" ( [ "static" ] type | bitfield ) ;
 classDecl   = name export "::" "class" [ typeParams ] { classField } "end" ;
 classField  = name export { "," name export } ":" ( [ "static" ] type | bitfield ) ;   * exports a field
-bitfield    = ( "Int" | "Bool" | enumName ) "(" expr ")" ;    a constant: Int(-4), Bool(1), Shape(2)
+bitfield    = ( "Int" | "Bool" | enumName ) "[" expr "]" ;    a constant: Int[-4], Bool[1], Shape[2]
 enumDecl    = name export "::" "enum" NL [ "nil" [ "," ] ] name { [ "," ] name } "end" ;
 unionDecl   = name export "::" "union" NL [ "nil" [ "," ] ] type { [ "," ] type } "end" ;
 

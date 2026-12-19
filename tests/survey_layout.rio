@@ -12,8 +12,8 @@ PU :: union
   nil
 end
 Bits :: struct
-  k: Int(5)
-  s: Int(-7)
+  k: Int[5]
+  s: Int[-7]
 end
 arr: [8]Int
 rec: Pt

@@ -140,8 +140,8 @@ static int rio_parseTypeName(rio_Vm *vm) {
     if ((uint32_t)n != rio_type(vm, t)->count) rio_FAIL(0, "wrong number of types");
     return rio_bindType(vm, rio_NO_PROC, rio_type(vm, t)->elem, args);
   }
-  if ((t == rio_TypeId_int || t == rio_TypeId_bool || rio_type(vm, t)->kind == rio_TypeKind_enum) && c->tok.kind == '(' && !c->tok.newline)
-    rio_FAIL(0, "a bitfield (Int(n), Bool(1), or an enum's E(n)) is only a struct's field");
+  if ((t == rio_TypeId_int || t == rio_TypeId_bool || rio_type(vm, t)->kind == rio_TypeKind_enum) && c->tok.kind == '[' && !c->tok.newline)
+    rio_FAIL(0, "a bitfield (Int[n], Bool[1], or an enum's E[n]) is only a struct's field");
   if (t == rio_TypeId_blob && c->tok.kind == '[' && !c->tok.newline) { /* Blob[N], Blob[..N], Blob[..] */
     rio_next(vm);
     if (c->tok.kind == '.' && c->peek.kind == '.') {
@@ -716,7 +716,7 @@ int rio_maybeOf(rio_Vm *vm, int t) {
 }
 
 /* Name :: struct, then fields (a, b: T) one per line, then end. Fields are laid out in order. A bitfield,
-   Int(n) (unsigned) or Int(-n) (signed), n 1 to 31, Bool(1), or an enum's E(n) (n bits enough for all its
+   Int[n] (unsigned) or Int[-n] (signed), n 1 to 31, Bool[1], or an enum's E[n] (n bits enough for all its
    values), takes the next n bits of the word the bitfields before it started, from its low bits, or a
    word of its own when they don't fit (never crossing words); any other field starts a new word.
    Name :: class is the same but for its module's rules: its fields are private unless marked *, so other
@@ -740,9 +740,13 @@ void rio_structDef(rio_Vm *vm, const char *name, int nameLen, int isClass) {
     rio_Field *f;
     if (c->tok.kind == rio_Tok_eof) rio_FAIL(, rio_msgMissingEnd);
     n = rio_parseNames(vm, names, lens, isClass ? '*' : 0, &exported);
-    if (c->tok.kind == rio_Tok_id && c->peek.kind == '(' && (i = rio_lookup(vm, c->tok.text, c->tok.len)) >= 0 &&
+    if (c->tok.kind == rio_Tok_id && c->peek.kind == '(' && !c->peek.newline && (i = rio_lookup(vm, c->tok.text, c->tok.len)) >= 0 &&
         c->syms[i].kind == rio_SymKind_type && (c->syms[i].type == rio_TypeId_int || c->syms[i].type == rio_TypeId_bool ||
-                                                rio_type(vm, c->syms[i].type)->kind == rio_TypeKind_enum)) { /* Int(n), Bool(1), E(n): a bitfield */
+                                                rio_type(vm, c->syms[i].type)->kind == rio_TypeKind_enum))
+      rio_FAIL(, "a bitfield's bits go in square brackets: Int[n], Bool[1], E[n]"); /* (as they once went in parentheses) */
+    if (c->tok.kind == rio_Tok_id && c->peek.kind == '[' && (i = rio_lookup(vm, c->tok.text, c->tok.len)) >= 0 &&
+        c->syms[i].kind == rio_SymKind_type && (c->syms[i].type == rio_TypeId_int || c->syms[i].type == rio_TypeId_bool ||
+                                                rio_type(vm, c->syms[i].type)->kind == rio_TypeKind_enum)) { /* Int[n], Bool[1], E[n]: a bitfield (its size in square brackets, as Blob[N]'s) */
       rio_Expr e;
       t = c->syms[i].type;
       rio_next(vm);
@@ -750,15 +754,15 @@ void rio_structDef(rio_Vm *vm, const char *name, int nameLen, int isClass) {
       e = rio_parseExpr(vm);
       if (rio_failed(vm)) return;
       if (e.kind != rio_ExprKind_const || e.type != rio_TypeId_int || e.value == 0 || e.value > 31 || e.value < -31)
-        rio_FAIL(, "a bitfield is Int(n), n 1 to 31 bits (negative: signed)");
+        rio_FAIL(, "a bitfield is Int[n], n 1 to 31 bits (negative: signed)");
       bits = e.value;
-      if (t == rio_TypeId_bool && bits != 1) rio_FAIL(, "a Bool bitfield is Bool(1)");
+      if (t == rio_TypeId_bool && bits != 1) rio_FAIL(, "a Bool bitfield is Bool[1]");
       if (t != rio_TypeId_int && t != rio_TypeId_bool) { /* (an enum's: unsigned, with room for every value) */
         uint32_t values = rio_type(vm, t)->fieldCount;
-        if (bits < 0) rio_FAIL(, "an enum's bitfield is unsigned: E(n), n 1 to 31 bits");
+        if (bits < 0) rio_FAIL(, "an enum's bitfield is unsigned: E[n], n 1 to 31 bits");
         if (bits < 31 && values > 1u << bits) rio_FAIL(, "too few bits for every value of this enum");
       }
-      rio_expect(vm, ')', "')' expected");
+      rio_expect(vm, ']', "']' expected");
     } else {
       if (rio_tokIs(vm, "static", 6) && c->peek.kind != rio_Tok_eof && !c->peek.newline) { /* name: static T: it holds only views that last */
         rio_next(vm);
