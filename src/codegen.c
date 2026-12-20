@@ -602,6 +602,7 @@ void rio_openLiteral(rio_Vm *vm) {
   m->lastLine = c->lastLine;
   m->lastLinePc = c->lastLinePc;
   m->exposedCount = c->exposedCount;
+  m->peak = 0;
 }
 
 /* A literal's code, run while compiling: its temporaries' words, and what each is */
@@ -696,6 +697,11 @@ void rio_constLiteral(rio_Vm *vm, rio_Expr *e) {
   int strings = 0;
   if (c->literalCount-- > (int)(sizeof c->literals / sizeof c->literals[0])) return;
   m = &c->literals[c->literalCount];
+  if (c->literalCount > 0) { /* (the literal it's in: the most this one and any in it took, should that one be undone) */
+    rio_LiteralMark *in = &c->literals[c->literalCount - 1];
+    uint32_t most = m->peak > c->slotHigh ? m->peak : c->slotHigh;
+    if (most > in->peak) in->peak = most;
+  }
   if (rio_failed(vm) || e->kind != rio_ExprKind_static || rio_type(vm, e->type)->kind == rio_TypeKind_builder ||
       c->exposedCount > sizeof c->exposedLog / sizeof c->exposedLog[0])
     return;
@@ -765,7 +771,8 @@ void rio_constLiteral(rio_Vm *vm, rio_Expr *e) {
   if (c->slotHigh > c->slotsMost) c->slotsMost = c->slotHigh;
   peakConsts = vm->constCount > m->constCount + words ? vm->constCount : m->constCount + words; /* (the most it took, or room for
                                                                                                   its words, above) */
-  peakSlots = c->slotHigh;
+  peakSlots = m->peak > c->slotHigh ? m->peak : c->slotHigh; /* (a literal in it undone before it: its most too) */
+  if (peakSlots > c->slotsMost) c->slotsMost = peakSlots;
   vm->codeLen = m->codeLen;
   for (k = m->constCount; k < vm->constCount; k++) {
     rio_bitClear(c->constIsString, k);

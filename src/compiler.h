@@ -314,6 +314,7 @@ enum { rio_Value_place = 1, rio_Value_declare, rio_Value_return };
    to be constants (rio_constLiteral) */
 typedef struct {
   uint32_t codeLen, constCount, freeSlot, slotHigh, poolCap, lineCount, lastLine, lastLinePc, exposedCount;
+  uint32_t peak; /* the most slots a literal in it took (undone or not: its undo, if it has one, counts them) */
 } rio_LiteralMark;
 
 /* ------------------------------------------------------------------ the compiler */
