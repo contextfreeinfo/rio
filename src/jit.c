@@ -17,12 +17,20 @@
 
 
 #include <stdlib.h>
-#ifndef rio_JIT_PLAN_FFI
-#define rio_JIT_PLAN_FFI rio_MAX_FFI /* (rio_jitPlan: the host procs Thumb-2's JIT reaches, by index; the host can say) */
-#endif
 /* ------------------------------------------------------------------ what qualifies (internal.h: rio_jitSupports and the rest, the compiler's too) */
 
-#define rio_OFFSET_FFI_FN(i) ((uint32_t)(offsetof(rio_Vm, ffi) + (i) * sizeof(rio_Ffi) + offsetof(rio_Ffi, fn)))
+/* where the machine code finds things from the vm (r1): rio_Vm's first fields, and a rio_Ffi as the board
+   has it (32-bit ARM), so the code made here is the same size as the board's, wherever it's made
+   (rio_jitMeasure) */
+#define rio_OFFSET_INTERRUPTED 0u
+#define rio_OFFSET_TRAPPED 4u
+#define rio_JIT_FFI_SIZE 16u
+#define rio_JIT_FFI_FN 8u
+#define rio_OFFSET_FFI_FN(i) (8u + (uint32_t)(i) * rio_JIT_FFI_SIZE + rio_JIT_FFI_FN)
+#ifdef rio_JIT_THUMB
+typedef char rio_jitOffsets[offsetof(rio_Vm, interrupted) == rio_OFFSET_INTERRUPTED && offsetof(rio_Vm, trapped) == rio_OFFSET_TRAPPED &&
+                            offsetof(rio_Vm, ffi) == 8 && sizeof(rio_Ffi) == rio_JIT_FFI_SIZE && offsetof(rio_Ffi, fn) == rio_JIT_FFI_FN ? 1 : -1];
+#endif
 
 #if defined(rio_METER)
 /* Are [first, last] all instructions this compiles (data words skipped)? *memory: whether any touch
@@ -42,18 +50,14 @@ static int rio_jitCompilable(rio_Vm *vm, const rio_Instr *code, uint32_t first, 
       if (pc + 1 > last || (rio_isIndexed(op) && code[pc + 1].a >= 4096)) return 0;
       pc++;
     }
-#ifdef rio_JIT_THUMB
     if (op == rio_Op_ffi && (rio_OFFSET_FFI_FN(code[pc].c) >= 4096 || vm->ffi[code[pc].c].pad)) return 0; /* (padded: the vm's) */
-#else
-    if (op == rio_Op_ffi && (code[pc].c >= rio_JIT_PLAN_FFI || vm->ffi[code[pc].c].pad)) return 0; /* (the plan: as Thumb-2's offsets allow) */
-#endif
   }
   return pc == last + 1;
 }
 
 #endif
 
-#if defined(rio_JIT_THUMB) && !defined(rio_NO_COMPILER)
+#if !defined(rio_NO_COMPILER) /* (the machine code: to run, on ARM with Thumb-2; elsewhere, to measure: rio_jitMeasure) */
 /* ------------------------------------------------------------------ the output */
 
 /* condition codes */
@@ -84,9 +88,6 @@ typedef struct {
   uint32_t lineCount, firstLine;
 } rio_Jit;
 
-/* where the native code finds things in rio_Vm (r1 holds the vm) */
-#define rio_OFFSET_INTERRUPTED ((uint32_t)offsetof(rio_Vm, interrupted))
-#define rio_OFFSET_TRAPPED ((uint32_t)offsetof(rio_Vm, trapped))
 
 static void rio_put16(rio_Jit *g, uint32_t x) { /* (past cap: only counted) */
   if (g->len < g->cap) g->out[g->len] = (uint16_t)x;
@@ -192,7 +193,7 @@ static int rio_patchBranch(rio_Jit *g, uint32_t at, int cond, uint32_t target, i
 /* ------------------------------------------------------------------ what compiles */
 
 /* math done in place: sqrt, abs, and on ARMv8 (which has vrint) floor and ceil */
-#if __ARM_ARCH >= 8
+#if !defined(rio_JIT_THUMB) || __ARM_ARCH >= 8 /* (measured elsewhere: as the board's, ARMv8-M) */
 #define rio_JIT_HAS_VRINT 1
 #else
 #define rio_JIT_HAS_VRINT 0
@@ -430,7 +431,11 @@ static void rio_callJitOp(rio_Jit *g, const rio_Instr *code, uint32_t pc, uint32
   rio_put16(g, 0xB403); /* push {r0, r1} */
   here = ((g->len * 2 + 4) & ~3u) - copy * 2; /* adr r2, copy: sub.w r2, pc, #here (pc: this, + 4, 4-byte aligned) */
   rio_put32(g, 0xF2AF | (here >> 11 & 1) << 10, (here >> 8 & 7) << 12 | rio_Reg_r2 << 8 | (here & 0xFF));
+#ifdef rio_JIT_THUMB
   rio_loadImm(g, rio_Reg_r12, (uint32_t)(uintptr_t)rio_jitOp);
+#else
+  rio_loadImm(g, rio_Reg_r12, 0x10000001u); /* (measured: an address as the board's, in its flash or RAM, both halves) */
+#endif
   rio_put16(g, 0x47E0); /* blx r12 */
   rio_put16(g, 0xBC03); /* pop {r0, r1} */
   rio_forgetRegs(g);
@@ -906,14 +911,6 @@ int rio_jitProc(rio_JitTarget *t, int k, const rio_Instr *code, uint32_t n, uint
   return 0;
 }
 
-#elif !defined(rio_NO_COMPILER)
-int rio_jitProc(rio_JitTarget *t, int k, const rio_Instr *code, uint32_t n, uint32_t frame, const uint16_t (*lines)[2], uint32_t lineCount,
-                uint32_t firstLine, uint32_t ret, const char **why, uint32_t *at) { /* (no machine code here: rio_jit never set vm->native) */
-  (void)t; (void)k; (void)code; (void)n; (void)frame; (void)lines; (void)lineCount; (void)firstLine; (void)ret;
-  *why = "native proc: no machine code here";
-  *at = 0;
-  return -1;
-}
 #endif
 
 #ifdef rio_METER

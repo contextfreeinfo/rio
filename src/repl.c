@@ -54,7 +54,7 @@ int rio_replBegin(rio_Vm *vm, void *scratch, uint32_t size, const rio_Limits *li
   }
   if (!rio_failed(vm) && vm->top < procsSize + stackSize + c->slotHigh * 4 + 64) rio_fail(vm, "out of memory");
   if (rio_failed(vm)) {
-    vm->compiler = 0;
+    vm->compiler = 0, vm->compilerRoom = 0;
     return -1;
   }
   vm->top -= procsSize;
@@ -63,7 +63,7 @@ int rio_replBegin(rio_Vm *vm, void *scratch, uint32_t size, const rio_Limits *li
   vm->callStackAt = vm->top;
   rio_commit(vm, 1, 0); /* string values from -D defines */
   if (rio_failed(vm)) {
-    vm->compiler = 0;
+    vm->compiler = 0, vm->compilerRoom = 0;
     return -1;
   }
   vm->inRepl = 1;
@@ -71,7 +71,7 @@ int rio_replBegin(rio_Vm *vm, void *scratch, uint32_t size, const rio_Limits *li
   if (c->autoSourceCount && rio_replEval(vm, "", 0) != rio_ReplResult_ok) { /* (the auto-imports' sources, as a piece of their own) */
     vm->inRepl = 0;
     vm->ready = 0;
-    vm->compiler = 0;
+    vm->compiler = 0, vm->compilerRoom = 0;
     return -1;
   }
   return 0;

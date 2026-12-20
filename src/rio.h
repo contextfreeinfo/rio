@@ -25,6 +25,14 @@
 #ifndef rio_MAX_DEFINES
 #define rio_MAX_DEFINES rio_PICK(64, 8)
 #endif
+/* the room a compile keeps for the compiler's header. 0 (the default): the header's own size, wherever Rio
+   runs. A host whose ports must fit programs alike (Rinc: the board, desktops, the web) sets a 32-bit one's, at
+   least, for them all: a compile's tables and string pool fall the same everywhere then, and a 64-bit host's own
+   header, bigger with its pointers, is in the vm (vm->compilerHeader) */
+#ifndef rio_COMPILER_ROOM
+#define rio_COMPILER_ROOM 0
+#endif
+
 #ifndef rio_MAX_IMPORT_DEPTH
 #define rio_MAX_IMPORT_DEPTH 16
 #endif
@@ -431,6 +439,12 @@ int rio_pcLine(rio_Vm *vm, uint32_t pc); /* source line of a bytecode position (
    bytecode there, checked by the same rules). Not for a REPL's pieces, which stay bytecode. */
 typedef uint32_t (*rio_JitFn)(rio_Val *slots, rio_Vm *vm);
 int rio_jit(rio_Vm *vm);
+/* As rio_jit, on any machine, for a program's room: every compile from then on makes its native procs'
+   Thumb-2 machine code, as the board's does, to measure them, so its memory (rio_Usage, and whether it
+   fits) is as it is there. Where there's no machine code to run, a program that has some can't run
+   (rio_run and rio_call fail; nor is it saved as an image): compile it again, without, to run it. On ARM
+   with Thumb-2, rio_jit itself. 0 */
+int rio_jitMeasure(rio_Vm *vm);
 void rio_jitOp(rio_Val *slots, rio_Vm *vm, const rio_Instr *ip); /* (for the native code) */
 #ifdef rio_METER
 /* Metering (built with rio_METER, for a host that estimates another machine's speed: Rinc's board
@@ -472,6 +486,10 @@ typedef struct {
 struct rio_Compiler;
 
 struct rio_Vm {
+  volatile int interrupted; /* set by rio_interrupt. (It, trapped and ffi first: native code reads them from the vm, at
+                               the same places on every machine, so its size is too: jit.c) */
+  int trapped;
+  rio_Ffi ffi[rio_MAX_FFI];
   uint8_t *mem;
   uint32_t memSize;
   uint32_t top;            /* tables, strings and big arrays fill [top, memSize), growing down */
@@ -505,11 +523,10 @@ struct rio_Vm {
   void *logData;
   rio_ErrorFn errorFn;     /* rio_setErrorFn's */
   void *errorData;
-  int logLen, trapped, ready, procCount, ffiCount, defineCount, inRepl, running;
+  int logLen, ready, procCount, ffiCount, defineCount, inRepl, running;
   int checking;            /* compiling for rio_check: not to run */
   int keepPrivate;         /* a check keeps imported modules' private procs (rio_compileText's: one used, though skipped) */
   int mainDeclsOnly;       /* rio_checkMainDeclsOnly's */
-  volatile int interrupted; /* set by rio_interrupt */
   rio_Define defines[rio_MAX_DEFINES];
   const char *autoImports[rio_MAX_AUTO_IMPORTS];
   int autoImportCount;
@@ -521,6 +538,8 @@ struct rio_Vm {
   uint32_t sourcesUsed;    /* while compiling: which of them the program took (bits) */
   int hostHeader;          /* compiling for rio_hostHeader: a host proc the host lacks is only recorded */
   struct rio_Compiler *compiler; /* only while compiling, or after rio_compileScratch and in a REPL */
+  uint8_t *compilerRoom;   /* where that compile's room starts, its tables in it (its header too, unless a 64-bit host's
+                              with rio_COMPILER_ROOM: in the vm): a host lending the room knows it's still the compile's */
   rio_Usage *usage;        /* rio_trackUsage */
   rio_Survey *survey;      /* rio_setSurvey */
   rio_Proc *procs;        /* per proc, in mem next to the strings */
@@ -529,11 +548,15 @@ struct rio_Vm {
   const uint8_t *meterNative; /* each code unit: 1 if in code the JIT would compile (rio_jitPlan), or NULL */
 #endif
   uint8_t native;          /* rio_jit: native procs compiled to machine code */
+  uint8_t measuring;       /* rio_jitMeasure, where there's no machine code: made only to be measured */
   uint32_t jitAt, jitEnd;  /* the native procs' machine code in mem (0: none), after the modules' table: a word
                               for each one's entry (from jitAt), then the code (rio_Op_jit a: which) */
-  rio_Ffi ffi[rio_MAX_FFI];
   char logBuf[rio_LOG_BUF_SIZE];
   char errorText[rio_ERROR_BUF_SIZE];
+#if rio_COMPILER_ROOM && UINTPTR_MAX > 0xFFFFFFFFu
+  uint64_t compilerHeader[rio_COMPILER_ROOM / 4]; /* a 64-bit host's compiler header, with rio_COMPILER_ROOM set: bigger,
+    with its pointers, than the room a compile keeps it (twice that, at most) */
+#endif
 };
 
 #endif

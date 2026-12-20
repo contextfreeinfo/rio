@@ -161,7 +161,7 @@ static int rio_headerOk(const uint32_t *h) {
 static int rio_loadStart(rio_Vm *vm, uint32_t len) {
   vm->ready = 0;
   vm->inRepl = 0;
-  vm->compiler = 0;
+  vm->compiler = 0, vm->compilerRoom = 0;
   vm->errorKind = rio_ErrorKind_none;
   vm->errorText[0] = 0;
   vm->jitAt = vm->jitEnd = 0;

@@ -809,14 +809,37 @@ int main(void) {
     if (rio_compile(&vm, src, (uint32_t)len)) { printf("FAIL procs packed as they end: %s\n", rio_error(&vm)); fails++; }
     else if (rio_run(&vm)) { printf("FAIL procs packed as they end, run: %s\n", rio_error(&vm)); fails++; }
     else if (!vm.packProcs) { printf("FAIL procs packed as they end: it fit without\n"); fails++; }
-#ifndef rio_PACK_PROCS_ALWAYS
-    { /* a program that fits as before: compiled as before (its procs not packed early, its code as tight) */
-      static const char *const small = "f :: proc(x: Int) -> Int do return x * 2\nlog(f(3))\n";
-      rio_init(&vm, room, sizeof room, 0, 0);
+    { /* the same program with room to spare: its code the same (packed as they end, whatever the room), so
+         whether a program fits never depends on how much room its compiler had (Rinc's Maps, 2026-12-20: 1.7 KB
+         more code where the room was short, as its library's files came from a card, not built in) */
+      static unsigned char roomy[1 << 20];
+      uint32_t tight = vm.codeLen;
+      rio_init(&vm, roomy, sizeof roomy, 0, 0);
       n++;
-      if (rio_compile(&vm, small, (uint32_t)strlen(small)) || vm.packProcs) { printf("FAIL a program that fits: its procs packed early\n"); fails++; }
+      if (rio_compile(&vm, src, (uint32_t)len)) { printf("FAIL procs packed, with room: %s\n", rio_error(&vm)); fails++; }
+      else if (vm.codeLen != tight || !vm.packProcs) { printf("FAIL procs packed, with room: %u code units, against %u in less room\n", vm.codeLen, tight); fails++; }
     }
-#endif
+    { /* packed procs made short again (rio_tightenPacked): their globals, and their own frames' slots, in short
+         forms as unpacked code has them, so packed code is no bigger than the same program unpacked (a compile
+         with scratch of its own: a jump around each proc). It was, by 1.6%: Rinc's Maps no longer fit (2026-12-20) */
+      static char src2[64 << 10];
+      static unsigned char mem2[1 << 20], scratch[1 << 20];
+      uint32_t packed;
+      int len2 = sprintf(src2, "total := 0\nkept: [64]Int\n");
+      for (i = 0; i < 100; i++)
+        len2 += sprintf(src2 + len2, "g%d :: proc(x: Int) -> Int\n  y := x * %d + total\n  kept[%d] = y + kept[%d]\n  total = total + y\n  return y\nend\n", i, i + 3, i % 64, (i + 1) % 64);
+      for (i = 0; i < 100; i++) len2 += sprintf(src2 + len2, "_ = g%d(%d)\n", i, i);
+      rio_init(&vm, mem2, sizeof mem2, 0, 0);
+      n++;
+      if (rio_compile(&vm, src2, (uint32_t)len2)) { printf("FAIL packed procs made short: %s\n", rio_error(&vm)); fails++; }
+      else if (!vm.packProcs) { printf("FAIL packed procs made short: not packed\n"); fails++; }
+      else {
+        packed = vm.codeLen;
+        rio_init(&vm, mem2, sizeof mem2, 0, 0);
+        if (rio_compileScratch(&vm, src2, (uint32_t)len2, scratch, sizeof scratch)) { printf("FAIL packed procs made short, unpacked: %s\n", rio_error(&vm)); fails++; }
+        else if (vm.packProcs || packed > vm.codeLen) { printf("FAIL packed procs made short: %u code units packed, against %u unpacked\n", packed, vm.codeLen); fails++; }
+      }
+    }
   }
   { /* long strings, few names, in a room they fit once its tables are as the program uses them: the first try
        (its tables a share of the room) runs out of room in a string, and that's a room filling as any other:

@@ -140,7 +140,12 @@ void rio_jitReady(rio_Vm *vm) {
 }
 /* the build machine code is for: an image's must be this one's (rio_jitOp's address is in it) */
 uint32_t rio_jitStamp(void) { return (uint32_t)(uintptr_t)rio_jitOp; }
+int rio_jitMeasure(rio_Vm *vm) { return rio_jit(vm); } /* (here, the machine code is the board's: made to run) */
 #else
+int rio_jitMeasure(rio_Vm *vm) { /* (made as the board makes it, measured, not run: rio_jitMeasure) */
+  vm->native = vm->measuring = 1;
+  return 0;
+}
 int rio_jit(rio_Vm *vm) { /* (no machine code here: native procs stay bytecode) */
   (void)vm;
   return -1;

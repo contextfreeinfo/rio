@@ -64,6 +64,25 @@ So a proc packed early:
 - Small procs gain little (a record's header and padding, 8 to 22 bytes): a program of 260 procs of 10
   instructions, about 3 KB; of 120 procs of 30 statements, about a quarter of its room.
 
+## Always, and made short again (2026-12-20)
+
+- Packing only when the room ran short made the code depend on the room: Rinc's Maps compiled packed with
+  its library's files from a card (their names a few bytes longer in its tables), and unpacked with them
+  built in, 1.7 KB apart, so it fit one way and not the other. A compile in mem now always packs its procs
+  as they end; a compile with scratch of its own (a REPL's, a check's, rio_aot's) never does (unless
+  `rio_PACK_PROCS_ALWAYS`, for testing). Same program, same code, whatever the room: tests/errors.c compiles
+  one in its room and in 1 MB.
+- Packed, the code was bigger (a proc's globals, and other frames' slots, in wide forms): Maps no longer
+  fit. So once the frames are placed (rio_relocatePacked), each packed proc is made short again
+  (rio_tightenPacked): every wide instruction a short form now fits (rio_shortForm, from the final slots),
+  its jumps re-aimed, the proc's code moved down in its record. Packed code is now no bigger than unpacked
+  (it has no jump around each proc): tests/errors.c compares the two.
+- The room's estimate counts the procs' lines once (they're on the table and in their records together
+  only at the end, when the code's room is free for them).
+- With `rio_COMPILER_ROOM` set (rio.h), the compiler's header takes the same room on every port (a 64-bit
+  host's, bigger, in the vm), so a compile's tables and pool fall alike: Rinc sets it for the board, the
+  desktop and the web, and checks the desktop against wasm32 (its tests/fitsame.py).
+
 ## Tests first
 
 - The fuzzer (tests/fuzz.c) and the differential tests (difftest.py): every program the same output
