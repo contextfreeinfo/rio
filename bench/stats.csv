@@ -109,3 +109,4 @@ date,commit,machine,arm_vm,arm_compiler,src_lines,rio_exe,compile_ms,test_img,ca
 2026-12-13,2b6c994,puddle,42140,269227,22546,519168,45.2,84960,0.645,0.002,0.405,0.002,0.275,0.006,0.577,0.125,18885,3661,"backfilled: Clear table memory before use"
 2026-12-19,8673b20+,puddle,42140,270431,22600,521728,,,,,,,,,,,18939,3661,"dbg; Int[n] bitfields"
 2026-12-19,293dfeb+,puddle,42132,270431,22600,521728,,,,,,,,,,,18939,3661,"arrays log in braces"
+2026-12-20,f29ec72,puddle,42492,274247,22772,548352,97.2,84408,2.385,0.016,3.106,0.018,1.592,0.025,2.345,0.368,19111,3661,"always packed, made short; header room; timings slow machine-wide today (the 12-19 build times the same)"
