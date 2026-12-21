@@ -834,10 +834,14 @@ int main(void) {
       if (rio_compile(&vm, src2, (uint32_t)len2)) { printf("FAIL packed procs made short: %s\n", rio_error(&vm)); fails++; }
       else if (!vm.packProcs) { printf("FAIL packed procs made short: not packed\n"); fails++; }
       else {
+#ifndef rio_PACK_PROCS_ALWAYS /* (there every compile packs, the unpacked one to measure against too: the usual build measures it) */
         packed = vm.codeLen;
         rio_init(&vm, mem2, sizeof mem2, 0, 0);
         if (rio_compileScratch(&vm, src2, (uint32_t)len2, scratch, sizeof scratch)) { printf("FAIL packed procs made short, unpacked: %s\n", rio_error(&vm)); fails++; }
         else if (vm.packProcs || packed > vm.codeLen) { printf("FAIL packed procs made short: %u code units packed, against %u unpacked\n", packed, vm.codeLen); fails++; }
+#else
+        (void)packed; (void)scratch;
+#endif
       }
     }
   }

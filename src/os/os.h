@@ -711,8 +711,8 @@ void rio_ffi_os_dir(rio_Val *a) {
   {
     WIN32_FIND_DATAA d;
     HANDLE h;
-    snprintf(rio_osPath2, sizeof rio_osPath2, "%s/*", path);
-    if ((h = FindFirstFileA(rio_osPath2, &d)) == INVALID_HANDLE_VALUE) {
+    if (snprintf(rio_osPath2, sizeof rio_osPath2, "%s/*", path) >= (int)sizeof rio_osPath2 || /* (a path too long: none) */
+        (h = FindFirstFileA(rio_osPath2, &d)) == INVALID_HANDLE_VALUE) {
       a[0].i = -1;
       return;
     }
@@ -729,8 +729,8 @@ void rio_ffi_os_dir(rio_Val *a) {
       return;
     }
     while ((ent = readdir(d))) {
-      snprintf(rio_osPath2, sizeof rio_osPath2, "%s/%s", path, ent->d_name);
-      rio_osName(rio_osKind(rio_osPath2) == 2, ent->d_name, &used);
+      int fits = snprintf(rio_osPath2, sizeof rio_osPath2, "%s/%s", path, ent->d_name) < (int)sizeof rio_osPath2;
+      rio_osName(fits && rio_osKind(rio_osPath2) == 2, ent->d_name, &used); /* (its path too long to ask: listed, as a file) */
     }
     closedir(d);
   }

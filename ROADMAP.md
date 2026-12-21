@@ -30,6 +30,12 @@ change that would break existing source goes here first, since programs already 
 Rinc's and Studio's apps, would change with it.
 
 ## Next
+- **Highlighting a word only where it's one (the user, 2026-12-20):** the words Rio reads only in a place
+  of their own (`native`, `class`, `static`, `callback`, `host` after `::`; `by` in a `for`; `as` in an
+  `import`) colored there and nowhere else, the same everywhere Rio's code is shown: `rio_highlight`
+  (fmt.c), so `rio fmt -k`, the REPL and the LSP; the docs' rio-highlight.js (tests/dochighlight.py holds
+  it to `rio fmt -k`); Rinc's Edit and console; the VS Code grammar (which colors them anywhere now).
+  Elsewhere they stay names, as they are to the compiler.
 - **2026-12-11: the spec, thorough, then the compiler's implementation plan** (the user: two passes is how
   the compiler uses its room, not the spec). Started: [conforming implementations](docs/spec/conformance.md)
   (what conforms, the order of evaluation, when a program's checked, every runtime error, what's the same
