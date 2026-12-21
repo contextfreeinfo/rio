@@ -171,6 +171,9 @@ if(Python3_FOUND)
   # rio lsp through the protocol (tests/lsp.py, its project tests/lsp/), and the VS Code extension's JSON
   add_test(NAME rio_lsp COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/tests/lsp.py $<TARGET_FILE:rio>)
   set_tests_properties(rio_lsp PROPERTIES PASS_REGULAR_EXPRESSION "all lsp tests passed" FAIL_REGULAR_EXPRESSION "FAIL")
+  # the docs' Rio colored on the web (docs/rio-highlight.js, in node) as rio_highlight colors it (rio fmt -k)
+  add_test(NAME rio_doc_highlight COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/tests/dochighlight.py $<TARGET_FILE:rio>)
+  set_tests_properties(rio_doc_highlight PROPERTIES SKIP_RETURN_CODE 77 PASS_REGULAR_EXPRESSION "colored as Rio colors them")
   if(NOT WIN32) # the REPL at a terminal (a pseudo-terminal): the line editor in raw mode, history, Ctrl+C and D
     add_test(NAME rio_tty COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/tests/terminal.py $<TARGET_FILE:rio>)
     set_tests_properties(rio_tty PROPERTIES PASS_REGULAR_EXPRESSION "the REPL came through")

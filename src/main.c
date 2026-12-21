@@ -10,6 +10,7 @@
    rio file.img            run an image
    rio fmt [-w | -l] file.rio...  lay the files out the one way (rio_format): printed, or -w rewrites
                            the ones it changes, or -l lists them (exiting 1 if any)
+   rio fmt -k file.rio...  each line's colors (rio_highlight): a letter a byte (rio_fmtKinds)
    -j                      its native procs as native code (ARM with Thumb-2 only; elsewhere, as bytecode)
    -M size                 the memory the program gets (default 8M, up to 1G; K, M and G suffixes),
                            allocated once at the start. An image needs at least the memory it was
@@ -188,7 +189,7 @@ static int rio_usage(void) {
                   "       rio -m [-D NAME[=value]]... [-L dir]... file.rio    memory report\n"
                   "       rio -survey [-D NAME[=value]]... [-L dir]... file.rio  survey\n"
                   "       rio -i out.img [-D NAME[=value]]... [-L dir]... file.rio\n"
-                  "       rio fmt [-w | -l] file.rio...\n"
+                  "       rio fmt [-w | -l | -k] file.rio...\n"
                   "  -M size (like 256K): memory for the program\n"
                   "       rio -help | -license\n");
   return 2;
@@ -205,7 +206,9 @@ static const char rio_help[] =
   "  rio -i out.img file.rio compile to an image instead of running it\n"
   "  rio file.img            run an image\n"
   "  rio fmt file.rio...     the files laid out the one way (only spaces change), printed;\n"
-  "                          -w rewrites the ones that change, -l lists them (exiting 1 if any)\n"
+  "                          -w rewrites the ones that change, -l lists them (exiting 1 if any);\n"
+  "                          -k prints each line's colors instead, a letter a byte: c code,\n"
+  "                          k keyword, t type, f call, n number, s string, # comment, p punctuation\n"
   "  -j                      its native procs as native code (ARM with Thumb-2 only; elsewhere, as bytecode)\n"
   "  -M size                 the memory the program gets (default 8M, up to 1G; K, M and G\n"
   "                          suffixes). An image needs at least the memory it was compiled with\n"
@@ -584,15 +587,34 @@ static void rio_setBaseDir(const char *path) {
   rio_baseDir[len] = 0;
 }
 
+/* rio fmt -k: each byte's kind from rio_highlight, as a letter (a space between tokens), a line for each of
+   the source's: how highlighting elsewhere is checked against Rio's own (the docs' rio-highlight.js) */
+static char *rio_fmtKindsOut;
+static void rio_fmtKind(void *userData, uint32_t at, uint32_t len, int kind) {
+  (void)userData;
+  memset(rio_fmtKindsOut + at, "cktfns#p"[kind], len);
+}
+static void rio_fmtKinds(const char *src, size_t n) {
+  static char kinds[sizeof rio_src];
+  size_t i;
+  memset(kinds, ' ', n);
+  rio_fmtKindsOut = kinds;
+  rio_highlight(src, (uint32_t)n, rio_fmtKind, 0);
+  for (i = 0; i < n; i++) if (src[i] == '\n') kinds[i] = '\n'; else if (src[i] == '\r') kinds[i] = ' ';
+  fwrite(kinds, 1, n, stdout);
+  if (n && src[n - 1] != '\n') putchar('\n');
+}
+
 /* rio fmt: each file through rio_format */
 static int rio_fmtMain(int argc, char **argv) {
-  int i, write = 0, list = 0, status = 0;
+  int i, write = 0, list = 0, kinds = 0, status = 0;
   for (i = 0; i < argc && argv[i][0] == '-'; i++) {
     if (!strcmp(argv[i], "-w")) write = 1;
     else if (!strcmp(argv[i], "-l")) list = 1;
+    else if (!strcmp(argv[i], "-k")) kinds = 1;
     else return rio_usage();
   }
-  if (i >= argc || (write && list)) return rio_usage();
+  if (i >= argc || write + list + kinds > 1) return rio_usage();
 #ifdef _WIN32
   _setmode(_fileno(stdout), _O_BINARY); /* (the files' own line ends, \n or \r\n) */
 #endif
@@ -613,6 +635,7 @@ static int rio_fmtMain(int argc, char **argv) {
       status = 2;
       continue;
     }
+    if (kinds) { rio_fmtKinds(rio_src, n); continue; }
     if ((len = rio_format(rio_src, (uint32_t)n, out, sizeof out)) < 0) {
       fprintf(stderr, len == -1 ? "%s: too big\n" : "%s: rio fmt would change its tokens (a bug in rio fmt): left as it is\n", argv[i]);
       status = 2;

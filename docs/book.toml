@@ -10,3 +10,4 @@ create-missing = false
 
 [output.html]
 git-repository-url = "https://github.com/contextfreeinfo/rio"
+additional-js = ["rio-highlight.js"] # (Rio's code colored as Rio colors it)

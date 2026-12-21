@@ -42,6 +42,8 @@ rio -M 256K ...          the memory the program gets (default 8M, up to 1G), all
 rio -j game.rio          compile simple loops to native code first (ARM with Thumb-2 only)
 rio fmt game.rio ...     the files laid out the one way, printed; -w rewrites the ones that change,
                          -l lists them (exiting 1 if any)
+rio fmt -k game.rio      each line's colors (rio_highlight), a letter a byte: c code, k keyword,
+                         t type, f call, n number, s string, # comment, p punctuation
 ```
 
 `rio fmt` changes only white space: the indent at each line's start (2 for each block it's in), the
