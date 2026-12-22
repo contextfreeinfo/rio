@@ -178,8 +178,8 @@ static int rio_headerChecks(rio_Vm *vm, const uint32_t *h) {
     return rio_imageError(vm, vm->hostCode ? "code too large" : "its code goes in a separate buffer, and this vm has none");
   if (h[rio_Image_ffiCount] > rio_MAX_FFI) return rio_imageError(vm, "too many ffi functions");
   if (h[rio_Image_sourceCount] > 16) return rio_imageError(vm, "bad header");
-  if (h[rio_Image_jitAt] && (h[rio_Image_jitStamp] != rio_jitStamp() || !vm->native))
-    return rio_imageError(vm, vm->native ? "its native procs' machine code is for another build of rio (compile it again)"
+  if (h[rio_Image_jitAt] && (h[rio_Image_jitStamp] != rio_jitStamp() || !vm->native || vm->measuring)) /* (measuring: none runs) */
+    return rio_imageError(vm, vm->native && !vm->measuring ? "its native procs' machine code is for another build of rio (compile it again)"
                                          : "its native procs are machine code, and this vm runs none (rio_jit)");
   if (!rio_headerOk(h)) return rio_imageError(vm, "bad header");
   return 0;
@@ -364,7 +364,8 @@ static int rio_loadEnd(rio_Vm *vm, const uint32_t *h, const rio_Ffi *ffi) {
   vm->trapped = 0;
   vm->jitAt = h[rio_Image_jitAt];
   vm->jitEnd = vm->jitAt ? h[rio_Image_end] : 0;
-  if (vm->native && !vm->jitAt) { /* (made where there's no machine code: its native procs bytecode) */
+  if (vm->native && !vm->measuring && !vm->jitAt) { /* (made where there's no machine code: its native procs bytecode; fine
+                                                       where they're only measured, rio_jitMeasure: bytecode's what runs there) */
     int k;
     for (k = 0; k < vm->procCount; k++)
       if (vm->procs[k].native && vm->procs[k].end > vm->procs[k].entry) return rio_imageError(vm, "its native procs are bytecode, made where there's no machine code (compile it here)");

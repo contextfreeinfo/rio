@@ -319,6 +319,22 @@ int main(void) {
     stream.at = 0;
     check(rio_readImage(&vm, fromStream, &stream, n) == -1 && strstr(rio_error(&vm), "didn't register"), "a called ffi function is missing, read in parts", &vm);
   }
+#ifndef rio_JIT_THUMB
+  { /* an image made where native procs stay bytecode (a desktop's -web, -export), loaded where they're only
+       measured (rio_jitMeasure: a web player, a desktop): they run as bytecode, as where they were made */
+    static const char *nsrc = "twice :: native proc(n: Int) -> Int\n  return n * 2\nend\nlog(twice(21))\n";
+    rio_Vm a;
+    static unsigned char ma[1 << 18], ni[1 << 16];
+    uint32_t m;
+    rio_init(&a, ma, sizeof ma, code, 4096);
+    check(rio_compile(&a, nsrc, (uint32_t)strlen(nsrc)) == 0 && (m = rio_saveImage(&a, ni, sizeof ni)) > 0, "compile with a native proc, as bytecode", &a);
+    logged[0] = 0;
+    rio_init(&vm, mem2, sizeof mem2, code2, 4096);
+    rio_setLog(&vm, out, 0);
+    rio_jitMeasure(&vm);
+    check(rio_loadImage(&vm, ni, m) == 0 && rio_run(&vm) == 0 && !strcmp(logged, "42|"), "its image loaded and run where native procs are only measured", &vm);
+  }
+#endif
   if (!fails) printf("all %d image tests passed\n", ntests);
   return fails != 0;
 }

@@ -471,6 +471,13 @@ In this order:
 
 ## Done recently
 
+- **Images with bytecode native procs load where they're only measured** (2026-12-22): an image made where
+  native procs stay bytecode (a desktop's), loaded where rio_jitMeasure had set vm->native (a web player,
+  a desktop: measuring for the board's fit), was refused as if it were the board ("its native procs are
+  bytecode, made where there's no machine code"): Rinc's web demos with a native proc (Shapes, Fly) didn't
+  start. Measuring runs bytecode, so it loads; an image with machine code there is told this vm runs none.
+  tests/image.c's case.
+
 - **Dropped procs' big locals given back** (2026-11-28): a proc nothing calls is dropped, code and all, but
   its big locals (over 16 words, stored apart) had kept their room. Now a program whose dropped procs had
   any is compiled again with none for them (vm->dropBig, by proc), so a library's procs a program doesn't
