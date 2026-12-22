@@ -331,6 +331,8 @@ In this order:
   runs natively) took a call's operand as an entry, not a proc's index, so a native proc calling another
   was counted as bytecode; fixed. tests/jit_procs.rio (made, passed, returned, kept, swapped), errors.c;
   checked on the Fruit Jam.
+  Next, held (the user, 2026-12-21: would be nice, later): past the 16-word line, big arrays and
+  structs copied in memory (rio_Op_copy) natively too, so no whole value errors.
 - **`native proc` on other machines** (the user, 2026-12-05): native code for ARM64, x64 and WebAssembly
   too, as Thumb-2 has it now. Where a JIT can't run (iOS's apps), the C backend's ahead-of-time code
   instead. Until then a native proc is bytecode there, as it is on the desktop.

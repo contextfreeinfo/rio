@@ -110,3 +110,4 @@ date,commit,machine,arm_vm,arm_compiler,src_lines,rio_exe,compile_ms,test_img,ca
 2026-12-19,8673b20+,puddle,42140,270431,22600,521728,,,,,,,,,,,18939,3661,"dbg; Int[n] bitfields"
 2026-12-19,293dfeb+,puddle,42132,270431,22600,521728,,,,,,,,,,,18939,3661,"arrays log in braces"
 2026-12-20,f29ec72,puddle,42492,274247,22772,548352,97.2,84408,2.385,0.016,3.106,0.018,1.592,0.025,2.345,0.368,19111,3661,"always packed, made short; header room; timings slow machine-wide today (the 12-19 build times the same)"
+2026-12-21,abc0e15+,puddle,42492,275295,22808,549376,100.8,84408,2.646,0.015,3.362,0.024,1.743,0.025,2.656,0.427,19124,3684,"native movn; plan's calls"
