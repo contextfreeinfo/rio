@@ -18,7 +18,9 @@ end
 Integer and float math (math builtins included), compares, branches (loops, nested ones, `break`,
 `continue` and labels, and `for` over arrays and ranges, but not `for ... by`), array and field reads and
 writes, `log`, a `Random`'s numbers, and calls to host procs and to other native procs. Not calls through
-proc values, nor strings, builders and unions as values, nor whole arrays or structs copied at once.
+proc values, nor strings, builders and unions as values, nor big arrays or structs (over 16 words)
+copied at once. Small ones (a vector, a `pc.Blit`) are: made, passed to a proc or a host proc, returned and
+kept, a word at a time, so a native loop can draw with `pc.rect({x, y}, {8, 8}, 3)`.
 
 Compiling checks it on every machine, the same way, and fails with the reason on its line if the body
 can't be native: something it can't hold (a call through a proc value, for one), a call to a proc that

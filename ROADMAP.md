@@ -324,6 +324,13 @@ In this order:
   grown, a Blob packed, a proc value called, an enum named, an assert, a host proc), and what to do
   instead where there's a way (a value at a time); tests/errors.c. Still to do: whole small arrays stored,
   loaded and added natively, so the way around isn't needed.
+- **Done (2026-12-21): small whole values in native procs.** A vector or struct made, passed (to a host
+  proc too: `pc.rect({x, y}, size, 3)`, `pc.blit(img, at, {from = ..., size = ...})`), returned or kept is
+  rio_Op_movn, now Thumb-2 (a word at a time, ordered for overlap); before, native code could only draw
+  with `cls`. Big ones (copied in memory) still error. rio_jitPlan (the desktop's count of what the board
+  runs natively) took a call's operand as an entry, not a proc's index, so a native proc calling another
+  was counted as bytecode; fixed. tests/jit_procs.rio (made, passed, returned, kept, swapped), errors.c;
+  checked on the Fruit Jam.
 - **`native proc` on other machines** (the user, 2026-12-05): native code for ARM64, x64 and WebAssembly
   too, as Thumb-2 has it now. Where a JIT can't run (iOS's apps), the C backend's ahead-of-time code
   instead. Until then a native proc is bytecode there, as it is on the desktop.

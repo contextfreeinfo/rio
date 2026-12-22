@@ -651,6 +651,17 @@ static int rio_compileProc(rio_Jit *g, const rio_Instr *code, uint32_t n, uint32
         labels[pc - first] = (uint16_t)g->len;
       }
       break;
+    case rio_Op_movn: { /* a whole value in slots, C of them from B to A (a vector or struct passed or kept;
+                           a big one's in memory: copy): a word at a time, in the order that's safe when
+                           they overlap, as mov does each */
+      uint32_t k;
+      for (k = 0; k < C; k++) {
+        uint32_t w = A <= B ? k : C - 1 - k;
+        rb = rio_srcReg(g, B + w, rio_Reg_r2);
+        rio_finishResult(g, A + w, rb);
+      }
+      break;
+    }
     case rio_Op_mov2: /* both read before either is written: they may overlap */
       rb = rio_srcReg(g, B, rio_Reg_r2);
       rio_movReg(g, rio_Reg_r2, rb);
@@ -919,16 +930,18 @@ int rio_jitProc(rio_JitTarget *t, int k, const rio_Instr *code, uint32_t n, uint
 /* rio_jitAll's choice, made without compiling: procs that qualify (no memory touched), callees first,
    then loops, biggest first. (Where the board's compiling fails, out of room or registers, it differs.) */
 typedef struct {
+  const rio_Vm *vm;
   const rio_Instr *code;
   uint16_t (*ranges)[2];
   uint8_t *isProc;
   int count;
 } rio_Plan;
-static int rio_planNativeProc(void *ctx, uint32_t pc) {
+static int rio_planNativeProc(void *ctx, uint32_t proc) { /* (a call's: the proc's index, as the board's check has it) */
   rio_Plan *p = (rio_Plan *)ctx;
   int k;
+  if (proc >= (uint32_t)p->vm->procCount) return 0;
   for (k = 0; k < p->count; k++)
-    if (p->isProc[k] && p->ranges[k][0] == pc) return 1;
+    if (p->isProc[k] && p->ranges[k][0] == p->vm->procs[proc].entry) return 1;
   return 0;
 }
 /* a range's first instruction becomes rio_Op_jit, which nothing compiles over */
@@ -951,7 +964,7 @@ int rio_jitPlan(rio_Vm *vm, uint8_t *native) {
   kept = (uint16_t (*)[2])malloc(((size_t)vm->procCount + 1) * sizeof *kept);
   if (!code || !unitOf || !kept) { free(code); free(unitOf); free(kept); return -1; }
   n = rio_unpackInto(vm, code, unitOf, kept);
-  p.code = code; p.ranges = ranges; p.isProc = isProc; p.count = 0;
+  p.vm = vm; p.code = code; p.ranges = ranges; p.isProc = isProc; p.count = 0;
   for (k = 0; k < (uint32_t)vm->procCount && p.count < rio_JIT_MAX_NATIVE; k++) { /* (declared native: first, memory or not) */
     int memory;
     first = vm->procs[k].entry;

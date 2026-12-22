@@ -232,6 +232,41 @@ end
 pad65[3] = 7
 check(farFrame(10) == 74 and pad0[1] == 27, "native procs: a frame past 1024 slots")
 
+# whole values in native procs (a vector or struct passed, returned, kept, copied: a word at a time,
+# rio_Op_movn): the same answers as bytecode, overlapping copies too
+Box :: struct
+  at, size: [2]Int
+  color: Int
+end
+area :: native proc(b: Box) -> Int do return b.size.x * b.size.y + b.color
+grown :: native proc(b: Box, by: Int) -> Box
+  g := b
+  g.size.x += by
+  g.size.y += by
+  return g
+end
+boxed :: native proc(k: Int) -> Int
+  b := Box{at = {k, k}, size = {3, 4}, color = 5}
+  c := grown(b, k)
+  return area(b) * 1000 + area(c)
+end
+check(boxed(2) == 17035, "native procs: a struct made, passed, returned")
+held: Box
+keep :: native proc(k: Int)
+  held = Box{at = {k, k + 1}, size = {k * 2, k * 3}, color = k}
+end
+keep(4)
+check(held.at.y == 5 and held.size.y == 12 and held.color == 4, "native procs: a struct kept in a global")
+shift :: native proc() -> Int
+  xs: [6]Int
+  for i in 0..<6 do xs[i] = i + 1
+  v: [2]Int = {xs[0], xs[1]}
+  w := v
+  v = {v.y, v.x}
+  return v.x * 1000 + v.y * 100 + w.x * 10 + w.y
+end
+check(shift() == 2112, "native procs: vectors copied and swapped")
+
 check(fails == 0, "nothing failed")
 if fails == 0
   log("all jit proc tests passed")
