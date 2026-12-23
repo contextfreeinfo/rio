@@ -59,6 +59,8 @@ int main(void) {
   eval("Light :: enum\n  off, on\nend\n", 0, "", 0);
   eval("lt: Light = .on\n", 0, "", 0);
   eval("lt\n", 0, "on\n", 0);                                   /* enums print by name */
+  eval("Light.on\n", 0, "on\n", 0);                             /* a type's value alone: shown, not a method's declaration begun */
+  eval("Light.off == lt\n", 0, "false\n", 0);
   eval("x + 1 # with a comment\n", 0, "41\n", 0);
   eval("x.toFloat() / 8.0 == 5\n", 0, "true\n", 0);
   eval("f :: proc(n: Int) -> Int\n", rio_ReplResult_more, "", 0);             /* unfinished: ask for more */

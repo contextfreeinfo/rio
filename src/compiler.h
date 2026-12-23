@@ -793,6 +793,7 @@ void rio_endFile(rio_Vm *vm);
 
 void rio_hostDecl(rio_Vm *vm, const char *name, int nameLen, int receiver, int line, int col);
 int rio_atTypeMethod(rio_Vm *vm);
+int rio_atMethodDef(rio_Vm *vm);
 void rio_typeMethodDecl(rio_Vm *vm);
 int rio_hasHostProcs(rio_Vm *vm, const char *key, int keyLen);
 int rio_hostModule(rio_Vm *vm, const char *key, int keyLen);

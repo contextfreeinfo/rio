@@ -582,6 +582,24 @@ void rio_hostDecl(rio_Vm *vm, const char *name, int nameLen, int receiver, int l
   } else rio_declareBuiltin(vm, name, nameLen, receiver, procType, exporting, line, col);
 }
 
+/* does the current token (a type's name) start `Type.name ::` (or `Type.name* ::`), a method's
+   declaration? Else it's an expression, as `Dir.east` alone on a line (the REPL's: its value shown) */
+int rio_atMethodDef(rio_Vm *vm) {
+  rio_Compiler *c = vm->compiler;
+  const char *p = rio_lookAhead(vm), *e = c->srcEnd;
+  int part;
+  for (part = 0; part < 2; part++) {
+    if (p >= e || !rio_isAlpha(*p)) return 0;
+    while (p < e && (rio_isAlpha(*p) || rio_isDigit(*p))) p++;
+    for (; p < e && (*p == ' ' || *p == '\t' || (part && *p == '*')); p++) {}
+    if (!part) {
+      if (p >= e || *p != '.') return 0;
+      for (p++; p < e && (*p == ' ' || *p == '\t'); p++) {}
+    }
+  }
+  return p + 1 < e && p[0] == ':' && p[1] == ':';
+}
+
 /* does the current token start `(type).name ::`? (a method on a type without a name: host only) */
 int rio_atTypeMethod(rio_Vm *vm) {
   rio_Compiler *c = vm->compiler;

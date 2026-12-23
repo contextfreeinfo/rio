@@ -1234,7 +1234,7 @@ static void rio_statementAfterLabel(rio_Vm *vm, int t) {
     rio_typeMethodDecl(vm);
     return;
   }
-  if (t == rio_Tok_id && c->peek.kind == '.' && (i = rio_lookup(vm, c->tok.text, c->tok.len)) >= 0 && c->syms[i].kind == rio_SymKind_type)
+  if (t == rio_Tok_id && c->peek.kind == '.' && (i = rio_lookup(vm, c->tok.text, c->tok.len)) >= 0 && c->syms[i].kind == rio_SymKind_type && rio_atMethodDef(vm))
     rio_methodDef(vm, c->syms[i].type);
   else if (t == rio_Tok_id && c->peek.kind == rio_Tok_colonColon) rio_constantDecl(vm);
   else if (t == rio_Tok_id && (c->peek.kind == ':' || c->peek.kind == rio_Tok_colonEq)) rio_declareVar(vm);

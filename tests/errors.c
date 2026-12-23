@@ -321,6 +321,7 @@ static const Case cases[] = {
   {"Dir :: enum\n  north, east\nend\nd: Dir\nx := .north\n", 0, 0, 0, rio_ErrorKind_compile, 5, -1, -1, "can't tell which enum this is"},
   /* (an enum is its Int where a number's wanted, but never the other way, and two enums' == is the same enum's) */
   {"Dir :: enum\n  north, east\nend\nd: Dir = 1\n", 0, 0, 0, rio_ErrorKind_compile, 4, -1, -1, "type mismatch"},
+  {"Dir :: enum\n  north, east\nend\nDir.east\n", 0, 0, 0, rio_ErrorKind_compile, 4, -1, -1, "this value isn't used"}, /* (an expression, not a method's declaration begun: '::' expected) */
   {"Dir :: enum\n  north, east\nend\nd := Dir.east\nd += 1\n", 0, 0, 0, rio_ErrorKind_compile, 5, -1, -1, "type mismatch"},
   {"Dir :: enum\n  north, east\nend\nd: Dir = Dir.east + 0\n", 0, 0, 0, rio_ErrorKind_compile, 4, -1, -1, "type mismatch"},
   {"Dir :: enum\n  north, east\nend\nTile :: enum\n  nil, wall\nend\nlog(Dir.east == Tile.wall)\n", 0, 0, 0, rio_ErrorKind_compile, 7, -1, -1, "type mismatch"},
