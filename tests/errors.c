@@ -313,17 +313,19 @@ static const Case cases[] = {
   {"E :: enum\n  a\n  nil\nend\n", 0, 0, 0, rio_ErrorKind_compile, 3, -1, -1, "nil can only come first"},
   {"Dir :: enum\n  north, east\nend\nd: Dir\nd = 1\n", 0, 0, 0, rio_ErrorKind_compile, 5, -1, -1, "type mismatch"},
   /* an enum is an Int where one goes, but not in operators, not by inference, not inside arrays or maybes */
-  {"Dir :: enum\n  north, east\nend\nd := Dir.east\nlog(d == 1)\n", 0, 0, 0, rio_ErrorKind_compile, 5, -1, -1, "type mismatch"},
-  {"Dir :: enum\n  north, east\nend\nd := Dir.east\nlog(1 == d)\n", 0, 0, 0, rio_ErrorKind_compile, 5, -1, -1, "type mismatch"},
-  {"Dir :: enum\n  north, east\nend\nd := Dir.east\nlog(d + 1)\n", 0, 0, 0, rio_ErrorKind_compile, 5, -1, -1, ""},
   {"Dir :: enum\n  north, east\nend\nd := Dir.east\nd = 1\n", 0, 0, 0, rio_ErrorKind_compile, 5, -1, -1, "type mismatch"},
-  {"Dir :: enum\n  north, east\nend\nm: ?Int = 1\nlog(m == Dir.east)\n", 0, 0, 0, rio_ErrorKind_compile, 5, -1, -1, "type mismatch"},
   {"Dir :: enum\n  north, east\nend\nds: [2]Dir\nns: []Int = ds\n", 0, 0, 0, rio_ErrorKind_compile, 5, -1, -1, "type mismatch"},
   {"Dir :: enum\n  north, east\nend\nm: ?Int = Dir.east\n", 0, 0, 0, rio_ErrorKind_compile, 4, -1, -1, ""},
   {"Dir :: enum\n  north, east\nend\nxs: [2]Int\nm: ?Dir = Dir.east\nlog(xs[m])\n", 0, 0, 0, rio_ErrorKind_compile, 6, -1, -1, "index must be Int"}, /* (an enum indexes; a maybe of one doesn't) */
   {"Dir :: enum\n  north, east\nend\nxs: [2]Int\nlog(xs[Dir.east..])\n", 0, 0, 0, rio_ErrorKind_compile, 5, -1, -1, "slice bounds must be Int"},
   {"Dir :: enum\n  north, east\nend\nd: Dir\nx := .north\n", 0, 0, 0, rio_ErrorKind_compile, 5, -1, -1, "can't tell which enum this is"},
-  {"Dir :: enum\n  north, east\nend\nd: Dir\nlog(d < .east)\n", 0, 0, 0, rio_ErrorKind_compile, 5, -1, -1, "enums compare only with == and !="},
+  /* (an enum is its Int where a number's wanted, but never the other way, and two enums' == is the same enum's) */
+  {"Dir :: enum\n  north, east\nend\nd: Dir = 1\n", 0, 0, 0, rio_ErrorKind_compile, 4, -1, -1, "type mismatch"},
+  {"Dir :: enum\n  north, east\nend\nd := Dir.east\nd += 1\n", 0, 0, 0, rio_ErrorKind_compile, 5, -1, -1, "type mismatch"},
+  {"Dir :: enum\n  north, east\nend\nd: Dir = Dir.east + 0\n", 0, 0, 0, rio_ErrorKind_compile, 4, -1, -1, "type mismatch"},
+  {"Dir :: enum\n  north, east\nend\nTile :: enum\n  nil, wall\nend\nlog(Dir.east == Tile.wall)\n", 0, 0, 0, rio_ErrorKind_compile, 7, -1, -1, "type mismatch"},
+  {"Dir :: enum\n  north, east\nend\nTile :: enum\n  nil, wall\nend\nlog(Dir.east < Tile.wall)\n", 0, 0, 0, rio_ErrorKind_compile, 7, -1, -1, "type mismatch"},
+  {"Dir :: enum\n  north, east\nend\nTile :: enum\n  nil, wall\nend\nlog(Dir.east + Tile.wall)\n", 0, 0, 0, rio_ErrorKind_compile, 7, -1, -1, "type mismatch"},
   {"Dir :: enum\n  north, east\nend\nd: Dir\nx := Dir.fromInt(9)\n", 0, 0, 0, rio_ErrorKind_compile, 5, -1, -1, "not a value of this enum"},
   {"Dir :: enum\n  north, east\nend\nd: Dir\nk := 7\nx := Dir.fromInt(k)\n", 0, 0, 0, rio_ErrorKind_runtime, 6, 0, 0, "not a value of that enum"},
   /* switch */

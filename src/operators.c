@@ -600,12 +600,22 @@ void rio_binaryOp(rio_Vm *vm, int op, rio_Expr *l, rio_Expr *r) {
       return;
     }
     if (lk == rio_TypeKind_union && (op == rio_Tok_eqEq || op == rio_Tok_notEq)) {
+      if (rk == rio_TypeKind_enum && rio_unionMember(vm, rio_valueType(l->type), r) < 0) r->type = rio_TypeId_int; /* (m == Dir.east, m a ?Int: the enum's Int, as with an Int) */
       rio_unionCompare(vm, op, l, r);
       return;
     }
   }
   lt = rio_valueType(l->type);
   rt = rio_valueType(r->type);
+  { /* an enum is its Int wherever a number's wanted: with an Int, or in arithmetic and order with the
+       same enum (not the other way: an Int is never an enum); two different enums never mix */
+    int le = rio_type(vm, lt)->kind == rio_TypeKind_enum, re = rio_type(vm, rt)->kind == rio_TypeKind_enum;
+    if (le && re && lt != rt) rio_FAIL(, "type mismatch");
+    if ((le || re) && !(le && re && (op == rio_Tok_eqEq || op == rio_Tok_notEq))) {
+      if (le) l->type = (uint16_t)(lt = rio_TypeId_int);
+      if (re) r->type = (uint16_t)(rt = rio_TypeId_int);
+    }
+  }
   if (l->kind == rio_ExprKind_const && lt == rio_TypeId_int && rt == rio_TypeId_float) { /* 1 + x: 1.0 + x */
     rio_coerce(vm, l, rio_TypeId_float);
     lt = rio_TypeId_float;
@@ -641,7 +651,6 @@ void rio_binaryOp(rio_Vm *vm, int op, rio_Expr *l, rio_Expr *r) {
   } else {
     int isFloat = lt == rio_TypeId_float, isEnum = rio_type(vm, lt)->kind == rio_TypeKind_enum, swap;
     int equality = op == rio_Tok_eqEq || op == rio_Tok_notEq;
-    if (isEnum && !equality) rio_FAIL(, "enums compare only with == and != (use .toInt() for order)");
     if (!isFloat && lt != rio_TypeId_int && !((lt == rio_TypeId_bool || isEnum) && equality)) rio_FAIL(, "bad operand types");
     if (l->kind == rio_ExprKind_const && r->kind == rio_ExprKind_const) {
       rio_fold(vm, op, l, r, isFloat);
@@ -818,6 +827,7 @@ void rio_unaryOp(rio_Vm *vm, int op, rio_Expr *e) {
   if (op == '!' && rio_isMaybe(vm, e->type)) rio_maybeTest(vm, e, 1); /* not x: true when x is nil (as not (x is T)) */
   was = *e;
   t = rio_valueType(e->type);
+  if (op != '!' && rio_type(vm, t)->kind == rio_TypeKind_enum) e->type = (uint16_t)(t = rio_TypeId_int); /* (-e, ~e: its Int's) */
   if (op == '!' ? t != rio_TypeId_bool : t != rio_TypeId_int && !(t == rio_TypeId_float && op == '-'))
     rio_FAIL(, "bad operand for unary operator");
   if (e->kind == rio_ExprKind_const) {

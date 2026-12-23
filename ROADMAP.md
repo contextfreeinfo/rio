@@ -232,6 +232,13 @@ In this order:
   instead of constants.
   Done (2026-11-21): rio_coerce gives an enum's value as its number where an Int goes; comparing one
   with a maybe's Int still an error; tests (test.rio, errors.c) failing without it; docs/spec/types.md.
+  Changed (the user, 2026-12-23: "all enum -> int implicit, but not the other way"; for command enums in
+  place of constants, `pc.COMMAND + Cmd.save` in a command list without `.toInt()`): in operators too.
+  An enum is its Int with an Int (`d + 1`, `d == 2`, `n += d`, a `?Int`'s `m == d`), in arithmetic and
+  order with another enum (`Dir.north < Dir.south`), and as `-d` and `~d`; an Int is still never an enum
+  (`d: Dir = 1`, `d += 1` errors), and two different enums never mix, with any operator (`Dir.east <
+  Tile.wall`, `Dir.east + Tile.wall`, `==`: errors; the user, 2026-12-23). Done: rio_binaryOp
+  and rio_unaryOp (operators.c); docs/spec/expressions.md's examples; errors.c's Int-to-enum cases.
 
 - **Smaller instructions** (2026-11-09): 8 bytes each now (Rinc's Cloudlamp: 4,845 of them, 38.8 KB of
   code, most of it maps's). A denser encoding (4 bytes for the common ones, a wider form for the

@@ -89,7 +89,7 @@ log(x * n)  # error: type mismatch
 ## Comparisons and logic
 
 `==` and `!=` compare numbers, `Bool`s, enums and `String`s (the same bytes). `<`, `<=`, `>` and `>=`
-compare numbers, and `String`s by their bytes, a prefix first (`"apple" < "apples"`): for UTF-8 that's
+compare numbers (an enum as its `Int`: below), and `String`s by their bytes, a prefix first (`"apple" < "apples"`): for UTF-8 that's
 the order of their code points, so `"Zebra" < "apple"` and `"z" < "é"`. A maybe compares with `==` and
 `!=` too (see [unions](#unions)). Arrays, structs and unions compare as whole values with `==` and `!=`
 (not element by element): equal when every part is, each as `==` is for it, so a `String` inside by its
@@ -114,11 +114,40 @@ log(calls, "ab" == "ab", "a" != "b")
 0 true true
 ```
 
+An enum is its `Int` wherever a number's wanted: with an `Int` (`+`, `*`, `|`, `<`, `==` and the rest),
+in arithmetic and order with another value of the same enum, and as `-e` and `~e`. Not the other way:
+an `Int` is never an enum (`E.fromInt(n)` makes one), and two different enums never mix, with any
+operator:
+
+```rio
+Dir :: enum
+  north, east, south, west
+end
+d := Dir.south
+n := 0
+n += d
+log(d + 1, d * 2, d == 2, Dir.north < Dir.south, -d, n)
+```
+
+```output
+3 4 true true -2 2
+```
+
 ```rio
 Dir :: enum
   north, south
 end
-log(Dir.north < Dir.south)  # error: enums compare only with == and !=
+d: Dir = Dir.north + 1  # error: type mismatch
+```
+
+```rio
+Dir :: enum
+  north, south
+end
+Tile :: enum
+  nil, wall
+end
+log(Dir.south < Tile.wall)  # error: type mismatch
 ```
 
 ## Conversions
@@ -131,7 +160,7 @@ Conversions are methods. `to` makes a new value; `as` views the same bytes:
 | `f.toInt()` | toward zero; past the `Int` range it gives the nearest end, and NaN gives 0 |
 | `n.toBool()` | `n != 0` |
 | `b.toInt()` | 1 or 0 |
-| `e.toInt()`, `E.fromInt(n)` | an enum's value (where an `Int` goes, it's that already); `fromInt` is a runtime error if `n` isn't one |
+| `e.toInt()`, `E.fromInt(n)` | an enum's value (where an `Int` goes, or with one, it's that already: [above](#comparisons)); `fromInt` is a runtime error if `n` isn't one |
 | `blob.asString()` | the same bytes, read-only: a `Blob`'s, a `Blob[N]`'s, or a `Blob[..]` builder's text as it is now (as `b.asString()`) |
 | `s.toInt()`, `s.toInt(base)` | text as an `Int`, a `?Int`: nil if it isn't one |
 | `s.toFloat()` | text as a `Float`, a `?Float`: nil if it isn't one |
