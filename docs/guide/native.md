@@ -17,10 +17,12 @@ end
 
 Integer and float math (math builtins included), compares, branches (loops, nested ones, `break`,
 `continue` and labels, and `for` over arrays and ranges, but not `for ... by`), array and field reads and
-writes, `log`, a `Random`'s numbers, and calls to host procs and to other native procs. Not calls through
-proc values, nor strings, builders and unions as values, nor big arrays or structs (over 16 words)
-copied at once. Small ones (a vector, a `pc.Blit`) are: made, passed to a proc or a host proc, returned and
-kept, a word at a time, so a native loop can draw with `pc.rect({x, y}, {8, 8}, 3)`.
+writes, `log`, a `Random`'s numbers, calls to host procs and to other native procs, and whole arrays and
+structs. Not calls through proc values, nor strings, builders and unions as values. Small whole values
+(a vector, a `pc.Blit`) are made, passed to a proc or a host proc, returned and kept a word at a time, so
+a native loop can draw with `pc.rect({x, y}, {8, 8}, 3)`; stored into an array (`spots[i] = {x, y}`) or
+read from one, they're copied in memory, as big ones (over 16 words) are: passed, returned, kept, cleared
+and swapped. Whole arrays' math (`a + b`, `a * 2.0`, `a += b`) is native too.
 
 Compiling checks it on every machine, the same way, and fails with the reason on its line if the body
 can't be native: something it can't hold (a call through a proc value, for one), a call to a proc that
@@ -56,7 +58,9 @@ in machine code is reported with its line and file, as if the VM had run it, and
 machine code too (each backward branch checks). A native proc calls another directly (one frame per
 proc: a call is just a branch), and a host proc's C directly, its arguments in the slots as the VM lays
 them out (`pc.pset` in a loop, say). `sqrt`, `abs`, `floor` and `ceil` are single instructions (`floor`
-and `ceil` on ARMv8, such as the M33); the other math builtins, `log` and a `Random`'s numbers call into C.
+and `ceil` on ARMv8, such as the M33); the other math builtins, `log`, a `Random`'s numbers, a whole value
+copied, cleared or swapped in memory, and math on whole arrays of over 4 numbers call into C (the VM's own
+work, its `memmove` among it: smaller than inline code, and as quick for a big copy).
 
 ## Measured
 

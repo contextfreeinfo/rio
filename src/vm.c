@@ -114,13 +114,64 @@ void rio_logOp(rio_Vm *vm, const rio_Val *R, const rio_Instr *ip) {
   }
 }
 
-/* for native code (jit.c): an instruction it leaves to C (log, a Random's numbers, and most math); its
-   slots from mem's start */
-void rio_jitOp(rio_Val *R, rio_Vm *vm, const rio_Instr *ip) {
-  if (ip->op == rio_Op_m1) R[(int16_t)ip->a].f = rio_math1[ip->x](R[(int16_t)ip->b].f);
-  else if (ip->op == rio_Op_m2) R[(int16_t)ip->a].f = rio_math2[ip->x](R[(int16_t)ip->b].f, R[(int16_t)ip->c].f);
-  else if (ip->op == rio_Op_rnd) rio_rnd(vm->mem, ip->x, (uint32_t *)(void *)(vm->mem + R[(int16_t)ip->b].u), &R[(int16_t)ip->a], &R[(int16_t)ip->c]);
-  else rio_logOp(vm, R, ip);
+/* math on whole arrays (vadd and the rest), n numbers (its data word's) d[i] = l[i] op r[i], A B C its
+   slots: d's address in A; x & 16: l is the number in B, x & 32: r the number in C, else they're
+   addresses. Each element is written before the next is read. 0, or 1: a division by zero. (The vm's and
+   native code's, out of the interpreter's loop: rare, and big) */
+static rio_NOINLINE int rio_elementwise(uint8_t *M, const rio_Instr *ip, const rio_Val *A, const rio_Val *B, const rio_Val *C) {
+  rio_Val lv = *B, rv = *C, *d = (rio_Val *)(void *)(M + A->u), x, y;
+  const rio_Val *l = ip->x & 16 ? &lv : (const rio_Val *)(const void *)(M + lv.u), *r = ip->x & 32 ? &rv : (const rio_Val *)(const void *)(M + rv.u);
+  uint32_t n = rio_dataSize(ip + 1), i, lStep = ip->x & 16 ? 0 : 1, rStep = ip->x & 32 ? 0 : 1;
+#define rio_EACH(body)                                     \
+  for (i = 0; i < n; i++) {                                \
+    x = l[i * lStep], y = r[i * rStep];                    \
+    body;                                                  \
+  }                                                        \
+  break;
+  switch (ip->op) { /* (a loop each: quicker than a switch an element) */
+  case rio_Op_vadd: rio_EACH(d[i].u = x.u + y.u)
+  case rio_Op_vsub: rio_EACH(d[i].u = x.u - y.u)
+  case rio_Op_vmul: rio_EACH(d[i].u = x.u * y.u)
+  case rio_Op_vdiv: rio_EACH(if (!y.i) return 1; d[i].i = y.i == -1 ? (int32_t)(0u - x.u) : x.i / y.i)
+  case rio_Op_vmod: rio_EACH(if (!y.i) return 1; d[i].i = y.i == -1 ? 0 : x.i % y.i)
+  case rio_Op_fvadd: rio_EACH(d[i].f = x.f + y.f)
+  case rio_Op_fvsub: rio_EACH(d[i].f = x.f - y.f)
+  case rio_Op_fvmul: rio_EACH(d[i].f = x.f * y.f)
+  default: rio_EACH(d[i].f = x.f / y.f)
+  }
+#undef rio_EACH
+  return 0;
+}
+
+/* for native code (jit.c): an instruction it leaves to C (log, a Random's numbers, most math, and whole
+   values in memory: a big one copied, cleared or swapped, whole arrays' math, as the vm does them); its
+   slots from mem's start (operands unsigned: the compiled form's). 0, or 1: it failed (an index out of
+   bounds, a division by zero) */
+int rio_jitOp(rio_Val *R, rio_Vm *vm, const rio_Instr *ip) {
+  uint8_t *M = vm->mem;
+  rio_Val *A = &R[ip->a], *B = &R[ip->b], *C = &R[ip->c];
+  switch (ip->op) {
+  case rio_Op_m1: A->f = rio_math1[ip->x](B->f); break;
+  case rio_Op_m2: A->f = rio_math2[ip->x](B->f, C->f); break;
+  case rio_Op_rnd: rio_rnd(M, ip->x, (uint32_t *)(void *)(M + B->u), A, C); break;
+  case rio_Op_copy: memmove(M + A->u, M + B->u, ip->c); break;
+  case rio_Op_copyv: memmove(M + A->u, M + B->u, C->u); break;
+  case rio_Op_zero: memset(M + A->u, 0, rio_dataSize(ip)); break;
+  case rio_Op_idxv:
+    if (C->u >= B[1].u) return 1;
+    A->u = B->u + C->u * A->u;
+    break;
+  case rio_Op_swapv: {
+    uint8_t *x = M + A->u, *y = M + B->u, t;
+    uint32_t n = C->u;
+    while (n--) t = *x, *x++ = *y, *y++ = t;
+    break;
+  }
+  default:
+    if (rio_isElementwise(ip->op)) return rio_elementwise(M, ip, A, B, C);
+    rio_logOp(vm, R, ip);
+  }
+  return 0;
 }
 
 #ifdef rio_JIT_THUMB
@@ -439,36 +490,9 @@ metered:
   }
   rio_CASE(zero) memset(M + R[(int16_t)ip->a].i, 0, rio_dataSize(ip)); rio_NEXT();
 
-/* n numbers d[i] = l[i] op r[i]; x: 16 l is a scalar, 32 r is a scalar (the value itself, read once:
-   it steps by 0), else l and r are addresses */
-#define rio_ELEMENTWISE(body)                                                         \
-  {                                                                                   \
-    rio_Val lv_ = R[(int16_t)ip->b], rv_ = R[(int16_t)ip->c];                                           \
-    rio_Val *d_ = &rio_WORD(R[(int16_t)ip->a].u);                                              \
-    rio_Val *l_ = ip->x & 16 ? &lv_ : &rio_WORD(lv_.u), *r_ = ip->x & 32 ? &rv_ : &rio_WORD(rv_.u); \
-    uint32_t n_ = rio_dataSize(ip + 1), i_, lStep_ = ip->x & 16 ? 0 : 1, rStep_ = ip->x & 32 ? 0 : 1; \
-    for (i_ = 0; i_ < n_; i_++) body;                                                 \
-    rio_NEXT2();                                                                      \
-  }
-#define rio_L l_[i_ * lStep_]
-#define rio_R r_[i_ * rStep_]
-  rio_CASE(vadd) rio_ELEMENTWISE(d_[i_].u = rio_L.u + rio_R.u)
-  rio_CASE(vsub) rio_ELEMENTWISE(d_[i_].u = rio_L.u - rio_R.u)
-  rio_CASE(vmul) rio_ELEMENTWISE(d_[i_].u = rio_L.u * rio_R.u)
-  rio_CASE(vdiv) rio_ELEMENTWISE({
-    int32_t y = rio_R.i;
-    if (!y) return rio_runtimeError(vm, "division by zero", rio_PC);
-    d_[i_].i = y == -1 ? (int32_t)(0u - rio_L.u) : rio_L.i / y;
-  })
-  rio_CASE(vmod) rio_ELEMENTWISE({
-    int32_t y = rio_R.i;
-    if (!y) return rio_runtimeError(vm, "division by zero", rio_PC);
-    d_[i_].i = y == -1 ? 0 : rio_L.i % y;
-  })
-  rio_CASE(fvadd) rio_ELEMENTWISE(d_[i_].f = rio_L.f + rio_R.f)
-  rio_CASE(fvsub) rio_ELEMENTWISE(d_[i_].f = rio_L.f - rio_R.f)
-  rio_CASE(fvmul) rio_ELEMENTWISE(d_[i_].f = rio_L.f * rio_R.f)
-  rio_CASE(fvdiv) rio_ELEMENTWISE(d_[i_].f = rio_L.f / rio_R.f)
+  rio_CASE(vadd) rio_CASE(vsub) rio_CASE(vmul) rio_CASE(vdiv) rio_CASE(vmod) rio_CASE(fvadd) rio_CASE(fvsub) rio_CASE(fvmul) rio_CASE(fvdiv)
+    if (rio_elementwise(M, ip, &R[(int16_t)ip->a], &R[(int16_t)ip->b], &R[(int16_t)ip->c])) return rio_runtimeError(vm, "division by zero", rio_PC);
+    rio_NEXT2();
 
 /* a builder view in slots s..s+2: (address of the length word, address of the data, capacity); its length,
    never above its capacity */
@@ -846,9 +870,6 @@ interrupted:
 #undef rio_NEXT2
 #undef rio_JUMP
 #undef rio_LOOP
-#undef rio_ELEMENTWISE
-#undef rio_L
-#undef rio_R
 #undef rio_LIST_LEN
 #undef rio_WORD
 #undef rio_ABS

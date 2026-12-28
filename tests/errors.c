@@ -89,9 +89,13 @@ static const Case cases[] = {
   {"native := 3\nassert(native == 3)\n", 0, 0, 0, rio_ErrorKind_none, 0, 0, 0, ""},
   {"h :: callback proc(x: Int) -> Int do return x\nf :: native proc() -> Int\n  q := h\n  return q(2)\nend\n", 0, 0, 0, rio_ErrorKind_compile, 4, -1, -1, "native proc: this can't be native code"}, /* (a proc value's call) */
   {"f :: native proc() -> Int\n  t := \"hi\"\n  return t.len()\nend\nassert(f() == 2)\n", 0, 0, 0, rio_ErrorKind_none, 0, 0, 0, ""}, /* (a string's length: memory) */
-  /* (what it is that can't be native, said, at its line: a whole array stored at once, as Rinc's floor demo
-     did, with what to do instead; a proc value's call) */
-  {"M :: struct\n  xs: [30]Int\nend\nf :: native proc(b: M) -> Int\n  c: M = b\n  return c.xs[3]\nend\n", 0, 0, 0, rio_ErrorKind_compile, 5, -1, -1, "native proc: this can't be native code: a whole array or struct, copied or made at once (set it a value at a time"}, /* (a big one, copied in memory: copy; a small one in slots, made or passed, is native: movn) */
+  /* whole values are native code, big ones too (copied in memory: copy, done in C, rio_jitOp; a small one in
+     slots, made or passed: movn), as are small whole arrays stored into memory, as Rinc's floor demo did,
+     and whole arrays' math (they once said what to do instead: a value at a time) */
+  {"M :: struct\n  xs: [30]Int\nend\nf :: native proc(b: M) -> Int\n  c: M = b\n  c.xs[3] += 1\n  return c.xs[3]\nend\nm: M\nm.xs[3] = 4\nassert(f(m) == 5 and m.xs[3] == 4)\n", 0, 0, 0, rio_ErrorKind_none, 0, 0, 0, ""},
+  {"xs: [8][2]Int\nf :: native proc(i: Int, a: Int)\n  xs[i] = {a, a + 1}\n  xs[0] = xs[i]\nend\nf(3, 5)\nassert(xs[0].y == 6)\n", 0, 0, 0, rio_ErrorKind_none, 0, 0, 0, ""},
+  {"f :: native proc(k: Int) -> Int\n  a: [8]Int\n  for i in 0..<8 do a[i] = i\n  b := a * k + a\n  b /= 2\n  return b[7]\nend\nassert(f(3) == 14)\n", 0, 0, 0, rio_ErrorKind_none, 0, 0, 0, ""},
+  /* (what it is that can't be native, said, at its line, with what to do instead where there's a way: a proc value's call) */
   {"h :: callback proc(x: Int) -> Int do return x\nf :: native proc() -> Int\n  q := h\n  return q(2)\nend\n", 0, 0, 0, rio_ErrorKind_compile, 4, -1, -1, "native proc: this can't be native code: a proc value called"},
   {"g :: proc(x: Int) -> Int do return x\nf :: native proc(x: Int) -> Int\n  y := x + 1\n  return g(y)\nend\n", 0, 0, 0, rio_ErrorKind_compile, 4, -1, -1, "native proc: it calls a proc that isn't native"},
   {"B :: struct\n  h: Int\nend\nf :: proc(b: &B)\nend\nv: B\nf(v)\n", 0, 0, 0, rio_ErrorKind_compile, 7, 4, 1, "this parameter is a reference: pass &x"},

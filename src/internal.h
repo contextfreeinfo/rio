@@ -221,16 +221,22 @@ uint32_t rio_unitIndex(const rio_Vm *vm, uint32_t pc);
 static inline int rio_isIndexed(int op) {
   return op == rio_Op_ldx || op == rio_Op_ldxb || op == rio_Op_stx || op == rio_Op_stxb || op == rio_Op_idx;
 }
-static inline int rio_hasData(int op) { return rio_isIndexed(op) || op == rio_Op_logn; }
+/* math on whole arrays, element by element (a data word after: how many) */
+static inline int rio_isElementwise(int op) { return op >= rio_Op_vadd && op <= rio_Op_fvdiv; }
+static inline int rio_hasData(int op) { return rio_isIndexed(op) || op == rio_Op_logn || rio_isElementwise(op); }
 static inline int rio_isLog(int op) { return op >= rio_Op_logi && op <= rio_Op_loge; }
 
 #define rio_JIT_MAX_NATIVE 256 /* native loops and procs */
 
 #define rio_JIT_MAX_LEN 1024  /* longest loop compiled, in instructions */
 
+/* whole values in memory (a big one copied, cleared or swapped; whole arrays' math): native code does them in C (rio_jitOp) */
+static inline int rio_isWholeInMemory(int op) {
+  return op == rio_Op_copy || op == rio_Op_copyv || op == rio_Op_zero || op == rio_Op_swapv || op == rio_Op_idxv || rio_isElementwise(op);
+}
 static inline int rio_touchesMemory(int op) { /* (an ffi function may write through the pointers it's given; a Random's state is memory) */
   return rio_isIndexed(op) || op == rio_Op_ldw || op == rio_Op_ldb || op == rio_Op_stw || op == rio_Op_stb || op == rio_Op_ldw2 ||
-         op == rio_Op_stw2 || op == rio_Op_ffi || op == rio_Op_rnd;
+         op == rio_Op_stw2 || op == rio_Op_ffi || op == rio_Op_rnd || rio_isWholeInMemory(op);
 }
 
 static inline int rio_jitSupports(int op) {
@@ -395,7 +401,8 @@ static inline uint32_t rio_jitFixes(const rio_Instr *code, uint32_t n) {
   for (pc = 0; pc < n; pc++) {
     int op = code[pc].op;
     if (rio_isJump(op)) f += 2; /* (and an interrupt's check, going back) */
-    else if (op == rio_Op_div || op == rio_Op_mod || rio_isIndexed(op) || op == rio_Op_ffi || op == rio_Op_call || op == rio_Op_ret) f++;
+    else if (op == rio_Op_div || op == rio_Op_mod || rio_isIndexed(op) || op == rio_Op_ffi || op == rio_Op_call || op == rio_Op_ret ||
+             op == rio_Op_idxv || op == rio_Op_vdiv || op == rio_Op_vmod) f++;
     if (rio_hasData(op)) pc++;
   }
   return f;

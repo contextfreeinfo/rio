@@ -1,0 +1,20 @@
+# whole values failing in native procs (done in C: rio_jitOp): a division by zero in whole arrays' math,
+# or (rio -D SWAP=true) a big element swapped out of bounds; reported by the VM at their lines, as bytecode's
+SWAP :: false
+rows: [4][5]Int
+halves :: native proc(k: Int) -> Int
+  a: [6]Int = {6, 5, 4, 3, 2, 1}
+  b: [6]Int = {2, 1, k, 1, 1, 1}
+  c := a / b
+  return c[0]
+end
+swapped :: native proc(i: Int)
+  rows.swap(0, i)
+end
+log(halves(2))
+if SWAP
+  swapped(3)
+  log("swapped")
+  swapped(4)
+end
+log(halves(0))

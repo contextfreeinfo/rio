@@ -267,6 +267,72 @@ shift :: native proc() -> Int
 end
 check(shift() == 2112, "native procs: vectors copied and swapped")
 
+# past the 16-word line: big structs and arrays copied in memory (rio_Op_copy, cleared: zero), and whole
+# arrays' math (vadd and the rest), done in C from native code (rio_jitOp); small whole arrays stored into
+# and loaded from memory (copy too)
+Wide :: struct
+  xs: [20]Int
+  tag: Int
+end
+wideSum :: native proc(w: Wide) -> Int
+  s := w.tag
+  for i in 0..<20 do s += w.xs[i]
+  return s
+end
+widened :: native proc(w: Wide, k: Int) -> Wide
+  v: Wide = w
+  v.xs[k] += k
+  v.tag = k
+  return v
+end
+kept: Wide
+wides :: native proc(k: Int) -> Int
+  w: Wide
+  for i in 0..<20 do w.xs[i] = i
+  v: Wide = widened(w, k)
+  kept = v
+  fresh: Wide
+  return wideSum(w) * 1000 + wideSum(v) + fresh.tag
+end
+check(wides(3) == 190196 and kept.xs[3] == 6 and kept.tag == 3 and kept.xs[19] == 19, "native procs: big structs passed, returned, kept")
+pairs: [6][2]Int
+storePairs :: native proc(k: Int) -> Int
+  for i in 0..<6 do pairs[i] = {i * k, i + k}
+  pairs[0] = pairs[5]
+  p := pairs[4]
+  return p.x * 100 + p.y
+end
+check(storePairs(2) == 806 and pairs[0].x == 10 and pairs[0].y == 7 and pairs[5].y == 7, "native procs: small whole arrays stored and loaded")
+sumUp :: native proc(k: Int) -> Int
+  a: [8]Int
+  b: [8]Int
+  for i in 0..<8
+    a[i] = i
+    b[i] = k * i
+  end
+  c := a + b
+  c += a
+  d := c * 2 - b / 2 + a % 3
+  return d[7] * 1000 + c[1]
+end
+check(sumUp(4) == 71006, "native procs: whole arrays added")
+scaled :: native proc(f: Float) -> Float
+  a: [6]Float = {1.0, 2.0, 3.0, 4.0, 5.0, 6.0}
+  b := a * f + a / 2.0
+  b -= a
+  return b[5]
+end
+check(scaled(3.0) == 15.0, "native procs: whole float arrays")
+rows: [4][5]Int
+swapRows :: native proc() -> Int
+  for i in 0..<4
+    for j in 0..<5 do rows[i][j] = i * 10 + j
+  end
+  rows.swap(0, 3)
+  return rows[0][4] * 100 + rows[3][1]
+end
+check(swapRows() == 3401, "native procs: big elements swapped")
+
 check(fails == 0, "nothing failed")
 if fails == 0
   log("all jit proc tests passed")

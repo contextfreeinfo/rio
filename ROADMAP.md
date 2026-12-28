@@ -329,8 +329,8 @@ In this order:
 - **Done (2026-12-05): native procs' errors say what.** "this can't be native code" now says what it is,
   at its line (a whole array or struct copied or made at once, math on whole arrays, strings, a list
   grown, a Blob packed, a proc value called, an enum named, an assert, a host proc), and what to do
-  instead where there's a way (a value at a time); tests/errors.c. Still to do: whole small arrays stored,
-  loaded and added natively, so the way around isn't needed.
+  instead where there's a way (a value at a time); tests/errors.c. Whole values since (2026-12-28, below):
+  no way around needed.
 - **Done (2026-12-21): small whole values in native procs.** A vector or struct made, passed (to a host
   proc too: `pc.rect({x, y}, size, 3)`, `pc.blit(img, at, {from = ..., size = ...})`), returned or kept is
   rio_Op_movn, now Thumb-2 (a word at a time, ordered for overlap); before, native code could only draw
@@ -338,8 +338,21 @@ In this order:
   runs natively) took a call's operand as an entry, not a proc's index, so a native proc calling another
   was counted as bytecode; fixed. tests/jit_procs.rio (made, passed, returned, kept, swapped), errors.c;
   checked on the Fruit Jam.
-  Next, held (the user, 2026-12-21: would be nice, later): past the 16-word line, big arrays and
-  structs copied in memory (rio_Op_copy) natively too, so no whole value errors.
+- **Done (2026-12-28): whole values in memory in native procs, past the 16-word line too.** A big struct
+  or array (over 16 words) passed, returned, kept or copied (rio_Op_copy), cleared (zero) or its elements
+  swapped (idxv, swapv), a small whole array stored into memory or read from it (`spots[i] = {x, y}`:
+  copy), and whole arrays' math past 4 numbers (vadd and the rest, `a + b`, `a *= 2.0`) are native code:
+  each calls into C (rio_jitOp, as the other math does), which does what the vm does (memmove, the same
+  element loop); a division by zero or an index out of bounds there comes back as a failure, reported at
+  its line as bytecode's is. Inline Thumb-2 instead was weighed: as big per use (about 40 bytes) and slower
+  than memmove past a few words. Whole arrays' math is one C proc now, the vm's and native code's
+  (rio_elementwise, out of the interpreter's loop): the loop the board keeps in RAM 1,160 bytes smaller,
+  vm.c's flash no bigger; the vm's `c := a + b` on [8]Int about a third slower (a call), which is rare
+  (4 numbers or fewer are an instruction each).
+  tests/jit_procs.rio (big structs passed, returned, kept, cleared; pairs stored and loaded; whole Int and
+  Float arrays' math; big elements swapped), tests/jit_whole_fail.rio (a division by zero, and with
+  -D SWAP=true an index out of bounds, at their lines, -j or not), errors.c (the copy that errored now
+  compiles and runs, with two more); checked under qemu (ARMv8, zig cc), not yet on the Fruit Jam.
 - **`native proc` on other machines** (the user, 2026-12-05): native code for ARM64, x64 and WebAssembly
   too, as Thumb-2 has it now. Where a JIT can't run (iOS's apps), the C backend's ahead-of-time code
   instead. Until then a native proc is bytecode there, as it is on the desktop.

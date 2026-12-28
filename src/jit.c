@@ -356,7 +356,7 @@ static int rio_slotUses(int op) {
   case rio_Op_stw: case rio_Op_stb: return 3;
   case rio_Op_mov2: case rio_Op_ldw2: case rio_Op_stw2: return 0; /* (pairs: kept in memory) */
   }
-  if (rio_isLog(op)) return 0;
+  if (rio_isLog(op) || rio_isWholeInMemory(op)) return 0;
   return 7;
 }
 
@@ -418,8 +418,8 @@ static void rio_spillSlot(rio_Jit *g, uint32_t s) {
 
 /* rio_jitOp(slots, vm, the instruction at pc), with r0 and r1 kept. The instruction it reads is a copy of
    it (and of the instruction after it: a data word, it may be), in the code, branched over; its address
-   from where it is (adr) */
-static void rio_callJitOp(rio_Jit *g, const rio_Instr *code, uint32_t pc, uint32_t n) {
+   from where it is (adr). fails: what it is when rio_jitOp says it failed (rio_JitFail_...), or 0: it can't */
+static void rio_callJitOp(rio_Jit *g, const rio_Instr *code, uint32_t pc, uint32_t n, rio_JitFix *fixes, uint32_t *fixCount, int fails) {
   rio_Instr two[2];
   uint32_t k, copy, here;
   if (g->len & 1) rio_put16(g, 0xBF00); /* (nop: the copy 4-byte aligned) */
@@ -437,8 +437,13 @@ static void rio_callJitOp(rio_Jit *g, const rio_Instr *code, uint32_t pc, uint32
   rio_loadImm(g, rio_Reg_r12, 0x10000001u); /* (measured: an address as the board's, in its flash or RAM, both halves) */
 #endif
   rio_put16(g, 0x47E0); /* blx r12 */
+  if (fails) rio_movReg(g, rio_Reg_r12, rio_Reg_r0);
   rio_put16(g, 0xBC03); /* pop {r0, r1} */
   rio_forgetRegs(g);
+  if (fails) {
+    rio_cmpZero(g, rio_Reg_r12);
+    rio_branch(g, rio_Cond_ne, fixes, fixCount, rio_jitFailTo(g, pc, fails));
+  }
 }
 
 /* ------------------------------------------------------------------ compiling a region */
@@ -634,18 +639,31 @@ static int rio_compileProc(rio_Jit *g, const rio_Instr *code, uint32_t n, uint32
     case rio_Op_m2: /* the operands to memory, the call, and the result back */
       rio_spillSlot(g, B);
       if (in->op == rio_Op_m2) rio_spillSlot(g, C);
-      rio_callJitOp(g, code, pc, n);
+      rio_callJitOp(g, code, pc, n, fixes, &fixCount, 0);
       if (rio_regOf(A) >= 0) rio_loadSlot(g, rio_regOf(A), A);
       rio_forgetRegs(g);
       break;
     case rio_Op_rnd: /* a Random's numbers (its state in memory, and maybe an array shuffled): in C */
       rio_spillRegs(g);
-      rio_callJitOp(g, code, pc, n);
+      rio_callJitOp(g, code, pc, n, fixes, &fixCount, 0);
       rio_reloadRegs(g);
+      break;
+    case rio_Op_copy: case rio_Op_copyv: case rio_Op_zero: case rio_Op_swapv: case rio_Op_idxv:
+    case rio_Op_vadd: case rio_Op_vsub: case rio_Op_vmul: case rio_Op_vdiv: case rio_Op_vmod:
+    case rio_Op_fvadd: case rio_Op_fvsub: case rio_Op_fvmul: case rio_Op_fvdiv:
+      /* whole values in memory (a big one copied, cleared, swapped; whole arrays' math), as the vm does
+         them, in C: its memmove's quicker than a loop here, and smaller. (Memory's touched: only
+         constants are in registers, so nothing's spilled) */
+      rio_callJitOp(g, code, pc, n, fixes, &fixCount,
+                    in->op == rio_Op_idxv ? rio_JitFail_index : in->op == rio_Op_vdiv || in->op == rio_Op_vmod ? rio_JitFail_div : 0);
+      if (rio_hasData(in->op)) {
+        pc++;
+        labels[pc - first] = (uint16_t)g->len;
+      }
       break;
     case rio_Op_logi: case rio_Op_logf: case rio_Op_logs: case rio_Op_logb: case rio_Op_logn: case rio_Op_logv: case rio_Op_loge:
       rio_spillRegs(g);
-      rio_callJitOp(g, code, pc, n);
+      rio_callJitOp(g, code, pc, n, fixes, &fixCount, 0);
       if (in->op == rio_Op_logn) {
         pc++;
         labels[pc - first] = (uint16_t)g->len;

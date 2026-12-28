@@ -429,7 +429,8 @@ these places (and on [static procs](#methods)), so it reserves nothing.
 compiled to machine code where the host can (the RP2350's, say), for speed: it behaves exactly as it
 would as bytecode, runtime errors included. So it's checked everywhere, not only where it's compiled:
 its body must be what native code can do (numbers and their math, compares, branches and loops, arrays'
-and fields' reads and writes, `log`, calls to host procs and to other native procs), or it's an error,
+and fields' reads and writes, whole arrays and structs of any size, `log`, calls to host procs and to
+other native procs), or it's an error,
 saying why. The guide's [native procs](../guide/native.md) says more.
 
 ```rio

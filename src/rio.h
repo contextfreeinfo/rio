@@ -445,7 +445,7 @@ int rio_jit(rio_Vm *vm);
    (rio_run and rio_call fail; nor is it saved as an image): compile it again, without, to run it. On ARM
    with Thumb-2, rio_jit itself. 0 */
 int rio_jitMeasure(rio_Vm *vm);
-void rio_jitOp(rio_Val *slots, rio_Vm *vm, const rio_Instr *ip); /* (for the native code) */
+int rio_jitOp(rio_Val *slots, rio_Vm *vm, const rio_Instr *ip); /* (for the native code: 1 if it failed) */
 #ifdef rio_METER
 /* Metering (built with rio_METER, for a host that estimates another machine's speed: Rinc's board
    speed): each instruction the vm runs adds 1 to counts[op], or counts[256 + op] in code the JIT would

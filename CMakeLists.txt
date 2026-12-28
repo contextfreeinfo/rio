@@ -234,6 +234,10 @@ set_tests_properties(rio_jit_loops PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL"
   PASS_REGULAR_EXPRESSION "all jit tests passed[\r\n]+.*jit\\.rio:267: runtime error: division by zero")
 add_test(NAME rio_jit_bounds COMMAND rio ${CMAKE_SOURCE_DIR}/tests/jit_bounds.rio)
 set_tests_properties(rio_jit_bounds PROPERTIES PASS_REGULAR_EXPRESSION "jit_bounds\\.rio:5: runtime error: index out of bounds")
+add_test(NAME rio_jit_whole_fail COMMAND rio ${CMAKE_SOURCE_DIR}/tests/jit_whole_fail.rio)
+set_tests_properties(rio_jit_whole_fail PROPERTIES PASS_REGULAR_EXPRESSION "3[\r\n]+.*jit_whole_fail\\.rio:8: runtime error: division by zero")
+add_test(NAME rio_jit_whole_fail_swap COMMAND rio -D SWAP=true ${CMAKE_SOURCE_DIR}/tests/jit_whole_fail.rio)
+set_tests_properties(rio_jit_whole_fail_swap PROPERTIES PASS_REGULAR_EXPRESSION "swapped[\r\n]+.*jit_whole_fail\\.rio:12: runtime error: index out of bounds")
 add_test(NAME rio_jit_procs COMMAND rio ${CMAKE_SOURCE_DIR}/tests/jit_procs.rio)
 set_tests_properties(rio_jit_procs PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL" PASS_REGULAR_EXPRESSION "show 3 1\\.5 true[\r\n]+all jit proc tests passed")
 

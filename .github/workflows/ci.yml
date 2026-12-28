@@ -123,7 +123,7 @@ jobs:
           for cpu in "armv7 -march=armv7-a -mfpu=vfpv3-d16" "armv8 -mcpu=cortex-a53 -mfpu=neon-fp-armv8"; do
             set -- $cpu; name=$1; shift
             arm-linux-gnueabihf-gcc -O2 -mthumb -static "$@" -Isrc -o rio-$name src/*.c -lm
-            for t in tests/jit.rio tests/jit_bounds.rio tests/jit_procs.rio tests/test.rio; do
+            for t in tests/jit.rio tests/jit_bounds.rio tests/jit_procs.rio tests/jit_whole_fail.rio "-D SWAP=true tests/jit_whole_fail.rio" tests/test.rio; do
               qemu-arm -cpu max ./rio-$name $t > vm.txt 2>&1 || true
               qemu-arm -cpu max ./rio-$name -j $t > jit.txt 2>&1 || true
               diff vm.txt jit.txt || { echo "$name: $t differs with -j"; exit 1; }
