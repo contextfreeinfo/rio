@@ -133,6 +133,27 @@ static void has(const char *text, const char *want) {
   }
 }
 
+/* a check stopped (rio_setCheckStop): stop says 1 at its stopAt'th ask (0: never), counting them */
+static int asks, stopAt;
+static int stopCheck(rio_Vm *v) {
+  (void)v;
+  return ++asks == stopAt;
+}
+/* what a check found: its result, its error, and the names completion offers after it at text's end */
+static int errorsSaid; /* (rio_setErrorFn's: each error, as a language server's goes on after it) */
+static void errorSaid(void *ud, rio_Error e) {
+  (void)ud;
+  (void)e;
+  errorsSaid++;
+}
+static void checkFound(rio_Vm *v, int r, const char *text, char *out, size_t size) {
+  rio_Error e = rio_errorInfo(v);
+  gotLen = 0;
+  got[0] = 0;
+  rio_complete(v, text, (uint32_t)strlen(text), item, 0);
+  snprintf(out, size, "%d [%s] %d:%d %s | %s", r, rio_error(v), e.line, e.col, e.file ? e.file : "", got);
+}
+
 static void eval(const char *src) {
   if (rio_replEval(&vm, src, (uint32_t)strlen(src))) {
     printf("FAIL setup: %s: %s\n", src, rio_error(&vm));
@@ -544,6 +565,77 @@ int main(void) {
       printf("FAIL %d: a check of many strings: %s\n", n, rio_error(&cv));
       fails++;
     }
+  }
+
+  { /* a check stopped (rio_setCheckStop) at each place it asks, in a program of imports (whole, and
+       declarations only), a table filling (read again), and an error near its end: each says
+       rio_CHECK_STOPPED, with no error and no tables (completion offers the text's names alone); and the
+       check done again after it, not stopped, finds exactly what one never stopped does. Going on after
+       errors too (rio_setErrorFn): a stopped check reports nothing */
+    static unsigned char small[16 << 10], room[48 << 10];
+    static char src[64 << 10], want[sizeof got + 256], seen[sizeof got + 256];
+    rio_Vm cv;
+    size_t len = 0;
+    int i, j, r, k, total, pass, bad = 0, stops = 0;
+    len += (size_t)snprintf(src + len, sizeof src - len, "import bodies\nimport shapes\nWide :: struct\n");
+    for (i = 0; i < 300; i++) len += (size_t)snprintf(src + len, sizeof src - len, "  f%d: Int\n", i); /* (more fields than a check's first tables) */
+    len += (size_t)snprintf(src + len, sizeof src - len, "end\nw: Wide\nb: bodies.Tail\n");
+    for (i = 0; i < 30; i++) {
+      len += (size_t)snprintf(src + len, sizeof src - len, "p%d :: proc(a: Int) -> Int\n  b := a + %s\n", i, i ? "1" : "bodies.seed");
+      for (j = 0; j < 10; j++) len += (size_t)snprintf(src + len, sizeof src - len, "  if b > %d\n    b = b * 3 - a / %d\n  end\n", j, j + 1);
+      len += (size_t)snprintf(src + len, sizeof src - len, "  return b\nend\n");
+    }
+    len += (size_t)snprintf(src + len, sizeof src - len, "late :: proc(s: shapes.Box) -> Int\n  return s.w + \"oops\"\nend\nlast := p29(2)\n");
+    rio_init(&cv, small, sizeof small, 0, 0);
+    rio_setLoader(&cv, loader, 0);
+    for (pass = 0; pass < 4; pass++) { /* (bodies whole, then declarations only; then each going on after errors) */
+      declsOnly = pass & 1;
+      rio_setErrorFn(&cv, pass >= 2 ? errorSaid : 0, 0);
+      rio_setCheckStop(&cv, stopCheck);
+      asks = stopAt = 0;
+      errorsSaid = 0;
+      r = rio_check(&cv, src, (uint32_t)len, 0, 0, room, sizeof room);
+      checkFound(&cv, r, "x := w.", want, sizeof want);
+      total = asks;
+      j = errorsSaid;
+      n++;
+      if (r != -1 || !strstr(want, "mismatch") || !strstr(want, "f299:f") || total < 8 || (pass >= 2 && !j)) {
+        printf("FAIL %d: a check to stop, not stopped (pass %d, %d asks): %s\n", n, pass, total, want);
+        fails++;
+        continue;
+      }
+      for (k = 1; k <= total + 1; k++) {
+        asks = 0;
+        stopAt = k;
+        errorsSaid = 0;
+        r = rio_check(&cv, src, (uint32_t)len, 0, 0, room, sizeof room);
+        checkFound(&cv, r, "x := w.", seen, sizeof seen);
+        if (k <= total && (r != rio_CHECK_STOPPED || strcmp(seen, "1 [] 0:0  | ") || errorsSaid > j)) { /* (nothing found; no error said past those before the stop) */
+          if (!bad++) printf("FAIL %d: a check stopped at ask %d of %d (pass %d): %s\n", n, k, total, pass, seen);
+          continue;
+        }
+        if (k > total && strcmp(seen, want)) { /* (asked no more often than that: never stopped) */
+          if (!bad++) printf("FAIL %d: a check not stopped at ask %d of %d (pass %d): %s\n", n, k, total, pass, seen);
+          continue;
+        }
+        stops += k <= total;
+        asks = stopAt = 0; /* (again, not stopped: as if it never had been) */
+        errorsSaid = 0;
+        r = rio_check(&cv, src, (uint32_t)len, 0, 0, room, sizeof room);
+        checkFound(&cv, r, "x := w.", seen, sizeof seen);
+        if (strcmp(seen, want) || asks != total || errorsSaid != j) {
+          if (!bad++) printf("FAIL %d: the check after one stopped at ask %d of %d (pass %d): %s\n  want %s\n", n, k, total, pass, seen, want);
+        }
+      }
+    }
+    if (bad) fails++;
+    else if (stops < 32) {
+      printf("FAIL %d: a check stopped at too few places: %d\n", n, stops);
+      fails++;
+    }
+    rio_setCheckStop(&cv, 0);
+    rio_setErrorFn(&cv, 0, 0);
+    declsOnly = 0;
   }
 
   { /* rio_lookupAt: the name exactly, and where it's declared (the main source: no file; its line) */

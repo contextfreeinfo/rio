@@ -332,8 +332,17 @@ void rio_setSourceWindow(rio_Vm *vm, uint32_t bytes);
    text up to the start of the cursor's line: the error there (missing 'end', say) is expected, and
    the blocks open at that point, a proc's parameters and locals among them, stay in the tables. Then
    rio_complete takes the text from there (the cursor's line, to the cursor): the rest is in the tables,
-   in scope or not, as it should be. Returns 0 (no error) or -1; the vm isn't left ready to run either way */
+   in scope or not, as it should be. Returns 0 (no error) or -1; or rio_CHECK_STOPPED, if
+   rio_setCheckStop's stop said so. The vm isn't left ready to run either way */
 int rio_check(rio_Vm *vm, const char *src, uint32_t len, rio_SourceFn read, void *readData, void *scratch, uint32_t size);
+/* A check that's stopped, for an editor whose user has pressed a key: the checks after it ask stop(vm)
+   every so often (every 256 tokens read: a few milliseconds on a microcontroller), and once it says 1,
+   the check ends there, as an error would end it, and returns rio_CHECK_STOPPED: no error (rio_error
+   says nothing), nothing found, no tables (rio_complete offers only the text's own names), the vm and
+   the scratch reusable at once; nothing's left of it, so the same check, done again, finds what it
+   would have. The editor checks again later, from the start, once its user pauses. stop: 0 for none */
+#define rio_CHECK_STOPPED 1
+void rio_setCheckStop(rio_Vm *vm, int (*stop)(rio_Vm *vm));
 /* the checks after it take the main source as declarations only (on), as rio_Source's declsOnly does a
    loaded file: for an editor whose file being edited is a part, not the main source (its own private procs
    are kept: its parts use them) */
@@ -524,9 +533,11 @@ struct rio_Vm {
   rio_ErrorFn errorFn;     /* rio_setErrorFn's */
   void *errorData;
   int logLen, ready, procCount, ffiCount, defineCount, inRepl, running;
-  int checking;            /* compiling for rio_check: not to run */
-  int keepPrivate;         /* a check keeps imported modules' private procs (rio_compileText's: one used, though skipped) */
-  int mainDeclsOnly;       /* rio_checkMainDeclsOnly's */
+  uint8_t checking;        /* compiling for rio_check: not to run */
+  uint8_t keepPrivate;     /* a check keeps imported modules' private procs (rio_compileText's: one used, though skipped) */
+  uint8_t mainDeclsOnly;   /* rio_checkMainDeclsOnly's */
+  uint8_t stopped;         /* this check was stopped (rio_setCheckStop) */
+  int (*checkStop)(rio_Vm *vm); /* rio_setCheckStop's */
   rio_Define defines[rio_MAX_DEFINES];
   const char *autoImports[rio_MAX_AUTO_IMPORTS];
   int autoImportCount;

@@ -537,6 +537,11 @@ void rio_next(rio_Vm *vm) {
   c->prevWidth = c->tok.width;
   c->tok = c->peek;
   rio_lex(vm, &c->peek);
+  if (vm->checkStop && vm->checking && !++c->stopPoll && !vm->stopped && vm->checkStop(vm)) { /* (a check, stopped: ended as an error ends it) */
+    vm->stopped = 1;
+    c->failed = 0; /* (the message the check says: this, whatever came first; it's not reported) */
+    rio_failAt(vm, 0, 0, 0, "stopped");
+  }
 }
 
 void rio_expect(rio_Vm *vm, int kind, const char *message) {

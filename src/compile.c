@@ -496,7 +496,7 @@ void rio_compileAll(rio_Vm *vm) {
       }
       if (!c->blockCount && c->curProc < 0) rio_sinkStatement(vm);
       rio_statement(vm);
-      if (rio_failed(vm) && vm->errorFn && !c->resumeCount && c->curFile == 1 && !(c->full && vm->retryAllowed) && rio_recover(vm, c->failTok.newline && c->failTok.col == 1 ? c->failTok.line - 1 : c->failTok.line, nameLen ? name : 0, nameLen)) {
+      if (rio_failed(vm) && vm->errorFn && !vm->stopped && !c->resumeCount && c->curFile == 1 && !(c->full && vm->retryAllowed) && rio_recover(vm, c->failTok.newline && c->failTok.col == 1 ? c->failTok.line - 1 : c->failTok.line, nameLen ? name : 0, nameLen)) {
         c->liveSlots = c->freeSlot = live; /* (what the top-level statement had going: gone, its names too) */
         c->symCount = symCount;
       }
@@ -511,7 +511,8 @@ void rio_compileAll(rio_Vm *vm) {
     if (vm->checking && c->modules[c->curFile].endsCheck) break; /* (the file being edited, cut: the check's end) */
     rio_endFile(vm);
   }
-  if (rio_failed(vm) && c->full && vm->retryAllowed && !c->errorsKept) vm->retryQuiet = 1; /* (read again: not reported) */
+  if (vm->stopped) {} /* (stopped: nothing to report, nor to read again) */
+  else if (rio_failed(vm) && c->full && vm->retryAllowed && !c->errorsKept) vm->retryQuiet = 1; /* (read again: not reported) */
   else if (rio_failed(vm) && vm->errorFn) { /* (the last error, then the first, as rio_error's) */
     rio_keepError(vm);
     if (c->errorsKept) {
@@ -1986,7 +1987,7 @@ static int rio_surveyProgram(rio_Vm *vm, rio_Survey *s, const char *src, uint32_
     int quiet;
     rio_surveyUse(vm, s);
     if (!rio_failed(vm) && !vm->checking) rio_surveyFinish(vm); /* (no room for its records: the room filled) */
-    quiet = vm->retryQuiet || (c->full && vm->retryAllowed && !c->errorsKept); /* (a table filled, nothing said) */
+    quiet = !vm->stopped && (vm->retryQuiet || (c->full && vm->retryAllowed && !c->errorsKept)); /* (a table filled, nothing said) */
     full = !rio_failed(vm) ? (vm->checking || s->made ? 0 : c->full) : quiet ? c->full : -1;
   }
   vm->survey = was;
@@ -2046,9 +2047,11 @@ static void rio_surveyLimits(rio_Limits *l, uint32_t room) {
 }
 
 /* a check's tables, at first: as big as leaves room in its scratch (size) for the code and strings of a
-   statement at a time, the source's window and its copies; shared out for a check, which takes in its
-   host's modules too (as Rinc's pc: more types, fields and params a name than a program of its own, and
-   shorter names; a studio app's own procs, nearly half its names) */
+   statement at a time, the source's window and its copies; shared out as a check of a big app uses them,
+   with its host's modules (as Rinc's pc), its library's and its parts' files: for every name, a fifth of
+   a type, 9/20 of a proc (a studio app's own procs: over two fifths of its names), a third of a field,
+   7/8 of a param, a twentieth of a module. Shared so, Studio's biggest (Maps, Paint, Songs) fit the
+   first time (a table filling means reading it all again: on a board, half a second each) */
 static void rio_checkLimits(rio_Vm *vm, rio_Limits *l, uint32_t size) {
   uint32_t k, room = (vm->sourceWindow ? vm->sourceWindow : 2048) * 2 + 4096;
   *l = rio_limitsFor(size / 4); /* (the smallest: if none fits, the error says so) */
@@ -2056,10 +2059,11 @@ static void rio_checkLimits(rio_Vm *vm, rio_Limits *l, uint32_t size) {
     *l = rio_limitsFor(k);
     l->code = rio_clamp(size / 128, 256, 65535);
     l->slots = rio_clamp(size / 16, 2048, 65536); /* (no shared frames: each proc's locals add up) */
-    l->types = l->symbols / 3;
-    l->procs = l->symbols / 2;
-    l->fields = l->symbols * 3 / 4;
-    l->params = l->symbols * 3 / 2;
+    l->types = rio_clamp(l->symbols / 5, 16, 65535);
+    l->procs = rio_clamp(l->symbols * 9 / 20, 8, 65535);
+    l->fields = rio_clamp(l->symbols / 3, 16, 65535);
+    l->params = rio_clamp(l->symbols * 7 / 8, 16, 65535);
+    l->modules = rio_clamp(l->symbols / 20, 8, 1024);
     l->nameBytes = rio_clamp(l->symbols * 10, 512, 65535);
     if (l->slots < l->consts + 1024) l->slots = l->consts + 1024;
     if (rio_layout(0, 0, l, 0) + 16 + room + 64 <= size) return;
@@ -2335,12 +2339,24 @@ int rio_check(rio_Vm *vm, const char *src, uint32_t len, rio_SourceFn read, void
     return -1;
   }
   vm->checking = 1;
+  vm->stopped = 0;
   r = rio_compileText(vm, src, len, read, readData, scratch, size, 0);
   vm->checking = 0;
+  if (vm->stopped) { /* (nothing of it kept: no error, no tables) */
+    vm->stopped = 0;
+    vm->errorKind = rio_ErrorKind_none;
+    vm->errorText[0] = 0;
+    vm->errorFile = 0;
+    vm->compiler = 0;
+    vm->compilerRoom = 0;
+    return rio_CHECK_STOPPED;
+  }
   return r;
 }
 
-void rio_checkMainDeclsOnly(rio_Vm *vm, int on) { vm->mainDeclsOnly = on; }
+void rio_setCheckStop(rio_Vm *vm, int (*stop)(rio_Vm *vm)) { vm->checkStop = stop; }
+
+void rio_checkMainDeclsOnly(rio_Vm *vm, int on) { vm->mainDeclsOnly = (uint8_t)(on != 0); }
 
 void rio_trackUsage(rio_Vm *vm, rio_Usage *usage) { vm->usage = usage; }
 

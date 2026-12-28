@@ -372,6 +372,7 @@ typedef struct rio_Compiler {
   rio_Limits limits;  /* capacities of the tables below, all carved from scratch */
   rio_Limits high;    /* the most of the shrinking ones used: symbols, nameBytes, blocks, exprDepth (rio_Usage) */
   uint8_t full;       /* the table that filled, if one did (rio_Table_...): the survey read again with more room for it */
+  uint8_t stopPoll;   /* tokens read since a check last asked whether to stop (rio_setCheckStop), as they wrap at 256 */
   uint32_t skipped[8]; /* a check's: the names of the private procs it skipped, hashed (a bit each, of 256) */
   uint32_t room, source; /* the compiler's room, and the source's bytes when it's in mem (rio_Usage) */
   rio_Symbol *syms;

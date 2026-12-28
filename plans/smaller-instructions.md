@@ -1,6 +1,6 @@
 # Smaller instructions: a plan, for review
 
-Status: step 1 done (2026-11-13: operands from each proc's frame); step 2 (4-byte instructions) through 2.3a (35% smaller). ROADMAP: "Leaning yes: Smaller
+Status: step 1 done (2026-11-13: operands from each proc's frame); step 2 (4-byte instructions) through 2.3a (35% smaller). DONE.md: "Leaning yes: Smaller
 instructions".
 
 ## Why

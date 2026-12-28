@@ -159,6 +159,13 @@ how far (a step per open block or bracket), and `rio_replOutdent` which first wo
 The check sits on backward jumps and costs nothing measurable. Code from `rio -c` can't be stopped
 this way.
 
+An editor's check (`rio_check`) can be stopped too, as its user types: `rio_setCheckStop(vm, stop)`
+has the checks after it ask `stop(vm)` every 256 tokens or so (a few milliseconds on a
+microcontroller), and once it returns 1 the check ends, as an error would end it, and returns
+`rio_CHECK_STOPPED`: no error, no tables, nothing left of it, so the same check done again later
+finds just what it would have. Rinc's polls its USB host there: a key pressed during a long check
+stops it, and the key is the editor's at once.
+
 ## What the host can find
 
 `rio_findProc` and `rio_findGlobal` find `main` and the main file's names marked with `*`. Each costs a
