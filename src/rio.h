@@ -222,6 +222,9 @@ typedef struct {
                             words): its bytes, and the room there was for it (else 0) */
   uint32_t droppedProcs, droppedCode; /* procs nothing could call, and their instructions: left out */
   uint32_t native;      /* the native procs' machine code (rio_jit), among the tables */
+  uint32_t reads, again; /* how many times it read the program through (a check: once, or twice if it passed over a
+                            private proc a module then used), and a check's top-level statements read again, its
+                            tables grown as they filled */
 } rio_Usage;
 
 /* The survey (plans/two-pass-compiler.md: pass one). Every compile has one of its own (rio_layoutProgram);
@@ -327,7 +330,10 @@ void rio_setSourceWindow(rio_Vm *vm, uint32_t bytes);
    rio_errorInfo), and what it declares, in scratch's tables, for rio_complete (an editor's, a language
    server's). The program gets no memory: mem holds only the constants (4 bytes each; a few KB
    is plenty), so a small vm checks a big program, and the code is kept a top-level statement at a
-   time (scratch needs room for the biggest). The source is src (len bytes), or read a part at a time
+   time (scratch needs room for the biggest). Its tables share scratch, each grown as it fills (the
+   statement it filled in read again, the rest of the program read once), so a check that fits in a room
+   fits in any bigger one; one that doesn't fails at once, out of compiler memory (too many constants,
+   for mem's). The source is src (len bytes), or read a part at a time
    through read (src NULL); imports come through the loader, as for compiling. An editor checks its
    text up to the start of the cursor's line: the error there (missing 'end', say) is expected, and
    the blocks open at that point, a proc's parameters and locals among them, stay in the tables. Then
@@ -566,6 +572,8 @@ struct rio_Vm {
   void *loaderData;
   uint32_t sourceWindow;   /* rio_setSourceWindow's bytes (0: the default) */
   int retryAllowed, retryQuiet; /* (a table filling the survey's may be read again with more: then it's not reported, and stops it) */
+  uint32_t refsSaid;            /* (a check's references told so far: a statement read again, its tables grown, tells them once) */
+  uint32_t reads, again;        /* (rio_Usage's: this compile's or check's reads of the program, and statements read again) */
   uint8_t *written;           /* the procs the survey reached, which the compile writes (a bit each), at the top of its room, which
                                  ends below them (rio_layoutProgram); 0: no survey */
   uint32_t unwritten;         /* and the instructions the rest would have had (for rio_Usage) */

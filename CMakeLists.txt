@@ -148,6 +148,10 @@ add_executable(rio_refs_test tests/refs.c) # every place a declaration is named 
 target_link_libraries(rio_refs_test PRIVATE riocore)
 add_test(NAME rio_refs COMMAND rio_refs_test)
 set_tests_properties(rio_refs PROPERTIES PASS_REGULAR_EXPRESSION "all [0-9]+ references tests passed")
+add_executable(rio_checkgrow_test tests/checkgrow.c) # a check's tables grown as they fill: the program read once
+target_link_libraries(rio_checkgrow_test PRIVATE riocore)
+add_test(NAME rio_checkgrow COMMAND rio_checkgrow_test)
+set_tests_properties(rio_checkgrow PROPERTIES PASS_REGULAR_EXPRESSION "all [0-9]+ check room tests passed")
 
 # modules: real files through the CLI loader, and edge cases through the API
 add_test(NAME rio_modules COMMAND rio -L ${CMAKE_SOURCE_DIR}/tests/modules/lib ${CMAKE_SOURCE_DIR}/tests/modules/main.rio)

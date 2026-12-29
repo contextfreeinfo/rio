@@ -405,6 +405,10 @@ static void rio_refFlush(rio_Vm *vm) {
   int file = vm->refs->heldFile;
   if (!vm->refs->heldOn) return;
   vm->refs->heldOn = 0;
+  if ((uint32_t)vm->refs->count < vm->refsSaid) { /* (told already: a statement read again, its tables grown) */
+    vm->refs->count++;
+    return;
+  }
   r->fn(r->userData, vm->refs->count++, file >= 2 && file < c->moduleCount ? c->names + c->modules[file].file : 0, vm->refs->held.at,
         vm->refs->held.line, vm->refs->held.col, vm->refs->heldLen, vm->refs->heldHow);
 }

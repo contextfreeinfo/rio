@@ -2,8 +2,8 @@
    editor would rename it from the places one check finds (rio_refsTarget, after a check cut there, then
    rio_setReferences' check), against the files as they should be after; and the renamed program checked
    again, with no error. Then: a check stopped at each place and done again finds the same places; a
-   small room (its tables grown, the program read again) finds them the same; a name that's a builtin's
-   isn't one to look for. */
+   small room (its tables grown as they fill, the program read once) finds them the same, each told once; a
+   name that's a builtin's isn't one to look for. */
 #define _CRT_SECURE_NO_WARNINGS
 #include <stdio.h>
 #include <string.h>
@@ -15,6 +15,7 @@
 #define PLACES 128
 
 static int fails, n;
+static rio_Usage usage; /* (the small rooms' checks: how often each read the program) */
 static const char *names[FILES];         /* (file 0: the main source; the others its modules, by name) */
 static char texts[FILES][TEXT];            /* (as they are: '|' taken out) */
 static int lens[FILES], cutFile = -1, cutLen;
@@ -403,17 +404,19 @@ int main(void) {
     rio_setCheckStop(&v, 0);
     asks = stopAt = 0;
     n++;
+    rio_trackUsage(&v, &usage);
     r = find(&v, f, at, tiny, sizeof tiny);
     placesSaid(seen, sizeof seen);
-    if (r != 42 || strcmp(seen, want) || placeMismatch || placesTold <= 42) {
-      printf("FAIL %d: references in a small room (read again: %d told): %d %s\n", n, placesTold, r, seen);
+    if (r != 42 || strcmp(seen, want) || placeMismatch || placesTold != 42 || !usage.again || usage.reads > 1) {
+      printf("FAIL %d: references in a small room (each told once: %d told; read %u times, again %u): %d %s\n", n, placesTold, usage.reads,
+             usage.again, r, seen);
       fails++;
     }
     if (bad) fails++;
   }
 
-  { /* a room the tables fit in, just, with a big proc's code and strings: read again, each table's margin less
-       (not the same tables again and again, the room still full) */
+  { /* a room the tables fit in, just, with a big proc's code and strings: its tables grown as they fill, the
+       program read once */
     static char src[12 << 10];
     static const char *srcs[4];
     rio_Vm v;
@@ -431,9 +434,10 @@ int main(void) {
     rio_init(&v, small, sizeof small, 0, 0);
     rio_setLoader(&v, loader, 0);
     setUp(srcs, &f, &at);
+    rio_trackUsage(&v, &usage);
     r = find(&v, f, at, room, 35 << 10);
-    if (r != 2) {
-      printf("FAIL %d: references with a big proc, the room tight: %d (%s)\n", n, r, rio_error(&v));
+    if (r != 2 || usage.reads > 1) {
+      printf("FAIL %d: references with a big proc, the room tight: %d (%s), read %u times\n", n, r, rio_error(&v), usage.reads);
       fails++;
     }
   }

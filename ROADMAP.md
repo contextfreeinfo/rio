@@ -129,9 +129,6 @@ Rinc's and Studio's apps, would change with it.
     newest first, for each name read; but they're only 7%.
   - A check that makes no code: `rio_check` still generates code (a statement at a time); with
     emitting stubbed (jump lists and patches need care) it could skip much of codegen.
-  - A check's tables, when one fills: the read again sizes the others from what the partial read used,
-    which can fill another and read a third time (rinc's Maps did, 2026-12-28, before a check's first
-    sizes were fixed): keep their sizes, shrinking them only as the room needs.
   - A module's tables kept between compiles, copied in rather than compiled again (an auto-import
     like pc first, then any module whose source hasn't changed). With it, its code kept too, outside
     the program's memory: a second, read-only code segment calls can reach, so a host can keep a

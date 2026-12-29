@@ -62,64 +62,91 @@ static uint32_t rio_carve(uint32_t *at, uint32_t n, uint32_t size, uint32_t alig
   return start;
 }
 
-/* Lays the tables out in the room at base, after the header's share of it (c NULL: just measures). Returns
-   the end offset, where the string pool starts. finishing: the program will be finished (rio_finish), which needs the
+/* the tables' regions, in the order they're carved out of the room */
+enum {
+  rio_Region_syms, rio_Region_symHashes, rio_Region_types, rio_Region_fields, rio_Region_procDefs, rio_Region_params,
+  rio_Region_blocks, rio_Region_values, rio_Region_ops, rio_Region_modules, rio_Region_names, rio_Region_exposed,
+  rio_Region_constIsString, rio_Region_constIsAddr, rio_Region_localViews, rio_Region_paramViews, rio_Region_staticParams,
+  rio_Region_staticFields, rio_Region_staticResults, rio_Region_staticSelves, rio_Region_exportedFields, rio_Region_slotMap,
+  rio_Region_nativeBodies, rio_Region_code, rio_Region_count
+};
+typedef struct {
+  uint32_t at[rio_Region_count], bytes[rio_Region_count];
+} rio_Regions;
+
+/* Where each table goes with limits l, after the header's share of the room (its offset, its bytes). Returns the
+   end offset, where the string pool starts. finishing: the program will be finished (rio_finish), which needs the
    slot map, 2 bytes a slot; a REPL and a check never finish, so theirs goes to the string pool. */
-static uint32_t rio_layout(rio_Compiler *c, uint8_t *base, const rio_Limits *l, int finishing) {
-  uint32_t at = rio_HEADER_ROOM;
-  uint32_t syms = rio_carve(&at, l->symbols, sizeof(rio_Symbol), 4);
-  uint32_t symHashes = rio_carve(&at, l->symbols, 1, 4); /* (read a word at a time: rio_hashBefore) */
-  uint32_t types = rio_carve(&at, l->types, sizeof(rio_Type), 4);
-  uint32_t fields = rio_carve(&at, l->fields, sizeof(rio_Field), 2);
-  uint32_t procDefs = rio_carve(&at, l->procs, sizeof(rio_ProcDef), 4);
-  uint32_t params = rio_carve(&at, l->params, sizeof(rio_Param), 4);
-  uint32_t blocks = rio_carve(&at, l->blocks, sizeof(rio_Block), 2);
-  uint32_t values = rio_carve(&at, l->exprDepth, sizeof(rio_Expr), 4);
-  uint32_t ops = rio_carve(&at, l->exprDepth, sizeof(rio_PendingOp), 8);
-  uint32_t modules = rio_carve(&at, l->modules, sizeof(rio_Module), 2);
-  uint32_t names = rio_carve(&at, l->nameBytes, 1, 1);
-  /* the bit sets, from exposed to exportedFields, are zeroed together */
-  uint32_t exposed = rio_carve(&at, (l->slots + 7) / 8, 1, 1);
-  uint32_t constIsString = rio_carve(&at, (l->consts + 7) / 8, 1, 1);
-  uint32_t constIsAddr = rio_carve(&at, (l->consts + 7) / 8, 1, 1);
-  uint32_t localViews = rio_carve(&at, (l->slots + 7) / 8, 1, 1);
-  uint32_t paramViews = rio_carve(&at, (l->slots + 7) / 8, 1, 1);
-  uint32_t staticParams = rio_carve(&at, (l->params + 7) / 8, 1, 1);
-  uint32_t staticFields = rio_carve(&at, (l->fields + 7) / 8, 1, 1);
-  uint32_t staticResults = rio_carve(&at, (l->procs + 7) / 8, 1, 1);
-  uint32_t staticSelves = rio_carve(&at, (l->procs + 7) / 8, 1, 1);
-  uint32_t exportedFields = rio_carve(&at, (l->fields + 7) / 8, 1, 1);
-  uint32_t slotMap = rio_carve(&at, finishing ? l->slots : 0, 2, 2);
-  uint32_t nativeBodies = rio_carve(&at, l->native, 1, 8);
-  uint32_t code = rio_carve(&at, l->code, sizeof(rio_Instr), 8); /* (last: the code grows into the string pool's room, after it) */
-  if (c) {
-    c->syms = (rio_Symbol *)(void *)(base + syms);
-    c->symHashes = base + symHashes;
-    c->types = (rio_Type *)(void *)(base + types);
-    c->fields = (rio_Field *)(void *)(base + fields);
-    c->procDefs = (rio_ProcDef *)(void *)(base + procDefs);
-    c->params = (rio_Param *)(void *)(base + params);
-    c->blocks = (rio_Block *)(void *)(base + blocks);
-    c->values = (rio_Expr *)(void *)(base + values);
-    c->ops = (rio_PendingOp *)(void *)(base + ops);
-    c->names = (char *)base + names;
-    c->exposed = base + exposed;
-    c->constIsString = base + constIsString;
-    c->constIsAddr = base + constIsAddr;
-    c->localViews = base + localViews;
-    c->paramViews = base + paramViews;
-    c->staticParams = base + staticParams;
-    c->staticFields = base + staticFields;
-    c->staticResults = base + staticResults;
-    c->staticSelves = base + staticSelves;
-    c->exportedFields = base + exportedFields;
-    c->slotMap = (uint16_t *)(void *)(base + slotMap);
-    c->modules = (rio_Module *)(void *)(base + modules);
-    c->scratchCode = (rio_Instr *)(void *)(base + code);
-    c->nativeBodies = base + nativeBodies;
-    memset(c->exposed, 0, exportedFields + (l->fields + 7) / 8 - exposed); /* (the bit sets, exposed to exportedFields) */
-  }
+static uint32_t rio_regions(const rio_Limits *l, int finishing, rio_Regions *r) {
+  uint32_t at = rio_HEADER_ROOM, k = 0;
+#define rio_REGION(n, size, align) (r->at[k] = rio_carve(&at, (n), (uint32_t)(size), (align)), r->bytes[k++] = (n) * (uint32_t)(size))
+  rio_REGION(l->symbols, sizeof(rio_Symbol), 4);
+  rio_REGION(l->symbols, 1, 4); /* (the names hashed, a byte each: read a word at a time, rio_hashBefore) */
+  rio_REGION(l->types, sizeof(rio_Type), 4);
+  rio_REGION(l->fields, sizeof(rio_Field), 2);
+  rio_REGION(l->procs, sizeof(rio_ProcDef), 4);
+  rio_REGION(l->params, sizeof(rio_Param), 4);
+  rio_REGION(l->blocks, sizeof(rio_Block), 2);
+  rio_REGION(l->exprDepth, sizeof(rio_Expr), 4);
+  rio_REGION(l->exprDepth, sizeof(rio_PendingOp), 8);
+  rio_REGION(l->modules, sizeof(rio_Module), 2);
+  rio_REGION(l->nameBytes, 1, 1);
+  rio_REGION((l->slots + 7) / 8, 1, 1); /* (the bit sets, from exposed to exportedFields: zeroed together) */
+  rio_REGION((l->consts + 7) / 8, 1, 1);
+  rio_REGION((l->consts + 7) / 8, 1, 1);
+  rio_REGION((l->slots + 7) / 8, 1, 1);
+  rio_REGION((l->slots + 7) / 8, 1, 1);
+  rio_REGION((l->params + 7) / 8, 1, 1);
+  rio_REGION((l->fields + 7) / 8, 1, 1);
+  rio_REGION((l->procs + 7) / 8, 1, 1);
+  rio_REGION((l->procs + 7) / 8, 1, 1);
+  rio_REGION((l->fields + 7) / 8, 1, 1);
+  rio_REGION(finishing ? l->slots : 0, 2, 2);
+  rio_REGION(l->native, 1, 8);
+  rio_REGION(l->code, sizeof(rio_Instr), 8); /* (last: the code grows into the string pool's room, after it) */
+#undef rio_REGION
   return (at + 15) & ~15u;
+}
+
+/* the compiler's tables in the room at base, where r has them */
+static void rio_pointTables(rio_Compiler *c, uint8_t *base, const rio_Regions *r) {
+  const uint32_t *at = r->at;
+  c->syms = (rio_Symbol *)(void *)(base + at[rio_Region_syms]);
+  c->symHashes = base + at[rio_Region_symHashes];
+  c->types = (rio_Type *)(void *)(base + at[rio_Region_types]);
+  c->fields = (rio_Field *)(void *)(base + at[rio_Region_fields]);
+  c->procDefs = (rio_ProcDef *)(void *)(base + at[rio_Region_procDefs]);
+  c->params = (rio_Param *)(void *)(base + at[rio_Region_params]);
+  c->blocks = (rio_Block *)(void *)(base + at[rio_Region_blocks]);
+  c->values = (rio_Expr *)(void *)(base + at[rio_Region_values]);
+  c->ops = (rio_PendingOp *)(void *)(base + at[rio_Region_ops]);
+  c->modules = (rio_Module *)(void *)(base + at[rio_Region_modules]);
+  c->names = (char *)base + at[rio_Region_names];
+  c->exposed = base + at[rio_Region_exposed];
+  c->constIsString = base + at[rio_Region_constIsString];
+  c->constIsAddr = base + at[rio_Region_constIsAddr];
+  c->localViews = base + at[rio_Region_localViews];
+  c->paramViews = base + at[rio_Region_paramViews];
+  c->staticParams = base + at[rio_Region_staticParams];
+  c->staticFields = base + at[rio_Region_staticFields];
+  c->staticResults = base + at[rio_Region_staticResults];
+  c->staticSelves = base + at[rio_Region_staticSelves];
+  c->exportedFields = base + at[rio_Region_exportedFields];
+  c->slotMap = (uint16_t *)(void *)(base + at[rio_Region_slotMap]);
+  c->nativeBodies = base + at[rio_Region_nativeBodies];
+  c->scratchCode = (rio_Instr *)(void *)(base + at[rio_Region_code]);
+}
+
+/* Lays the tables out in the room at base (c NULL: just measures). Returns the end offset, where the string pool
+   starts (finishing: as rio_regions) */
+static uint32_t rio_layout(rio_Compiler *c, uint8_t *base, const rio_Limits *l, int finishing) {
+  rio_Regions r;
+  uint32_t end = rio_regions(l, finishing, &r);
+  if (c) {
+    rio_pointTables(c, base, &r);
+    memset(c->exposed, 0, r.at[rio_Region_exportedFields] + r.bytes[rio_Region_exportedFields] - r.at[rio_Region_exposed]);
+  }
+  return end;
 }
 
 uint32_t rio_limitsSize(const rio_Limits *l) { return rio_layout(0, 0, l, 1) + 16; }
@@ -405,6 +432,187 @@ void rio_setupCompiler(rio_Vm *vm, int sources) {
   c->modules[1].declsOnly = (uint8_t)(vm->checking && vm->mainDeclsOnly);
 }
 
+/* ------------------------------------------------------------------ a check's tables, grown as they fill */
+
+static uint32_t *rio_tableOf(rio_Limits *l, int t);
+
+/* A check reads the program once. Its tables start as a share of its room; when one fills (or the room code and
+   strings share), the top-level statement it filled in is read again, the tables laid out anew in the same room:
+   the full one grown into what the others don't hold, each with room to spare as it holds (rio_regrow). There, at
+   a top-level statement's start, nothing holds a place in a table but by its index, and the code and strings
+   so far are let go. Where the statement started, then, and what the compiler held: */
+typedef struct {
+  rio_Text text;
+  rio_Limits high; /* (what the statement read again takes, it takes again) */
+  uint32_t at, lineAt, constCount, top, liveSlots, freeSlot, slotHigh, bigBytes, hostStatics;
+  int line, newline, procCount, prevLine, prevCol, prevWidth, pathBreaks, lastNameLen, symCount, typeCount, fieldCount;
+  int paramCount, nameBytes, moduleCount, curModule, curFile, resumeCount, thunkCount, thunksMade, descCount, roomCount;
+  int exporting, afterOneLine, namingType, hostType, hostStatic, hostTypeParams, storingArgs, rangeStops, byAddrRefCount;
+  char lastName[48];
+  rio_Refs refs;
+} rio_Mark;
+#define rio_MARKED(X)                                                                                                    \
+  X(text) X(liveSlots) X(freeSlot) X(slotHigh) X(bigBytes) X(hostStatics) X(symCount) X(typeCount) X(fieldCount)           \
+  X(paramCount) X(nameBytes) X(moduleCount) X(curModule) X(curFile) X(resumeCount) X(thunkCount) X(thunksMade) X(descCount) \
+  X(roomCount) X(exporting) X(afterOneLine) X(namingType) X(hostType) X(hostStatic) X(hostTypeParams) X(storingArgs)       \
+  X(rangeStops) X(byAddrRefCount) X(high)
+#define rio_MARKED_LEX(X) X(prevLine) X(prevCol) X(prevWidth) X(pathBreaks) X(lastNameLen) /* (and lastName: rio_next's) */
+#define rio_KEEP(f) m->f = c->f;
+#define rio_BACK(f) c->f = m->f;
+
+static void rio_markStatement(rio_Vm *vm, rio_Mark *m) {
+  rio_Compiler *c = vm->compiler;
+  rio_MARKED(rio_KEEP)
+  rio_MARKED_LEX(rio_KEEP)
+  memcpy(m->lastName, c->lastName, sizeof m->lastName);
+  m->at = c->tok.at;
+  m->lineAt = c->tok.at - (uint32_t)(c->tok.col - 1);
+  m->line = c->tok.line;
+  m->newline = c->tok.newline;
+  m->constCount = vm->constCount;
+  m->procCount = vm->procCount;
+  m->top = vm->top;
+  if (vm->refs) m->refs = *vm->refs;
+}
+
+/* what each table holds now, at least (the shrinking ones: the most they held), as a check grows them; the
+   constants as they are (all mem holds: rio_checkLimits) */
+static void rio_tablesHeld(rio_Vm *vm, rio_Limits *n) {
+  rio_Compiler *c = vm->compiler;
+  *n = c->limits;
+  n->symbols = c->high.symbols < 64 ? 64 : c->high.symbols;
+  n->nameBytes = c->high.nameBytes < 512 ? 512 : c->high.nameBytes;
+  n->types = c->typeCount < 16 ? 16 : (uint32_t)c->typeCount;
+  n->fields = c->fieldCount < 16 ? 16 : (uint32_t)c->fieldCount;
+  n->procs = vm->procCount < 8 ? 8 : (uint32_t)vm->procCount;
+  n->params = c->paramCount < 16 ? 16 : (uint32_t)c->paramCount;
+  n->slots = c->slotHigh > c->slotsMost ? c->slotHigh : c->slotsMost;
+  if (n->slots < n->consts + 64) n->slots = n->consts + 64;
+  n->blocks = c->high.blocks > c->limits.blocks ? c->high.blocks : c->limits.blocks;
+  n->exprDepth = c->high.exprDepth > c->limits.exprDepth ? c->high.exprDepth : c->limits.exprDepth;
+  n->modules = c->moduleCount < 8 ? 8 : (uint32_t)c->moduleCount;
+}
+
+/* tables from need, each with room to spare, s/16 of what it needs (the full one's twice that; nesting's and the
+   expression stacks' none: they don't grow with the program; the slots' past the constants), up to their most;
+   constants and code as they are */
+static void rio_spareTables(rio_Limits *l, const rio_Limits *need, int full, uint32_t s) {
+  int t;
+  *l = *need;
+  for (t = rio_Table_symbols; t <= rio_Table_modules; t++) {
+    uint32_t *to = rio_tableOf(l, t), most = t == rio_Table_slots ? 65536 : t == rio_Table_modules ? 1024 : 65535;
+    uint64_t n = *to - (t == rio_Table_slots ? need->consts : 0), want;
+    want = *to + (t == full ? 2 * n * s : t == rio_Table_blocks || t == rio_Table_expr ? 0 : n * s) / 16;
+    if (t != rio_Table_consts) *to = (uint32_t)(want < most ? want : most);
+  }
+}
+
+/* A check's tables from need, the full one's grown (rio_Table_ or 0), and pool bytes for the string pool, each with
+   as much to spare as there is room for below top, alike: 0 if need alone doesn't fit */
+static int rio_fitTables(rio_Limits *l, const rio_Limits *need, int full, uint32_t pool, uint32_t top) {
+  uint32_t lo = 0, hi = 256, s;
+  rio_spareTables(l, need, full, 0);
+  if (rio_layout(0, 0, l, 0) + pool > top) return 0;
+  while (lo < hi) { /* (the most to spare that fits: up to 16 times as much again) */
+    s = (lo + hi + 1) / 2;
+    rio_spareTables(l, need, full, s);
+    if (rio_layout(0, 0, l, 0) + pool + pool * s / 16 <= top) lo = s;
+    else hi = s - 1;
+  }
+  rio_spareTables(l, need, full, lo);
+  return 1;
+}
+
+/* the tables grown, a table having filled (full; rio_Table_room: the room code and strings share): the full one
+   at least 16 more than it had, the string pool at least pool bytes (if it filled, half again what it had), all
+   below top. 0 if they don't fit */
+static int rio_grownTables(rio_Vm *vm, int full, uint32_t pool, uint32_t top, rio_Limits *l) {
+  rio_Compiler *c = vm->compiler;
+  rio_Limits need;
+  uint32_t *t, had, poolHad = top - rio_layout(0, 0, &c->limits, 0);
+  rio_tablesHeld(vm, &need);
+  if ((t = rio_tableOf(&need, full)) != 0) {
+    had = *rio_tableOf(&c->limits, full);
+    if (*t < had + 16) *t = had + 16;
+    if (*t > (full == rio_Table_slots ? 65536u : full == rio_Table_modules ? 1024u : 65535u)) return 0; /* (as big as it goes) */
+  } else if (full == rio_Table_room && pool < poolHad + poolHad / 2) pool = poolHad + poolHad / 2;
+  return rio_fitTables(l, &need, full, pool + 256, top);
+}
+
+/* A check's tables laid out anew with limits l in the same room, at a top-level statement's start: each table's
+   entries moved where its room is now, the regions moving down first, from the bottom, then those moving up, from
+   the top, so none is written over before it moves; the string pool after them, the window at the top as it was */
+static void rio_relayout(rio_Vm *vm, const rio_Limits *l) {
+  rio_Compiler *c = vm->compiler;
+  uint8_t *base = vm->compilerRoom;
+  uint32_t top = (uint32_t)(c->pool - base) + c->lineTableTop, end;
+  rio_Regions was, now;
+  int k;
+  (void)rio_regions(&c->limits, 0, &was);
+  end = rio_regions(l, 0, &now);
+  for (k = 0; k < rio_Region_count; k++)
+    if (now.at[k] < was.at[k]) memmove(base + now.at[k], base + was.at[k], was.bytes[k] < now.bytes[k] ? was.bytes[k] : now.bytes[k]);
+  for (k = rio_Region_count - 1; k >= 0; k--)
+    if (now.at[k] > was.at[k]) memmove(base + now.at[k], base + was.at[k], was.bytes[k] < now.bytes[k] ? was.bytes[k] : now.bytes[k]);
+  for (k = rio_Region_exposed; k <= rio_Region_exportedFields; k++) /* (a bit set grown: its new bits clear) */
+    if (now.bytes[k] > was.bytes[k]) memset(base + now.at[k] + was.bytes[k], 0, now.bytes[k] - was.bytes[k]);
+  c->limits = *l;
+  rio_pointTables(c, base, &now);
+  c->pool = base + end;
+  c->poolCap = c->lineTableTop = top - end;
+  c->poolUsed = 0;
+  vm->code = c->scratchCode;
+  vm->codeCap = l->code;
+}
+
+/* A check's table filled (c->full), or the room code and strings share, in the top-level statement that started at m
+   (poolMost: the most a statement's strings took so far): the tables grown (rio_grownTables) and laid out anew, and
+   the statement read again from its start, as it was then, its places already told not told again. 1 if so; 0 if
+   it's not that (a check's error, or stopped); -1 if they don't fit, said: out of compiler memory (the constants,
+   all mem holds: too many constants, as said) */
+static int rio_regrow(rio_Vm *vm, rio_Mark *m, uint32_t poolMost) {
+  rio_Compiler *c = vm->compiler;
+  rio_Limits l;
+  uint32_t top = (uint32_t)(c->pool - vm->compilerRoom) + c->lineTableTop, held = c->poolUsed + (c->lineTableTop - c->poolCap);
+  int full = c->full;
+  if (!vm->checking || !full || full == rio_Table_private || vm->stopped) return 0;
+  if (full == rio_Table_consts || !rio_grownTables(vm, full, held > poolMost ? held : poolMost, top, &l)) {
+    if (full != rio_Table_consts) rio_setError(vm, rio_ErrorKind_compile, 0, 0, 0, "out of compiler memory");
+    return -1;
+  }
+  if (vm->refs && (uint32_t)vm->refs->count > vm->refsSaid) vm->refsSaid = (uint32_t)vm->refs->count;
+  rio_MARKED(rio_BACK)
+  vm->constCount = m->constCount;
+  vm->procCount = m->procCount;
+  vm->top = m->top;
+  vm->codeLen = vm->framedAt = 0;
+  vm->framedProcs = 0;
+  vm->errorKind = rio_ErrorKind_none;
+  vm->errorText[0] = 0;
+  vm->errorFile = 0;
+  c->failed = 0;
+  c->full = 0;
+  c->failMessage = 0;
+  c->blockCount = c->valueCount = c->opCount = c->switchCount = c->valueBlockCount = c->literalCount = 0;
+  c->isTestCount = c->unreachable = 0;
+  c->exposedCount = c->keepUsed = c->lineOverride = c->lastLabel = 0;
+  c->lineCount = c->lastLine = c->lastLinePc = 0;
+  c->curProc = c->targetType = -1;
+  rio_relayout(vm, &l);
+  c->tok.kind = c->peek.kind = rio_Tok_eof; /* (read again from where it started) */
+  c->tok.text = c->peek.text = "";
+  c->tok.len = c->peek.len = 0;
+  rio_readFrom(vm, m->at, m->lineAt, m->line);
+  rio_lex(vm, &c->peek);
+  rio_next(vm);
+  c->tok.newline = (uint8_t)m->newline;
+  rio_MARKED_LEX(rio_BACK)
+  memcpy(c->lastName, m->lastName, sizeof c->lastName);
+  if (vm->refs) *vm->refs = m->refs;
+  vm->again++;
+  return rio_failed(vm) ? rio_regrow(vm, m, poolMost) : 1; /* (its first tokens didn't fit: a string, say) */
+}
+
 /* the error just made, to rio_setErrorFn's fn (unless it's an undefined name whose declaration failed),
    and kept if it's the first */
 static void rio_keepError(rio_Vm *vm) {
@@ -423,13 +631,20 @@ static void rio_keepError(rio_Vm *vm) {
   vm->errorFn(vm->errorData, e);
 }
 
+/* a table full (c->full), first: the program to be read again with room for it, quietly (a check, its tables grown
+   as they fill, only when it passed over a private proc a module then used: again, keeping them) */
+static int rio_readAgain(rio_Vm *vm) {
+  rio_Compiler *c = vm->compiler;
+  return c->full && !c->errorsKept && (vm->retryAllowed || c->full == rio_Table_private);
+}
+
 /* after an error in a top-level statement that started on line: back at the top level, from the next
    line that starts at column 1 with something other than end, else or case (a failed proc's end is its
    own). 0 if it can't go on */
 static int rio_recover(rio_Vm *vm, int line, const char *name, int nameLen) {
   rio_Compiler *c = vm->compiler;
   int tries = 0;
-  if (c->full && vm->retryAllowed && !c->errorsKept) { /* (a table full, first: the survey read again with room for it) */
+  if (rio_readAgain(vm)) { /* (a table full, first: the survey read again with room for it) */
     vm->retryQuiet = 1;
     return 0;
   }
@@ -473,9 +688,11 @@ static int rio_recover(rio_Vm *vm, int line, const char *name, int nameLen) {
 /* statements until the source ends, going back to each file that imported or included one */
 void rio_compileAll(rio_Vm *vm) {
   rio_Compiler *c = vm->compiler;
-  uint32_t live = c->liveSlots, symCount = c->symCount; /* (as the top-level statement now going began: rio_recover's) */
-  int line = 0, nameLen = 0;
+  uint32_t live = c->liveSlots, symCount = c->symCount, poolMost = 0; /* (as the top-level statement now going began: rio_recover's;
+                                                                          a check's, the most a statement's strings took) */
+  int line = 0, nameLen = 0, marked = 0, grown;
   char name[32];
+  rio_Mark mark; /* (a check's: where the top-level statement now going started, rio_regrow's) */
   while (!rio_failed(vm)) {
     if (c->tok.kind != rio_Tok_eof) {
       if (!c->blockCount && c->curProc < 0) { /* (a top-level statement: what it'd go back to, its name if it declares one) */
@@ -487,16 +704,23 @@ void rio_compileAll(rio_Vm *vm) {
       }
       c->keepUsed = 0; /* (names kept through the statement before: done with) */
       if (vm->checking && !c->blockCount && c->curProc < 0) { /* (a check: the code so far, its lines and strings, aren't needed) */
+        if (c->poolUsed + c->lineTableTop - c->poolCap > poolMost) poolMost = c->poolUsed + c->lineTableTop - c->poolCap;
         vm->codeLen = vm->framedAt = 0;
         vm->framedProcs = 0;
         c->lastLabel = 0;
         c->poolCap = c->lineTableTop;
         c->poolUsed = 0; /* (its strings too: nothing reads them, but by where they were) */
         c->lineCount = c->lastLine = c->lastLinePc = 0;
+        rio_markStatement(vm, &mark);
+        marked = 1;
       }
       if (!c->blockCount && c->curProc < 0) rio_sinkStatement(vm);
       rio_statement(vm);
-      if (rio_failed(vm) && vm->errorFn && !vm->stopped && !c->resumeCount && c->curFile == 1 && !(c->full && vm->retryAllowed) && rio_recover(vm, c->failTok.newline && c->failTok.col == 1 ? c->failTok.line - 1 : c->failTok.line, nameLen ? name : 0, nameLen)) {
+      if (marked && rio_failed(vm) && (grown = rio_regrow(vm, &mark, poolMost)) != 0) { /* (a table full: grown, the statement again) */
+        if (grown > 0) continue;
+        break;
+      }
+      if (rio_failed(vm) && vm->errorFn && !vm->stopped && !c->resumeCount && c->curFile == 1 && !(c->full && (vm->retryAllowed || c->full == rio_Table_private)) && rio_recover(vm, c->failTok.newline && c->failTok.col == 1 ? c->failTok.line - 1 : c->failTok.line, nameLen ? name : 0, nameLen)) {
         c->liveSlots = c->freeSlot = live; /* (what the top-level statement had going: gone, its names too) */
         c->symCount = symCount;
       }
@@ -504,15 +728,18 @@ void rio_compileAll(rio_Vm *vm) {
     }
     if (c->blockCount) rio_fail(vm, rio_msgMissingEnd);
     if (rio_failed(vm)) break;
+    if (vm->checking) rio_markStatement(vm, &mark), marked = 1; /* (a file's end: what it does, as a statement) */
     if (!c->resumeCount) {
       rio_makeThunks(vm); /* (host procs used as proc values: each one's proc, now nothing else is open) */
+      if (marked && rio_failed(vm) && rio_regrow(vm, &mark, poolMost) > 0) continue;
       break;
     }
     if (vm->checking && c->modules[c->curFile].endsCheck) break; /* (the file being edited, cut: the check's end) */
     rio_endFile(vm);
+    if (marked && rio_failed(vm)) (void)rio_regrow(vm, &mark, poolMost);
   }
   if (vm->stopped) {} /* (stopped: nothing to report, nor to read again) */
-  else if (rio_failed(vm) && c->full && vm->retryAllowed && !c->errorsKept) vm->retryQuiet = 1; /* (read again: not reported) */
+  else if (rio_failed(vm) && rio_readAgain(vm)) vm->retryQuiet = 1; /* (read again: not reported) */
   else if (rio_failed(vm) && vm->errorFn) { /* (the last error, then the first, as rio_error's) */
     rio_keepError(vm);
     if (c->errorsKept) {
@@ -1940,8 +2167,11 @@ static void rio_carveRecords(rio_Vm *vm) {
 static int rio_readProgram(rio_Vm *vm, const char *src, uint32_t len, rio_SourceFn read, void *readData, void *scratch, uint32_t size,
                            const rio_Limits *lim, uint32_t below, int counting) {
   rio_Compiler *c;
+  rio_Limits grown;
+again:
   if (rio_startCompiler(vm, scratch, size, lim, counting ? rio_Start_survey : rio_Start_compile, below)) return -1;
   c = vm->compiler;
+  vm->refsSaid = 0;
   if (vm->refs) { /* (references: found again, from the first) */
     vm->refs->pendingCount = vm->refs->heldOn = vm->refs->declHow = vm->refs->count = 0;
   }
@@ -1964,6 +2194,14 @@ static int rio_readProgram(rio_Vm *vm, const char *src, uint32_t len, rio_Source
       rio_next(vm);
     }
     if (!rio_failed(vm)) rio_compileAll(vm);
+    else if (vm->checking && c->full && c->full != rio_Table_private && !vm->stopped &&
+             rio_grownTables(vm, c->full, 0, (uint32_t)(c->pool - vm->compilerRoom) + c->lineTableTop, &grown)) {
+      lim = &grown; /* (a check's table full before its first statement: started again, grown) */
+      goto again;
+    }
+  } else if (vm->checking && c->full && !vm->stopped && rio_grownTables(vm, c->full, 0, (uint32_t)(c->pool - vm->compilerRoom) + c->lineTableTop, &grown)) {
+    lim = &grown; /* (the host's names) */
+    goto again;
   }
   if (!rio_failed(vm)) rio_emit(vm, rio_Op_halt, 0, 0, 0);
   return 0;
@@ -1978,6 +2216,7 @@ static int rio_surveyProgram(rio_Vm *vm, rio_Survey *s, const char *src, uint32_
                              uint32_t size, const rio_Limits *lim, uint32_t below) {
   rio_Survey *was = vm->survey;
   int full;
+  vm->reads++;
   vm->survey = s;
   s->made = 0;
   s->callCount = s->useCount = s->runWords = s->topConstsOver = s->topSlotsOver = s->checked = 0;
@@ -1990,7 +2229,7 @@ static int rio_surveyProgram(rio_Vm *vm, rio_Survey *s, const char *src, uint32_
     int quiet;
     rio_surveyUse(vm, s);
     if (!rio_failed(vm) && !vm->checking) rio_surveyFinish(vm); /* (no room for its records: the room filled) */
-    quiet = !vm->stopped && (vm->retryQuiet || (c->full && vm->retryAllowed && !c->errorsKept)); /* (a table filled, nothing said) */
+    quiet = !vm->stopped && (vm->retryQuiet || rio_readAgain(vm)); /* (a table filled, nothing said) */
     full = !rio_failed(vm) ? (vm->checking || s->made ? 0 : c->full) : quiet ? c->full : -1;
   }
   vm->survey = was;
@@ -2049,28 +2288,25 @@ static void rio_surveyLimits(rio_Limits *l, uint32_t room) {
   }
 }
 
-/* a check's tables, at first: as big as leaves room in its scratch (size) for the code and strings of a
-   statement at a time, the source's window and its copies; shared out as a check of a big app uses them,
-   with its host's modules (as Rinc's pc), its library's and its parts' files: for every name, a fifth of
-   a type, 9/20 of a proc (a studio app's own procs: over two fifths of its names), a third of a field,
-   7/8 of a param, a twentieth of a module. Shared so, Studio's biggest (Maps, Paint, Songs) fit the
-   first time (a table filling means reading it all again: on a board, half a second each) */
+/* a check's tables at first: shared out as a check of a big app uses them (Studio's Maps, with its library's and its
+   host's names: for every name, a sixth of a type, a third of a field, two fifths of a proc, nearly a param and 9
+   bytes of its name, and 3 slots), with 4 KB of string pool for as much, all scaled to fill its room alike
+   (what they grow into as they fill: rio_regrow); the constants all mem holds, up to a 16th of the room's
+   count (they're in mem, but their marks are here) */
 static void rio_checkLimits(rio_Vm *vm, rio_Limits *l, uint32_t size) {
-  uint32_t k, room = (vm->sourceWindow ? vm->sourceWindow : 2048) * 2 + 4096;
-  *l = rio_limitsFor(size / 4); /* (the smallest: if none fits, the error says so) */
-  for (k = size + size / 2; k > size / 4; k -= size / 32) {
-    *l = rio_limitsFor(k);
-    l->code = rio_clamp(size / 128, 256, 65535);
-    l->slots = rio_clamp(size / 16, 2048, 65536); /* (no shared frames: each proc's locals add up) */
-    l->types = rio_clamp(l->symbols / 5, 16, 65535);
-    l->procs = rio_clamp(l->symbols * 9 / 20, 8, 65535);
-    l->fields = rio_clamp(l->symbols / 3, 16, 65535);
-    l->params = rio_clamp(l->symbols * 7 / 8, 16, 65535);
-    l->modules = rio_clamp(l->symbols / 20, 8, 1024);
-    l->nameBytes = rio_clamp(l->symbols * 10, 512, 65535);
-    if (l->slots < l->consts + 1024) l->slots = l->consts + 1024;
-    if (rio_layout(0, 0, l, 0) + 16 + room + 64 <= size) return;
-  }
+  rio_Limits shape = rio_limitsFor(4096);
+  shape.consts = rio_clamp(vm->memSize > 512 ? (vm->memSize - 256) / 4 : 16, 16, rio_clamp(size / 16, 128, 16384)); /* (their marks
+    and the slots' past them take room: a byte for 8 bits each) */
+  shape.symbols = 60;
+  shape.nameBytes = 540;
+  shape.types = 10;
+  shape.fields = 20;
+  shape.procs = 25;
+  shape.params = 52;
+  shape.slots = shape.consts + 180;
+  shape.modules = 8;
+  shape.code = rio_clamp(size / 128, 256, 65535);
+  if (!rio_fitTables(l, &shape, 0, 4096, size)) *l = shape; /* (too small even so: the error says so) */
 }
 
 /* the string pool's room with tables l, carved as rio_startCompiler carves them (0: they don't fit) */
@@ -2091,48 +2327,35 @@ static uint32_t rio_poolRoom(rio_Vm *vm, uint8_t *scratch, uint32_t size, uint32
    its procs packed as they end (plans/packed-procs.md), in mem always, so the code is the same whatever the
    room (and made short again where it can be: rio_tightenPacked). The survey's
    first tables are a share of the room, a table filling grown and the program read again (quietly, never
-   past an error). With the host's tables (lim), the survey has them, and so does the compile. A check is
-   the survey alone. 0, with *exact; 1 if the program won't fit even packed (*needs: how many bytes more,
+   past an error). With the host's tables (lim), the survey has them, and so does the compile. (A check is
+   the survey alone, its own way: rio_checkProgram.) 0, with *exact; 1 if the program won't fit even packed (*needs: how many bytes more,
    about); -1 if it has an error (reported), or no room at all; 2 if there's no survey for want of room for
    its records, with the host's tables (the compile has them, and writes all its procs) */
 static int rio_layoutProgram(rio_Vm *vm, const char *src, uint32_t len, rio_SourceFn read, void *readData, void *scratch,
                              uint32_t size, const rio_Limits *lim, rio_Limits *exact, uint32_t *needs) {
   rio_Survey s;
-  rio_Limits grow, last, need; /* (the next survey's tables, the last that started's, and the most each needed) */
+  rio_Limits grow, last; /* (the next survey's tables, and the last that started's) */
   uint32_t below = rio_roomBelow(vm, src, scratch), k, n, codeNeed, poolNeed, procInstrs = 0, procMost = 0, records = 0, procLines = 0, linesMost = 0;
   uint32_t window = vm->sourceWindow ? (vm->sourceWindow + 3) & ~3u : 2048, room;
-  int full, tries, again = 0, squeeze = 2; /* (a check's room filled: its tables' margin, a quarter, then less each time) */
+  int full, tries, again = 0;
   uint32_t *table;
   uint32_t total = read ? 0 : len; /* (how far the survey got, against it, sizes its tables again: the length of a text read a part at a
                                        time found when it's wanted) */
-  memset(&need, 0, sizeof need);
   if (lim) grow = *lim;
-  else if (vm->checking) rio_checkLimits(vm, &grow, size);
   else rio_surveyLimits(&grow, scratch ? size : below ? below : vm->memSize);
   vm->retryAllowed = !lim; /* (a table filling: read again, quietly, with more; the host's tables, its error) */
   for (tries = 0; tries < 16; tries++) {
     memset(&s, 0, sizeof s);
     full = rio_surveyProgram(vm, &s, src, len, read, readData, (uint8_t *)scratch, size, &grow, below);
-    if (full != 0xff) {
-      uint32_t t;
-      last = s.cap;
-      for (t = rio_Table_symbols; t <= rio_Table_modules; t++) /* (the most each table needed, in any read) */
-        if (*rio_tableOf(&s.used, (int)t) > *rio_tableOf(&need, (int)t)) *rio_tableOf(&need, (int)t) = *rio_tableOf(&s.used, (int)t);
-    }
+    if (full != 0xff) last = s.cap;
     if (full < 0 || (full == 0xff && (!tries || lim))) { /* (an error in the program, reported; or no room for the compiler) */
       vm->retryAllowed = vm->retryQuiet = 0;
-      vm->keepPrivate = 0;
       return -1;
     }
-    if (!full && vm->checking) break; /* (a check: the survey alone) */
     if (full == rio_Table_room && lim) { /* (no room for its records, with the host's tables: the compile writes all its procs) */
       vm->retryAllowed = vm->retryQuiet = 0;
       *exact = *lim;
       return 2;
-    }
-    if (full == rio_Table_private) { /* (a check that passed over a private proc a module then used: again, keeping them) */
-      vm->keepPrivate = 1;
-      continue;
     }
     if (full == 0xff && tries < 15) { /* (no room for the tables grown so: grown half as much) */
       uint32_t t;
@@ -2148,17 +2371,7 @@ static int rio_layoutProgram(rio_Vm *vm, const char *src, uint32_t len, rio_Sour
       uint32_t t, *was, got = s.stoppedAt ? s.stoppedAt : 1, all;
       if (!total && read && !lim) total = rio_textLength(read, readData);
       all = s.stoppedAt && total > got * 2 ? total : got * 2; /* (stopped in another file: twice as much) */
-      if (vm->checking) { /* (a check, in a room that's all it has: each table as the most any read used, and a little; the
-                             one that filled, twice as big) */
-        for (t = rio_Table_symbols; t <= rio_Table_modules; t++) {
-          uint32_t most = *rio_tableOf(&need, (int)t), next = most + (squeeze < 8 ? most >> squeeze : 0) + 16;
-          if ((int)t == full && next < *rio_tableOf(&s.cap, (int)t) * 2) next = *rio_tableOf(&s.cap, (int)t) * 2;
-          *rio_tableOf(&grow, (int)t) = next > 65535 ? 65535 : next;
-        }
-        if (grow.consts > s.cap.consts) grow.slots += grow.consts - s.cap.consts; /* (slots count from the constants' end) */
-        if (grow.slots < grow.consts + 64) grow.slots = grow.consts + 64;
-        if (full == rio_Table_room) squeeze++; /* (the tables' margins took the room code and strings share: less of them, next) */
-      } else if (full == rio_Table_room && s.procCount) { /* (read to the end, no room for its records: the tables as it used them) */
+      if (full == rio_Table_room && s.procCount) { /* (read to the end, no room for its records: the tables as it used them) */
         grow = s.used;
         grow.code = s.cap.code;
         if (grow.consts < 16) grow.consts = 16;
@@ -2188,8 +2401,6 @@ static int rio_layoutProgram(rio_Vm *vm, const char *src, uint32_t len, rio_Sour
     break;
   }
   vm->retryAllowed = vm->retryQuiet = 0;
-  vm->keepPrivate = 0;
-  if (vm->checking && !full) return 0;
   if (!s.made) { /* (the tables never held it, or no room for its records) */
     rio_setError(vm, rio_ErrorKind_compile, 0, 0, 0, "out of compiler memory");
     return -1;
@@ -2308,19 +2519,44 @@ static int rio_compileOnce(rio_Vm *vm, const char *src, uint32_t len, rio_Source
   return 0;
 }
 
+/* A check: pass one alone, read once, its tables grown in its room as they fill (rio_regrow); twice if it passed
+   over a private proc of a module's (its declarations only) that the module then used: again, keeping them. 0,
+   or -1 (its error, said) */
+static int rio_checkProgram(rio_Vm *vm, const char *src, uint32_t len, rio_SourceFn read, void *readData, void *scratch, uint32_t size) {
+  rio_Survey s;
+  rio_Limits l;
+  int full;
+  rio_checkLimits(vm, &l, size);
+  vm->retryAllowed = 0;
+  vm->keepPrivate = 0;
+  do {
+    memset(&s, 0, sizeof s);
+    full = rio_surveyProgram(vm, &s, src, len, read, readData, (uint8_t *)scratch, size, &l, 0);
+  } while (full == rio_Table_private && !vm->keepPrivate++);
+  vm->retryQuiet = vm->keepPrivate = 0;
+  if (vm->usage && vm->compiler) rio_noteCompile(vm); /* (its tables: how full they got) */
+  return full ? -1 : 0;
+}
+
 /* Compiles: pass one, the survey (rio_layoutProgram), which finds every error in the program, reached or
-   not; then pass two, writing what's reached (rio_compileOnce). A check is pass one alone */
+   not; then pass two, writing what's reached (rio_compileOnce). A check is pass one alone (rio_checkProgram) */
 static int rio_compileText(rio_Vm *vm, const char *src, uint32_t len, rio_SourceFn read, void *readData, void *scratch, uint32_t size,
                            const rio_Limits *lim) {
   rio_Limits exact;
   uint32_t needs = 0;
   int r;
   vm->written = 0;
+  vm->reads = vm->again = 0;
 #ifdef rio_PACK_PROCS_ALWAYS
   vm->packProcs = 1; /* (testing: procs packed as they end, whatever the room) */
 #else
   vm->packProcs = 0; /* (as the code needs: rio_layoutProgram) */
 #endif
+  if (vm->checking) {
+    r = rio_checkProgram(vm, src, len, read, readData, scratch, size);
+    if (vm->usage) vm->usage->reads = vm->reads, vm->usage->again = vm->again;
+    return r;
+  }
   r = rio_layoutProgram(vm, src, len, read, readData, scratch, size, lim, &exact, &needs);
   if (r == 1) { /* (too big: what it needs, said now, not partway through writing it) */
     char text[rio_ERROR_BUF_SIZE];
@@ -2330,9 +2566,10 @@ static int rio_compileText(rio_Vm *vm, const char *src, uint32_t len, rio_Source
     text[n] = 0;
     rio_setError(vm, rio_ErrorKind_compile, 0, 0, 0, text);
   }
-  if (r == 0 && !vm->checking) r = rio_compileOnce(vm, src, len, read, readData, scratch, size, &exact);
+  if (r == 0) r = rio_compileOnce(vm, src, len, read, readData, scratch, size, &exact);
   else if (r == 2) r = rio_compileOnce(vm, src, len, read, readData, scratch, size, lim);
   vm->written = 0;
+  if (vm->usage) vm->usage->reads = vm->reads, vm->usage->again = vm->again;
   return r ? -1 : 0;
 }
 

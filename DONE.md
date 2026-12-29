@@ -291,6 +291,22 @@ newest first within each group. What's still open is in the roadmap; ideas turne
 
 ## Done recently
 
+- **A check reads the program once** (2026-12-28): when one of a check's tables fills (symbols, names,
+  types, fields, procs, params, slots, nesting, expressions, modules, or the room code and strings
+  share), the tables are laid out anew in the same room, the full one grown into what the others don't
+  hold, each left a share to spare, and only the top-level statement it filled in is read again, from
+  its start (`rio_regrow`; a check keeps nothing but table indexes across a top-level statement, so
+  the tables can move there). References already told aren't told again (`vm->refsSaid`). The guessed
+  re-reads are gone: a check that fits a room fits any bigger one, and one that doesn't fails at once,
+  "out of compiler memory" ("too many constants" for mem's share). It reads twice only when it passed
+  over a private proc a module then used. `rio_Usage` says `reads` and `again`. tests/checkgrow.c: a
+  program filling each kind of table, checked in every room from the least it fits in up 24 KB, read
+  once, the same error, completions, errors told and tables' use as a roomy check, and a room 256 bytes
+  smaller failing at once (the old code: up to 16 reads, 8 for a room too small). On the board: Edit's
+  check of Songs 2.75 s (6 reads) to 0.64 s; F2 on Maps' `stale` 5.2 s (7 reads) to 1.6 s, on Songs'
+  `pat` 8.9 s (12 reads) to 1.8 s; F12 0.43 and 0.84 s to 0.40 and 0.43 s. Desktop rooms Studio's apps
+  need: Maps 87 KB to 83, Songs 90 to 84. Firmware: 4.5 KB more flash, 36 bytes more RAM; the big
+  stack's most 3.8 KB of 6 KB (the statement's mark, ~470 bytes, on it).
 - **References: every place a name's named, in one check** (2026-12-28, for rinc's Edit, F2 and Shift+F12,
   and the LSP's references and rename): `rio_refsTarget(vm, text, at, line, refs)`, after a check cut at
   the name's line, says what the name is (its file, `rio_refsFile`, and line, as `rio_lookupAt` finds it;

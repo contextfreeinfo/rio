@@ -123,7 +123,11 @@ size (`big value`), and the room there was for it (`room for it`).
 The compiler's tables (symbols, names, types, fields, procs, params, constants, nesting depth) are carved
 out of its working memory at the start of each compile: the survey's from a share of the space available
 (`rio_compile` in `mem`, `rio_compileScratch` and a check in the buffer given), the compile's exactly as
-the survey counted them. For numbers of your own (a REPL's, say), fill in a `rio_Limits`:
+the survey counted them. A check (`rio_check`, an editor's) reads the program once: when a table fills,
+the tables are laid out again in the same buffer, the full one grown into what the others don't hold, and
+only the top-level statement it filled in is read again; so a check that fits in a buffer fits in any
+bigger one, and one that doesn't fit fails at once ("out of compiler memory"). For numbers of your own (a
+REPL's, say), fill in a `rio_Limits`:
 
 ```c
 rio_Limits lim = rio_limitsFor(16 << 10);   // a starting point, scaled to 16 KB
