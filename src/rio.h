@@ -414,6 +414,55 @@ int rio_complete(rio_Vm *vm, const char *text, uint32_t at, rio_CompleteFn fn, v
 typedef void (*rio_LookupFn)(void *userData, const char *name, int nameLen, int kind, const char *detail, int detailLen,
                              const char *file, int line, int textAt);
 int rio_lookupAt(rio_Vm *vm, const char *text, uint32_t at, rio_LookupFn fn, void *userData);
+/* References: every place that names one declaration, found by one check of the whole program (no file
+   declarations only, none cut), for an editor's find references and rename. The host holds it all (a
+   rio_Refs); the compiler keeps no list: each place goes to fn as the check resolves it, as names are in
+   scope there (a local, a parameter, a field by its struct's type, an enum's value, a proc, type,
+   constant or method, a module's name, a name imported or given another with as). index counts them in
+   the check (from 0): a check read again (a table grown) tells them again, from 0, the same, and found
+   is how many once it ends. file is as rio_lookupAt's (0: the main source), at the place in it (a byte
+   offset), line and col (from 1) where it starts, len its length. how: what renaming does there */
+enum {
+  rio_Ref_name,        /* a use of the name: renamed */
+  rio_Ref_declaration, /* the declaration's own name: renamed */
+  rio_Ref_path,        /* a module imported under its path's last name (import a.b): its file's, not renamed */
+  rio_Ref_newIs,       /* a field a value stands for ({x}, {a.x}): "new = " goes at at (len 0) */
+  rio_Ref_isNew,       /* a name standing for a field ({x}): " = new" goes at at, its end (len 0) */
+  rio_Ref_newAs,       /* a field destructured into a name of its own ({x} := p): "new as " goes at at */
+  rio_Ref_asNew,       /* a name declared from a field so ({x} := p): " as new" goes at at, its end */
+  rio_Ref_oldIs        /* a field a path stands for, whose own last name is renamed ({a.x}): "old = " goes at at */
+};
+typedef void (*rio_RefFn)(void *userData, int index, const char *file, uint32_t at, int line, int col, int len, int how);
+typedef struct {
+  uint32_t at;
+  int32_t line, col;
+} rio_RefPos; /* (a place in a file: a byte offset, its line and column) */
+typedef struct rio_Refs {
+  int file, line;  /* the declaration: its file (a rio_Module's index: 1 the main source) and line */
+  int kind;        /* what it is (rio_Item_*; -1 not known) */
+  int nameLen;
+  char name[64];
+  rio_RefFn fn;
+  void *userData;
+  int found;       /* how many places the last check found (-1: it didn't end) */
+  /* the check's own, as it reads (here, in the host's memory, so the compiler's room is as it was): tokens
+     named as the declaration is, on its line, not resolved yet (one of them its own name, once declared);
+     the last place found, held back (a value standing for its field may change what renaming does
+     there), its file, length and how; whether one's held; what a declaration being made does (rio_Ref_*,
+     0: as usual); how many found; where the last name read, and the value standing for a field, start */
+  rio_RefPos pending[4], held, lastName, punStart;
+  int pendingCount, heldFile, heldLen, heldHow, heldOn, declHow, count;
+} rio_Refs;
+/* the declaration of the name ending at at in text, after a check cut at its line (as rio_lookupAt's,
+   whose text is from where the open blocks start: textLine, its line in the file the check was cut in),
+   into refs: 1; 2, not one the check knows, so whatever's declared on its line with that name (a field as
+   its struct's being declared, say: the struct not compiled yet; a check cut further on may know it); or 0
+   (not a name, or a builtin's) */
+int rio_refsTarget(rio_Vm *vm, const char *text, uint32_t at, int textLine, rio_Refs *refs);
+/* and its file, as rio_lookupAt names it (0: the main source), from the same check */
+const char *rio_refsFile(rio_Vm *vm, const rio_Refs *refs);
+/* the checks after it find refs's places (0: none). The check stops as any does (rio_setCheckStop) */
+void rio_setReferences(rio_Vm *vm, rio_Refs *refs);
 #endif
 
 /* ------------------------------------------------------------------ errors */
@@ -517,7 +566,6 @@ struct rio_Vm {
   void *loaderData;
   uint32_t sourceWindow;   /* rio_setSourceWindow's bytes (0: the default) */
   int retryAllowed, retryQuiet; /* (a table filling the survey's may be read again with more: then it's not reported, and stops it) */
-  uint8_t packProcs;          /* this compile's procs packed as they end (plans/packed-procs.md): its code ran out of room without */
   uint8_t *written;           /* the procs the survey reached, which the compile writes (a bit each), at the top of its room, which
                                  ends below them (rio_layoutProgram); 0: no survey */
   uint32_t unwritten;         /* and the instructions the rest would have had (for rio_Usage) */
@@ -538,6 +586,7 @@ struct rio_Vm {
   uint8_t mainDeclsOnly;   /* rio_checkMainDeclsOnly's */
   uint8_t stopped;         /* this check was stopped (rio_setCheckStop) */
   int (*checkStop)(rio_Vm *vm); /* rio_setCheckStop's */
+  struct rio_Refs *refs;   /* rio_setReferences's */
   rio_Define defines[rio_MAX_DEFINES];
   const char *autoImports[rio_MAX_AUTO_IMPORTS];
   int autoImportCount;
@@ -558,6 +607,9 @@ struct rio_Vm {
   uint64_t *meter;         /* rio_meter's: each instruction run counted, by op (+256: in code the JIT would compile) */
   const uint8_t *meterNative; /* each code unit: 1 if in code the JIT would compile (rio_jitPlan), or NULL */
 #endif
+  uint8_t packProcs;       /* this compile's procs packed as they end (plans/packed-procs.md): its code ran out of room
+                              without. (Here, beside native and measuring, so the three take a word: the refs pointer's
+                              room, a board's RAM short) */
   uint8_t native;          /* rio_jit: native procs compiled to machine code */
   uint8_t measuring;       /* rio_jitMeasure, where there's no machine code: made only to be measured */
   uint32_t jitAt, jitEnd;  /* the native procs' machine code in mem (0: none), after the modules' table: a word

@@ -665,6 +665,7 @@ static void rio_literalField(rio_Vm *vm, rio_PendingOp *lit) {
     return;
   }
   lit->a = -1; /* named after the path's last name, once the value is read */
+  if (vm->refs) vm->refs->punStart = rio_tokPos(&c->tok);
   lit->punAt = c->pathBreaks; /* (none more by then: just names and dots) */
   c->lastNameLen = 0;
 }
@@ -674,6 +675,7 @@ static void rio_punField(rio_Vm *vm, rio_PendingOp *lit) {
   rio_Compiler *c = vm->compiler;
   if (c->pathBreaks != lit->punAt || c->lastNameLen <= 0) rio_FAIL(, "only a name or a.b path can stand for a field; write field = value");
   rio_setField(vm, lit, c->lastName, c->lastNameLen);
+  if (vm->refs && !rio_failed(vm)) rio_refPun(vm, rio_type(vm, lit->b)->firstField + lit->a);
 }
 
 /* has struct type t bitfields (which share words, so a literal zeroes all of it first) */

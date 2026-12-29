@@ -2,6 +2,8 @@
 #include "compiler.h"
 #ifndef rio_NO_COMPILER
 
+static void rio_refLooked(rio_Vm *vm, const char *s, int n, int sym, int field);
+
 /* ------------------------------------------------------------------ names and symbols */
 
 /* copies a name into the names table; returns where */
@@ -96,6 +98,7 @@ void rio_addSymbol(rio_Vm *vm, const char *s, int n, int kind, int type, int32_t
     y->exported = 1;
     c->exporting = 0;
   }
+  if (vm->refs && kind != rio_SymKind_narrowed) rio_refDeclared(vm, c->symCount - 1, -1);
 }
 
 /* a name in scope: the newest of the current module's or the built-in ones, methods aside */
@@ -105,8 +108,10 @@ int rio_lookup(rio_Vm *vm, const char *s, int n) {
   int i;
   for (i = rio_hashBefore(c, c->symCount, hash); i >= 0; i = rio_hashBefore(c, i, hash)) {
     rio_Symbol *y = &c->syms[i];
-    if (y->kind != rio_SymKind_method && (y->module == c->curModule || !y->module) && rio_nameIs(vm, y->name, y->nameLen, s, n))
+    if (y->kind != rio_SymKind_method && (y->module == c->curModule || !y->module) && rio_nameIs(vm, y->name, y->nameLen, s, n)) {
+      if (vm->refs) rio_refLooked(vm, s, n, i, -1);
       return i;
+    }
   }
   return -1;
 }
@@ -123,8 +128,10 @@ int rio_lookupExport(rio_Vm *vm, int module, const char *s, int n) {
   }
   for (i = rio_hashBefore(c, c->symCount, hash); i >= 0; i = rio_hashBefore(c, i, hash)) {
     rio_Symbol *y = &c->syms[i];
-    if (y->module == module && y->exported && y->kind != rio_SymKind_method && rio_nameIs(vm, y->name, y->nameLen, s, n))
+    if (y->module == module && y->exported && y->kind != rio_SymKind_method && rio_nameIs(vm, y->name, y->nameLen, s, n)) {
+      if (vm->refs) rio_refLooked(vm, s, n, i, -1);
       return i;
+    }
   }
   return -1;
 }
@@ -137,8 +144,10 @@ int rio_lookupMethod(rio_Vm *vm, int type, const char *s, int n) {
   for (i = rio_hashBefore(c, c->symCount, hash); i >= 0; i = rio_hashBefore(c, i, hash)) {
     rio_Symbol *y = &c->syms[i];
     if (y->kind == rio_SymKind_method && y->type == type && (y->module == c->curModule || y->exported) &&
-        rio_nameIs(vm, y->name, y->nameLen, s, n))
+        rio_nameIs(vm, y->name, y->nameLen, s, n)) {
+      if (vm->refs) rio_refLooked(vm, s, n, i, -1);
       return i;
+    }
   }
   if (rio_type(vm, type)->kind == rio_TypeKind_struct && rio_type(vm, type)->elem) /* (a generic struct filled in: its template's) */
     return rio_lookupMethod(vm, rio_genericOf(vm, rio_type(vm, type)->elem), s, n);
@@ -283,7 +292,10 @@ int rio_findField(rio_Vm *vm, const rio_Type *type, const char *s, int n) {
   int i;
   for (i = 0; type->kind == rio_TypeKind_struct && i < type->fieldCount; i++) {
     rio_Field *f = rio_field(vm, type->firstField + i);
-    if (rio_nameIs(vm, f->name, f->nameLen, s, n)) return i;
+    if (rio_nameIs(vm, f->name, f->nameLen, s, n)) {
+      if (vm->refs) rio_refLooked(vm, s, n, -1, type->firstField + i);
+      return i;
+    }
   }
   return -1;
 }
@@ -304,6 +316,7 @@ int rio_findEnumValue(rio_Vm *vm, int type, const char *s, int n, int32_t *value
   for (i = 0; i < e->fieldCount; i++) {
     rio_Field *f = rio_field(vm, e->firstField + i);
     if (rio_nameIs(vm, f->name, f->nameLen, s, n)) {
+      if (vm->refs) rio_refLooked(vm, s, n, -1, e->firstField + i);
       *value = rio_enumValue(f);
       return 1;
     }
@@ -334,6 +347,163 @@ int rio_isBig(const rio_Type *type) { return rio_isAggregate(type->kind) && type
 int rio_byAddress(const rio_Type *type) {
   return (type->kind == rio_TypeKind_array || type->kind == rio_TypeKind_struct || type->kind == rio_TypeKind_union) &&
          type->size > rio_BY_ADDRESS_WORDS * 4;
+}
+
+/* ------------------------------------------------------------------ references (rio_setReferences)
+
+   A check finds where one declaration is named, as it resolves each name (no table of them: each place
+   goes to the host's rio_Refs fn as it's found). The declaration is its file and line (as its symbol's,
+   or field's, file and line are) and name: a name resolved to a symbol or field declared there is one of
+   its places. Its own name, at the declaration, is the token named so on its line that nothing resolved
+   (tokens named so, on that line, wait in refPending till a declaration takes the first). The last place
+   found is held back, till the next or the check's end: a value standing for its field ({x}) changes what
+   renaming does there */
+
+int rio_refNamed(rio_Vm *vm, const char *s, int n) {
+  const rio_Refs *r = vm->refs;
+  return r && vm->checking && n == r->nameLen && !memcmp(s, r->name, (size_t)n);
+}
+
+static int rio_refFile(const rio_Refs *r) { return r->file < 255 ? r->file : 255; }
+
+/* is symbol sym the declaration (a narrowed name: the one it narrows) */
+static int rio_refIsSym(rio_Vm *vm, int sym) {
+  rio_Compiler *c = vm->compiler;
+  const rio_Symbol *y = &c->syms[sym];
+  while (y->kind == rio_SymKind_narrowed && sym > 0) { /* (the name it hides: the variable narrowed) */
+    const rio_Symbol *z = &c->syms[--sym];
+    if (z->kind != rio_SymKind_method && (z->module == c->curModule || !z->module) && z->nameLen == y->nameLen &&
+        !memcmp(c->names + z->name, c->names + y->name, y->nameLen))
+      y = z;
+  }
+  return y->kind != rio_SymKind_narrowed && y->line && y->line == vm->refs->line && y->file == rio_refFile(vm->refs);
+}
+
+/* is field f the declaration: its line, and its type's file (a generic struct's, filled in: its template's) */
+static int rio_refIsField(rio_Vm *vm, int f) {
+  rio_Compiler *c = vm->compiler;
+  int t, i;
+  if (!c->fields[f].line || c->fields[f].line != vm->refs->line) return 0;
+  for (t = rio_TypeId_builtinCount; t < c->typeCount; t++) {
+    const rio_Type *ty = rio_type(vm, t);
+    int owner = ty->kind == rio_TypeKind_struct && ty->elem ? ty->elem : t;
+    if ((ty->kind != rio_TypeKind_struct && ty->kind != rio_TypeKind_enum) || f < ty->firstField || f >= ty->firstField + ty->fieldCount) continue;
+    for (i = 0; i < c->symCount; i++) { /* (the first symbol naming it: its declaration, before any other name for it) */
+      const rio_Symbol *y = &c->syms[i];
+      if (y->kind == rio_SymKind_type && (y->type == owner || (rio_type(vm, y->type)->kind == rio_TypeKind_generic && rio_type(vm, y->type)->elem == owner)))
+        return y->file == rio_refFile(vm->refs);
+    }
+    return 0;
+  }
+  return 0;
+}
+
+/* the place held told */
+static void rio_refFlush(rio_Vm *vm) {
+  rio_Compiler *c = vm->compiler;
+  const rio_Refs *r = vm->refs;
+  int file = vm->refs->heldFile;
+  if (!vm->refs->heldOn) return;
+  vm->refs->heldOn = 0;
+  r->fn(r->userData, vm->refs->count++, file >= 2 && file < c->moduleCount ? c->names + c->modules[file].file : 0, vm->refs->held.at,
+        vm->refs->held.line, vm->refs->held.col, vm->refs->heldLen, vm->refs->heldHow);
+}
+
+/* a place found, in the file being read: held (the one held told first); what's put in after a name: at its end */
+static void rio_refTell(rio_Vm *vm, const rio_RefPos *p, int how) {
+  rio_Compiler *c = vm->compiler;
+  int len = vm->refs->nameLen;
+  if (vm->refs->heldOn && vm->refs->heldFile == c->curFile && vm->refs->held.at == p->at && vm->refs->heldHow == how) return; /* (a name looked up again) */
+  rio_refFlush(vm);
+  vm->refs->held = *p;
+  if (how == rio_Ref_isNew || how == rio_Ref_asNew) {
+    vm->refs->held.at += (uint32_t)len;
+    vm->refs->held.col += len;
+  }
+  vm->refs->heldLen = how <= rio_Ref_path ? len : 0;
+  vm->refs->heldHow = (uint8_t)how;
+  vm->refs->heldFile = c->curFile;
+  vm->refs->heldOn = 1;
+}
+
+/* a token named as the declaration is: waiting, if it's on the declaration's line (or in its statement) */
+void rio_refToken(rio_Vm *vm, const rio_Token *t) {
+  rio_Compiler *c = vm->compiler;
+  int i;
+  if (c->curFile != vm->refs->file || (t->line != vm->refs->line && c->stmtLine != vm->refs->line)) return;
+  for (i = 0; i < vm->refs->pendingCount; i++)
+    if (vm->refs->pending[i].at == t->at) return; /* (read again: a statement after an import, a look ahead) */
+  if (vm->refs->pendingCount == 4) { /* (full: the oldest goes) */
+    memmove(vm->refs->pending, vm->refs->pending + 1, 3 * sizeof vm->refs->pending[0]);
+    vm->refs->pendingCount--;
+  }
+  vm->refs->pending[vm->refs->pendingCount++] = rio_tokPos(t);
+}
+
+void rio_refPlace(rio_Vm *vm, const rio_RefPos *p, int sym, int field, int how) {
+  rio_Compiler *c = vm->compiler;
+  int i;
+  for (i = 0; how == rio_Ref_name && i < vm->refs->pendingCount; i++)
+    if (vm->refs->pending[i].at == p->at && c->curFile == vm->refs->file) { /* (resolved: not the declaration's own name; but
+                                                                            {x} := p's x may be, as well as the field) */
+      memmove(vm->refs->pending + i, vm->refs->pending + i + 1, (size_t)(vm->refs->pendingCount - i - 1) * sizeof vm->refs->pending[0]);
+      vm->refs->pendingCount--;
+      break;
+    }
+  if (sym >= 0 ? rio_refIsSym(vm, sym) : field >= 0 && rio_refIsField(vm, field)) rio_refTell(vm, p, how);
+}
+
+/* a name looked up (s, n: the current token's, or the next's), found as symbol sym or field */
+static void rio_refLooked(rio_Vm *vm, const char *s, int n, int sym, int field) {
+  rio_Compiler *c = vm->compiler;
+  rio_RefPos p;
+  if (!rio_refNamed(vm, s, n)) return;
+  if (s == c->tok.text) p = rio_tokPos(&c->tok);
+  else if (s == c->peek.text) p = rio_tokPos(&c->peek);
+  else return; /* (a name kept, not read here) */
+  rio_refPlace(vm, &p, sym, field, rio_Ref_name);
+}
+
+void rio_refDeclared(rio_Vm *vm, int sym, int field) {
+  rio_Compiler *c = vm->compiler;
+  const rio_Refs *r = vm->refs;
+  rio_RefPos p;
+  int how = vm->refs->declHow ? vm->refs->declHow : rio_Ref_declaration;
+  if (sym >= 0) {
+    const rio_Symbol *y = &c->syms[sym];
+    if (!rio_refNamed(vm, c->names + y->name, y->nameLen) || y->line != r->line || y->file != rio_refFile(r)) return;
+  } else {
+    const rio_Field *f = &c->fields[field];
+    if (!rio_refNamed(vm, c->names + f->name, f->nameLen) || f->line != r->line || c->curFile != r->file) return;
+  }
+  if (!vm->refs->pendingCount) return;
+  p = vm->refs->pending[0];
+  memmove(vm->refs->pending, vm->refs->pending + 1, (size_t)(--vm->refs->pendingCount) * sizeof vm->refs->pending[0]);
+  rio_refTell(vm, &p, how);
+}
+
+void rio_refPun(rio_Vm *vm, int field) {
+  rio_Compiler *c = vm->compiler;
+  const rio_Refs *r = vm->refs;
+  int held;
+  if (c->lastNameLen <= 0 || !rio_refNamed(vm, c->lastName, c->lastNameLen)) return;
+  held = vm->refs->heldOn && vm->refs->heldFile == c->curFile && vm->refs->held.at == vm->refs->lastName.at && vm->refs->heldHow == rio_Ref_name;
+  if (rio_refIsField(vm, field)) {
+    if (!held) rio_refTell(vm, &vm->refs->punStart, rio_Ref_newIs); /* {x}, {a.x}: the field's new name, = the value */
+  } else if (held && vm->refs->punStart.at == vm->refs->lastName.at) { /* {x}, x renamed: x = new */
+    vm->refs->heldHow = rio_Ref_isNew;
+    vm->refs->held.at += (uint32_t)r->nameLen;
+    vm->refs->held.col += r->nameLen;
+    vm->refs->heldLen = 0;
+  } else if (held) { /* {a.x}, a's x renamed: x = a.new (told before the place held) */
+    const char *file = c->curFile >= 2 && c->curFile < c->moduleCount ? c->names + c->modules[c->curFile].file : 0;
+    r->fn(r->userData, vm->refs->count++, file, vm->refs->punStart.at, vm->refs->punStart.line, vm->refs->punStart.col, 0, rio_Ref_oldIs);
+  }
+}
+
+void rio_refsEnd(rio_Vm *vm) {
+  rio_refFlush(vm);
+  vm->refs->found = vm->refs->count;
 }
 
 #endif

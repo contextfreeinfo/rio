@@ -522,6 +522,7 @@ void rio_lex(rio_Vm *vm, rio_Token *t) {
   }
   t->len = t->width = (int)(p - s);
   c->cursor = p;
+  if (vm->refs && t->kind == rio_Tok_id && rio_refNamed(vm, t->text, t->len)) rio_refToken(vm, t); /* (references: maybe the declaration's own name) */
 #undef rio_MORE
 }
 
@@ -531,6 +532,7 @@ void rio_next(rio_Vm *vm) {
   if (c->tok.kind == rio_Tok_id) {
     c->lastNameLen = c->tok.len < (int)sizeof c->lastName ? c->tok.len : -1;
     if (c->lastNameLen > 0) memcpy(c->lastName, c->tok.text, (size_t)c->lastNameLen);
+    if (vm->refs) vm->refs->lastName = rio_tokPos(&c->tok);
   } else if (c->tok.kind != '.') c->pathBreaks++;
   c->prevLine = c->tok.line;
   c->prevCol = c->tok.col;

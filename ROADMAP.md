@@ -19,7 +19,7 @@ with the reasons, are in [REJECTED.md](REJECTED.md). What's done is in [DONE.md]
 5. Floats printed with the shortest digits that read back exactly
 6. Contextual keywords, a last pass
 7. Better printing: a proc's name, a type's name
-8. Tooling: LSP references, renames and signature help; signed releases
+8. Tooling: LSP signature help; signed releases
 
 Kept current as work finishes; the user reorders.
 
@@ -243,9 +243,9 @@ Rinc's and Studio's apps, would change with it.
     in src/main.c; editors/vscode, platform packages with rio in them from CI's release job). It has
     errors as you type, completion, hover (with a declaration's comments), go to definition (into
     other files, parts, auto-imports and `os`), an outline and formatting; `rio.json` names a project's
-    auto-imports (rinc's `pc`), whose host procs check as the host's would. Next:
-    - References and renames (a check that reports every use of a name), signature help, and a
-      `rio.json` setting for a part whose including file is further up than its folder's parent.
+    auto-imports (rinc's `pc`), whose host procs check as the host's would, and references and renames
+    (2026-12-28). Next:
+    - Signature help, and a `rio.json` setting for a part whose including file is further up than its folder's parent.
   - **A web playground:** riocore in the browser (the core alone: no `os`).
   - **Signed releases:** macOS (notarized, so Gatekeeper lets it run) and Windows (so SmartScreen
     doesn't warn) binaries signed in CI: which certificates, what they cost, and how the keys stay safe.

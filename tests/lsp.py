@@ -139,6 +139,33 @@ open_doc(project / "messy.rio", "x:=f( 1,2 )\n")
 edits = request("textDocument/formatting", {"textDocument": {"uri": uri(project / "messy.rio")}, "options": {}})
 check("formatting", edits and edits[0]["newText"] == "x := f(1, 2)\n", edits)
 
+# references and rename: every place a declaration's named, over the program's files (a part, a module)
+for c in ("referencesProvider", "renameProvider"):
+    check("can " + c, caps.get(c), caps)
+def places(path, pos, with_declaration=True):
+    got = request("textDocument/references", {"textDocument": {"uri": uri(path)}, "position": pos,
+                                              "context": {"includeDeclaration": with_declaration}})
+    return sorted((pathlib.Path(l["uri"].replace("file:///", "/").replace("file://", "")).name, l["range"]["start"]["line"],
+                   l["range"]["start"]["character"], l["range"]["end"]["character"]) for l in got or [])
+got = places(main, at(text, "p.across", 3))
+check("references: a field, in main and its part", got == [("main.rio", 3, 2, 8), ("main.rio", 7, 7, 13), ("main.rio", 8, 6, 12),
+                                                           ("part.rio", 4, 11, 17), ("part.rio", 4, 22, 28)], got)
+got = places(main, at(text, "p.across", 3), False)
+check("references: without the declaration", len(got) == 4 and ("main.rio", 3, 2, 8) not in got, got)
+got = places(part, at(part_text, "far ::", 1))
+check("references: from a part, its proc", got == [("main.rio", 8, 15, 18), ("part.rio", 3, 0, 3)], got)
+got = places(main, at(text, "shapes.area", 8))
+check("references: a module's proc", got == [("main.rio", 8, 31, 35), ("shapes.rio", 3, 0, 4)], got)
+edit = request("textDocument/rename", {"textDocument": {"uri": uri(main)}, "position": at(text, "far(p)", 1), "newName": "distance"})
+changes = {pathlib.Path(u.replace("file:///", "/").replace("file://", "")).name: sorted((e["range"]["start"]["line"], e["range"]["start"]["character"],
+           e["newText"]) for e in es) for u, es in ((edit or {}).get("changes") or {}).items()}
+check("rename: a proc, in main and its part", changes == {"main.rio": [(8, 15, "distance")], "part.rio": [(3, 0, "distance")]}, changes)
+ids[0] += 1
+send({"jsonrpc": "2.0", "id": ids[0], "method": "textDocument/rename",
+      "params": {"textDocument": {"uri": uri(main)}, "position": at(text, "shapes.area", 2), "newName": "geo"}})
+reply = recv()
+check("rename: a module named as its file, refused", "error" in reply and reply.get("id") == ids[0], reply)
+
 # a stress run: rio's own big test file, each line's prefix as edits come, completion all over: it lives
 big = (here / "test.rio").read_text(encoding="utf-8")
 big_path = here / "test.rio"

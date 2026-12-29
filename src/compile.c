@@ -1942,6 +1942,9 @@ static int rio_readProgram(rio_Vm *vm, const char *src, uint32_t len, rio_Source
   rio_Compiler *c;
   if (rio_startCompiler(vm, scratch, size, lim, counting ? rio_Start_survey : rio_Start_compile, below)) return -1;
   c = vm->compiler;
+  if (vm->refs) { /* (references: found again, from the first) */
+    vm->refs->pendingCount = vm->refs->heldOn = vm->refs->declHow = vm->refs->count = 0;
+  }
   c->counting = (uint8_t)counting;
   c->surveyed = (uint8_t)(!counting && !vm->checking && vm->survey && vm->survey->made); /* (the survey just made: checked) */
   c->packing = (uint8_t)(!counting && vm->packProcs && !scratch && !vm->checking && !vm->inRepl && vm->code == c->scratchCode); /* (plans/packed-procs.md) */
@@ -2098,7 +2101,7 @@ static int rio_layoutProgram(rio_Vm *vm, const char *src, uint32_t len, rio_Sour
   rio_Limits grow, last, need; /* (the next survey's tables, the last that started's, and the most each needed) */
   uint32_t below = rio_roomBelow(vm, src, scratch), k, n, codeNeed, poolNeed, procInstrs = 0, procMost = 0, records = 0, procLines = 0, linesMost = 0;
   uint32_t window = vm->sourceWindow ? (vm->sourceWindow + 3) & ~3u : 2048, room;
-  int full, tries, again = 0;
+  int full, tries, again = 0, squeeze = 2; /* (a check's room filled: its tables' margin, a quarter, then less each time) */
   uint32_t *table;
   uint32_t total = read ? 0 : len; /* (how far the survey got, against it, sizes its tables again: the length of a text read a part at a
                                        time found when it's wanted) */
@@ -2148,12 +2151,13 @@ static int rio_layoutProgram(rio_Vm *vm, const char *src, uint32_t len, rio_Sour
       if (vm->checking) { /* (a check, in a room that's all it has: each table as the most any read used, and a little; the
                              one that filled, twice as big) */
         for (t = rio_Table_symbols; t <= rio_Table_modules; t++) {
-          uint32_t most = *rio_tableOf(&need, (int)t), next = most + most / 4 + 16;
+          uint32_t most = *rio_tableOf(&need, (int)t), next = most + (squeeze < 8 ? most >> squeeze : 0) + 16;
           if ((int)t == full && next < *rio_tableOf(&s.cap, (int)t) * 2) next = *rio_tableOf(&s.cap, (int)t) * 2;
           *rio_tableOf(&grow, (int)t) = next > 65535 ? 65535 : next;
         }
         if (grow.consts > s.cap.consts) grow.slots += grow.consts - s.cap.consts; /* (slots count from the constants' end) */
         if (grow.slots < grow.consts + 64) grow.slots = grow.consts + 64;
+        if (full == rio_Table_room) squeeze++; /* (the tables' margins took the room code and strings share: less of them, next) */
       } else if (full == rio_Table_room && s.procCount) { /* (read to the end, no room for its records: the tables as it used them) */
         grow = s.used;
         grow.code = s.cap.code;
@@ -2340,7 +2344,9 @@ int rio_check(rio_Vm *vm, const char *src, uint32_t len, rio_SourceFn read, void
   }
   vm->checking = 1;
   vm->stopped = 0;
+  if (vm->refs) vm->refs->found = -1;
   r = rio_compileText(vm, src, len, read, readData, scratch, size, 0);
+  if (vm->refs && !r && !vm->stopped && vm->compiler) rio_refsEnd(vm); /* (references: the last place, held, told) */
   vm->checking = 0;
   if (vm->stopped) { /* (nothing of it kept: no error, no tables) */
     vm->stopped = 0;
@@ -2355,6 +2361,8 @@ int rio_check(rio_Vm *vm, const char *src, uint32_t len, rio_SourceFn read, void
 }
 
 void rio_setCheckStop(rio_Vm *vm, int (*stop)(rio_Vm *vm)) { vm->checkStop = stop; }
+
+void rio_setReferences(rio_Vm *vm, rio_Refs *refs) { vm->refs = refs; }
 
 void rio_checkMainDeclsOnly(rio_Vm *vm, int on) { vm->mainDeclsOnly = (uint8_t)(on != 0); }
 

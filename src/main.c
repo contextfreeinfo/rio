@@ -662,8 +662,8 @@ static int rio_fmtMain(int argc, char **argv) {
    extension, editors/vscode). Documents are kept whole (full sync); each change is checked
    (rio_check: its first error, a diagnostic); completion checks the document up to the cursor's line,
    then asks rio_complete; hover and go to definition, rio_lookupAt (with the comment lines above a
-   declaration, for hover); formatting is rio_format's. Imports are found from the document's folder, as
-   rio finds them, and import os works. Not yet: renames, references */
+   declaration, for hover); references and rename, rio_setReferences' check of the whole program; formatting
+   is rio_format's. Imports are found from the document's folder, as rio finds them, and import os works */
 #define rio_LSP_DOCS 16
 #define rio_LSP_TEXT (512 << 10) /* a document's most */
 static struct {
@@ -873,11 +873,13 @@ static int rio_lspSame(const char *a, const char *b) {
 /* the loader for a check of a part's includer: the part, as the editor has it (cut where the check is) */
 static const char *rio_lspPartPath, *rio_lspPartText;
 static uint32_t rio_lspPartLen;
+static int rio_lspPartCut;
 static int rio_lspLoad(void *userData, const char *path, int kind, rio_Source *out) {
   int res = rio_loadFile(userData, path, kind, out);
   if (!res && rio_lspPartPath && out->name && rio_lspSame(out->name, rio_lspPartPath)) {
     out->src = rio_lspPartText;
     out->len = rio_lspPartLen;
+    out->endsCheck = rio_lspPartCut; /* (cut: the check's end, there) */
   }
   return res;
 }
@@ -974,6 +976,7 @@ static void rio_lspOneError(void *userData, rio_Error e) {
   snprintf(rio_lspErrors[rio_lspErrorCount].msg, sizeof rio_lspErrors[0].msg, "%s", e.msg ? e.msg : "");
   rio_lspErrorCount++;
 }
+static rio_Refs *rio_lspRefsOn; /* (a check's references to find: rio_lspReferences') */
 static int rio_lspCheck(int d, uint32_t len) {
   static char mainText[rio_LSP_TEXT];
   static char part[1024];
@@ -989,6 +992,7 @@ static int rio_lspCheck(int d, uint32_t len) {
       rio_lspPartPath = part;
       rio_lspPartText = rio_lspDocs[d].text;
       rio_lspPartLen = len;
+      rio_lspPartCut = len < rio_lspDocs[d].len;
       len = (uint32_t)fread(mainText, 1, sizeof mainText, f);
       fclose(f);
       src = mainText;
@@ -1011,6 +1015,7 @@ static int rio_lspCheck(int d, uint32_t len) {
   rio_setLoader(&rio_vm, rio_lspLoad, 0);
   rio_lspErrorCount = 0;
   if (rio_lspAll) rio_setErrorFn(&rio_vm, rio_lspOneError, 0);
+  rio_setReferences(&rio_vm, rio_lspRefsOn);
   return rio_check(&rio_vm, src, len, 0, 0, rio_scratch, sizeof rio_scratch);
 }
 
@@ -1308,6 +1313,122 @@ static void rio_lspDefinition(const char *id, int d, int line, int character) {
   rio_lspSend();
 }
 
+/* references and rename: the declaration of the name at the cursor (rio_refsTarget, after a check cut after
+   its line, or else at its start, as for definition), then every place a check of the whole program finds
+   (rio_setReferences): Locations, or (nu: the new name) a WorkspaceEdit renaming them; places outside
+   the documents and files a check reads aren't known, and a module imported under its path's name isn't
+   renamed (its file's) */
+#define rio_LSP_REFS 8192
+static struct {
+  const char *file;
+  int line, col, len, how;
+} rio_lspRefs[rio_LSP_REFS];
+static void rio_lspRef(void *userData, int index, const char *file, uint32_t at, int line, int col, int len, int how) {
+  (void)userData;
+  (void)at;
+  if (index < 0 || index >= rio_LSP_REFS) return;
+  rio_lspRefs[index].file = file;
+  rio_lspRefs[index].line = line;
+  rio_lspRefs[index].col = col;
+  rio_lspRefs[index].len = len;
+  rio_lspRefs[index].how = how;
+}
+static void rio_lspPutUri(int d, const char *file) { /* (a place's file, as a uri: document d's own, or its path's) */
+  char uri[1200], *u;
+  if (rio_lspIsDoc(d, file)) {
+    rio_lspPutString(rio_lspDocs[d].uri, (int)strlen(rio_lspDocs[d].uri));
+    return;
+  }
+  if (!file) file = rio_lspDocs[d].includer; /* (a part's main source: its includer) */
+  snprintf(uri, sizeof uri, "file://%s%s", file[0] == '/' ? "" : "/", file);
+  for (u = uri; *u; u++)
+    if (*u == '\\') *u = '/';
+  rio_lspPutString(uri, (int)strlen(uri));
+}
+static void rio_lspReferences(const char *id, int d, int line, int character, const char *nu, int withDeclaration) {
+  static rio_Refs refs;
+  uint32_t lineStart, at = rio_lspOffset(d, line, character, &lineStart), end = at, lineEnd;
+  const char *t = rio_lspDocs[d].text;
+  int found, i, j, k, files = 0;
+  char range[200];
+  while (end < rio_lspDocs[d].len && (rio_isAlpha(t[end]) || rio_isDigit(t[end]))) end++; /* (to the word's end) */
+  for (lineEnd = end; lineEnd < rio_lspDocs[d].len && t[lineEnd] != '\n'; lineEnd++) {}
+  if (lineEnd < rio_lspDocs[d].len) lineEnd++;
+  memset(&refs, 0, sizeof refs);
+  rio_lspCheck(d, lineEnd);
+  found = rio_refsTarget(&rio_vm, t + lineStart, end - lineStart, line + 1, &refs);
+  if (found != 1) {
+    rio_lspCheck(d, lineStart);
+    if (rio_refsTarget(&rio_vm, t + lineStart, end - lineStart, line + 1, &refs) == 1) found = 1;
+    else if (!found) found = rio_refsTarget(&rio_vm, t + lineStart, end - lineStart, line + 1, &refs);
+  }
+  refs.fn = rio_lspRef;
+  rio_lspRefsOn = &refs;
+  if (found) rio_lspCheck(d, rio_lspDocs[d].len);
+  rio_lspRefsOn = 0;
+  rio_setReferences(&rio_vm, 0);
+  if (!found || refs.found < 0) {
+    rio_lspReply(id, "null");
+    return;
+  }
+  if (refs.found > rio_LSP_REFS) refs.found = rio_LSP_REFS;
+  for (i = 0; nu && i < refs.found; i++)
+    if (rio_lspRefs[i].how == rio_Ref_path) { /* (a module named as its file: not renamed here) */
+      rio_lspPut("{\"jsonrpc\":\"2.0\",\"id\":", -1);
+      rio_lspPut(id, (int)strcspn(id, ",}"));
+      rio_lspPut(",\"error\":{\"code\":-32803,\"message\":\"a module imported under its file's name: rename its file, or import it as another\"}}", -1);
+      rio_lspSend();
+      return;
+    }
+  rio_lspPut("{\"jsonrpc\":\"2.0\",\"id\":", -1);
+  rio_lspPut(id, (int)strcspn(id, ",}"));
+  rio_lspPut(nu ? ",\"result\":{\"changes\":{" : ",\"result\":[", -1);
+  for (i = 0; i < refs.found; i++) { /* (a file at a time: its places together, for a rename's changes) */
+    const char *file = rio_lspRefs[i].file;
+    int first = 1;
+    for (j = 0; j < i && !(rio_lspRefs[j].file == file || (file && rio_lspRefs[j].file && !strcmp(rio_lspRefs[j].file, file))); j++) {}
+    if (j < i) continue; /* (its file's, said already) */
+    if (nu) {
+      if (files++) rio_lspPut(",", 1);
+      rio_lspPutUri(d, file);
+      rio_lspPut(":[", 2);
+    }
+    for (k = i; k < refs.found; k++) {
+      char text[300];
+      const char *was = refs.name;
+      if (!(rio_lspRefs[k].file == file || (file && rio_lspRefs[k].file && !strcmp(rio_lspRefs[k].file, file)))) continue;
+      if (!nu && !withDeclaration && rio_lspRefs[k].how == rio_Ref_declaration) continue;
+      if (!first || (!nu && files++)) rio_lspPut(",", 1);
+      first = 0;
+      snprintf(range, sizeof range, "{\"range\":{\"start\":{\"line\":%d,\"character\":%d},\"end\":{\"line\":%d,\"character\":%d}}",
+               rio_lspRefs[k].line - 1, rio_lspRefs[k].col - 1, rio_lspRefs[k].line - 1, rio_lspRefs[k].col - 1 + rio_lspRefs[k].len);
+      if (!nu) {
+        rio_lspPut("{\"uri\":", -1);
+        rio_lspPutUri(d, file);
+        rio_lspPut(",", 1);
+        rio_lspPut(range + 1, -1);
+        rio_lspPut("}", 1);
+        continue;
+      }
+      switch (rio_lspRefs[k].how) {
+      case rio_Ref_newIs: snprintf(text, sizeof text, "%s = ", nu); break;
+      case rio_Ref_isNew: snprintf(text, sizeof text, " = %s", nu); break;
+      case rio_Ref_newAs: snprintf(text, sizeof text, "%s as ", nu); break;
+      case rio_Ref_asNew: snprintf(text, sizeof text, " as %s", nu); break;
+      case rio_Ref_oldIs: snprintf(text, sizeof text, "%s = ", was); break;
+      default: snprintf(text, sizeof text, "%s", nu);
+      }
+      rio_lspPut(range, -1);
+      rio_lspPut(",\"newText\":", -1);
+      rio_lspPutString(text, (int)strlen(text));
+      rio_lspPut("}", 1);
+    }
+    if (nu) rio_lspPut("]", 1);
+  }
+  rio_lspPut(nu ? "}}}" : "]}", -1);
+  rio_lspSend();
+}
+
 /* the outline: what document d declares at its top level (its procs, methods, types, constants and globals),
    from a check of all of it */
 static void rio_lspSymbols(const char *id, int d) {
@@ -1383,7 +1504,7 @@ static int rio_lspMain(void) {
     id = rio_jsonAt(rio_lspIn, "id");
     if (!strcmp(method, "initialize"))
       rio_lspReply(id, "{\"capabilities\":{\"textDocumentSync\":1,\"completionProvider\":{\"triggerCharacters\":[\".\"]},"
-                       "\"documentFormattingProvider\":true,\"hoverProvider\":true,\"definitionProvider\":true,\"documentSymbolProvider\":true},\"serverInfo\":{\"name\":\"rio\"}}");
+                       "\"documentFormattingProvider\":true,\"hoverProvider\":true,\"definitionProvider\":true,\"documentSymbolProvider\":true,\"referencesProvider\":true,\"renameProvider\":true},\"serverInfo\":{\"name\":\"rio\"}}");
     else if (!strcmp(method, "shutdown")) rio_lspReply(id, "null");
     else if (!strcmp(method, "exit")) return 0;
     else if ((!strcmp(method, "textDocument/didOpen") || !strcmp(method, "textDocument/didChange")) &&
@@ -1415,6 +1536,12 @@ static int rio_lspMain(void) {
       if ((d = rio_lspDoc(rio_lspIn, 0)) < 0 || !pos) rio_lspReply(id, "null");
       else if (method[13] == 'h') rio_lspHover(id, d, atoi(rio_jsonAt(pos, "line")), atoi(rio_jsonAt(pos, "character")));
       else rio_lspDefinition(id, d, atoi(rio_jsonAt(pos, "line")), atoi(rio_jsonAt(pos, "character")));
+    } else if ((!strcmp(method, "textDocument/references") || !strcmp(method, "textDocument/rename")) && id) {
+      const char *pos = rio_jsonAt(rio_lspIn, "position"), *with = rio_jsonAt(rio_lspIn, "includeDeclaration");
+      char nu[128];
+      if (method[15] == 'n' && rio_jsonString(rio_jsonAt(rio_lspIn, "newName"), nu, sizeof nu) <= 0) nu[0] = 0;
+      if ((d = rio_lspDoc(rio_lspIn, 0)) < 0 || !pos || (method[15] == 'n' && !nu[0])) rio_lspReply(id, "null");
+      else rio_lspReferences(id, d, atoi(rio_jsonAt(pos, "line")), atoi(rio_jsonAt(pos, "character")), method[15] == 'n' ? nu : 0, !with || *with != 'f');
     } else if (!strcmp(method, "textDocument/documentSymbol") && id) {
       if ((d = rio_lspDoc(rio_lspIn, 0)) < 0) rio_lspReply(id, "[]");
       else rio_lspSymbols(id, d);

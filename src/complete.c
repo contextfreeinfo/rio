@@ -70,6 +70,14 @@ static int rio_cplTypeSym(rio_Cpl *k, int type) {
   return 0;
 }
 
+/* the file a type is declared in (a generic struct's, filled in: its generic's), or 0 */
+static int rio_cplFileOf(rio_Cpl *k, int type) {
+  int sym = rio_cplTypeSym(k, type);
+  const rio_Type *ty = rio_type(k->vm, type);
+  if (!sym && ty->kind == rio_TypeKind_struct && ty->elem) sym = rio_cplTypeSym(k, rio_genericOf(k->vm, ty->elem));
+  return sym ? k->c->syms[sym - 1].file : 0;
+}
+
 /* a type, as written, but a proc type in it just "proc(...)" */
 static void rio_cplTypeFlat(rio_Cpl *k, int type) {
   int guard, sym;
@@ -598,12 +606,12 @@ static int rio_cplNamed(const char *o, const char *e, const char *name, int n) {
 /* a struct's fields, in its literal (from o, its {, to e): the ones not named yet */
 static void rio_cplFields(rio_Cpl *k, int type, const char *o, const char *e) {
   rio_Type *ty = rio_type(k->vm, type);
-  int j, sym = rio_cplTypeSym(k, type);
+  int j;
   for (j = 0; j < ty->fieldCount; j++) {
     rio_Field *f = rio_field(k->vm, ty->firstField + j);
     if (rio_cplNamed(o, e, k->c->names + f->name, f->nameLen) || rio_fieldHidden(k->vm, ty, j)) continue;
     rio_cplType(k, f->type);
-    rio_cplAt(k, sym ? k->c->syms[sym - 1].file : 0, f->line, -1);
+    rio_cplAt(k, rio_cplFileOf(k, type), f->line, -1);
     rio_cplOffer(k, k->c->names + f->name, f->nameLen, rio_Item_field);
   }
 }
@@ -650,10 +658,9 @@ static void rio_cplMembers(rio_Cpl *k, rio_CplIs r) {
   isSeq = isBuilder || kind == rio_TypeKind_array || kind == rio_TypeKind_slice;
   for (j = 0; kind == rio_TypeKind_struct && j < ty->fieldCount; j++) {
     rio_Field *f = rio_field(k->vm, ty->firstField + j);
-    int sym = rio_cplTypeSym(k, r.type);
     if (rio_fieldHidden(k->vm, ty, j)) continue; /* (another module's class's, not exported) */
     rio_cplType(k, f->type);
-    rio_cplAt(k, sym ? k->c->syms[sym - 1].file : 0, f->line, -1); /* (its struct's file) */
+    rio_cplAt(k, rio_cplFileOf(k, r.type), f->line, -1); /* (its struct's file) */
     rio_cplOffer(k, k->c->names + f->name, f->nameLen, rio_Item_field);
   }
   rio_cplSymbols(k, rio_CplSyms_methods, rio_valueType(r.type));
@@ -941,6 +948,62 @@ int rio_complete(rio_Vm *vm, const char *text, uint32_t at, rio_CompleteFn fn, v
 
 int rio_lookupAt(rio_Vm *vm, const char *text, uint32_t at, rio_LookupFn fn, void *userData) {
   return rio_cplRun(vm, text, at, 0, fn, userData);
+}
+
+/* references: the declaration, as rio_lookupAt finds it (the first: the one in scope) */
+typedef struct {
+  const char *file;
+  int line, textAt, kind, found;
+} rio_RefFound;
+static void rio_refFound(void *userData, const char *name, int nameLen, int kind, const char *detail, int detailLen, const char *file,
+                         int line, int textAt) {
+  rio_RefFound *f = (rio_RefFound *)userData;
+  (void)name, (void)nameLen, (void)detail, (void)detailLen;
+  if (f->found++) return;
+  f->file = file;
+  f->line = line;
+  f->textAt = textAt;
+  f->kind = kind;
+}
+
+int rio_refsTarget(rio_Vm *vm, const char *text, uint32_t at, int textLine, rio_Refs *refs) {
+  rio_Compiler *c = vm ? vm->compiler : 0;
+  rio_RefFound f;
+  uint32_t from = at;
+  int k;
+  memset(&f, 0, sizeof f);
+  while (from > 0 && rio_cplWordChar(text[from - 1])) from--;
+  if (!c || from == at || at - from >= sizeof refs->name || rio_isDigit(text[from]) || rio_cplInText(text, text + from)) return 0; /* (a word in a comment or a string: not a name) */
+  rio_lookupAt(vm, text, at, rio_refFound, &f);
+  if (!f.found) { /* (not known: whatever's declared on its line, so named, if anything is; P :: struct's fields, say, the
+                     struct not compiled yet. Not a member, after a dot: what that has, not found, is nothing) */
+    if (from > 0 && text[from - 1] == '.') return 0;
+    f.textAt = (int)from;
+    f.kind = -1;
+  }
+  if (f.textAt >= 0) { /* (declared in the text itself: in the file the check was cut in, at that line) */
+    f.line = textLine;
+    for (k = 0; k < f.textAt; k++) f.line += text[k] == '\n';
+    for (k = c->moduleCount - 1; k >= 2 && !c->modules[k].endsCheck; k--) {}
+    refs->file = k >= 2 ? k : 1;
+  } else if (f.line <= 0) return 0; /* (a builtin, or not known) */
+  else if (!f.file) refs->file = 1;
+  else {
+    for (k = 2; k < c->moduleCount && c->names + c->modules[k].file != f.file; k++) {}
+    if (k == c->moduleCount) return 0;
+    refs->file = k;
+  }
+  refs->line = f.line;
+  refs->kind = f.kind;
+  refs->nameLen = (int)(at - from);
+  memcpy(refs->name, text + from, at - from);
+  refs->name[at - from] = 0;
+  return f.found ? 1 : 2;
+}
+
+const char *rio_refsFile(rio_Vm *vm, const rio_Refs *refs) {
+  const rio_Compiler *c = vm ? vm->compiler : 0;
+  return c && refs->file >= 2 && refs->file < c->moduleCount ? c->names + c->modules[refs->file].file : 0;
 }
 
 #endif

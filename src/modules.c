@@ -237,6 +237,11 @@ void rio_importStatement(rio_Vm *vm) {
       if (c->tok.kind == '*') rio_FAIL_AT_TOKEN(, "to export an imported name, write Name* :: mod.Name");
       y = c->syms[i];
       rio_addSymbol(vm, as, asLen, y.kind, y.type, y.value);
+      if (!rio_failed(vm) && asLen == y.nameLen && !memcmp(as, c->names + y.name, (size_t)asLen)) { /* (under its own name: declared
+        where it is, for an editor, and for references) */
+        c->syms[c->symCount - 1].file = y.file;
+        c->syms[c->symCount - 1].line = y.line;
+      }
       if (c->tok.kind != ',') break;
       rio_next(vm);
     }
@@ -247,8 +252,9 @@ void rio_importStatement(rio_Vm *vm) {
     if (rio_atAs(vm)) {
       rio_parseAs(vm, &name, &nameLen);
       if (rio_failed(vm)) return;
-    }
+    } else if (vm->refs) vm->refs->declHow = rio_Ref_path; /* (references: named as its file is) */
     rio_addSymbol(vm, name, nameLen, rio_SymKind_module, 0, m);
+    if (vm->refs) vm->refs->declHow = 0;
     if (c->tok.kind == '*') { /* publish your own submodule */
       if (!local) rio_FAIL_AT_TOKEN(, "only your own submodules can be published (import .name*)");
       c->syms[c->symCount - 1].exported = 1;

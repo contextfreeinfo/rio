@@ -291,6 +291,22 @@ newest first within each group. What's still open is in the roadmap; ideas turne
 
 ## Done recently
 
+- **References: every place a name's named, in one check** (2026-12-28, for rinc's Edit, F2 and Shift+F12,
+  and the LSP's references and rename): `rio_refsTarget(vm, text, at, line, refs)`, after a check cut at
+  the name's line, says what the name is (its file, `rio_refsFile`, and line, as `rio_lookupAt` finds it;
+  0 for a builtin's, a word in a comment or a string, or a member not found), and
+  `rio_setReferences(vm, refs)` has the checks after it tell `refs->fn` each place, as the compiler
+  resolves it, so it's scope-correct: locals, params (a narrowed name as its variable), fields by their
+  struct's type (`p.x`, `P{x = 1}`, `{x} := p`, a value standing for its field: what renaming puts in), enum
+  values, procs, methods, types, constants, `m.name` through an import's alias, and a module named as its
+  file (`import shapes`: renaming it means an alias). Places stream out (index 0: read again, its tables
+  grown, from the first): no table of them, and nothing new in the compiler's room. rio_Vm has a pointer
+  more (`refs`, its `packProcs` moved into padding: no bigger on the board); `rio_Refs` (204 bytes on the
+  board) is the host's. A stopped check (`rio_setCheckStop`) done again finds the same places. And a
+  check whose room fills, its tables fitting but not a big proc's code and strings beside them, is read
+  again with each table's margin less (a quarter, an eighth, ...), not the same tables 15 times over
+  (Songs' references: 129 KB to 98 KB). The LSP answers textDocument/references and rename.
+  tests/refs.c (37), tests/lsp.py.
 - **A check stopped, and a check's first tables** (2026-12-28, for rinc's Edit: keys were lost while a big
   app's check froze the board 1.55 s): `rio_setCheckStop(vm, stop)` has a check ask `stop(vm)` every 256
   tokens; once it says 1, the check ends as an error would (no going on after it, nor reading again for a

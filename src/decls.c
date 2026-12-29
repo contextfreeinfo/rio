@@ -787,6 +787,7 @@ void rio_structDef(rio_Vm *vm, const char *name, int nameLen, int isClass) {
           offset += 4;
         }
         if (!(f = rio_addField(vm, names[j], lens[j], t, bitWord))) return;
+        if (vm->refs) rio_refDeclared(vm, -1, (int)(f - c->fields));
         if (exported >> j & 1) rio_bitSet(c->exportedFields, (uint32_t)(f - c->fields));
         f->bitAt = (uint8_t)bitUsed;
         f->bits = (int8_t)bits;
@@ -797,6 +798,7 @@ void rio_structDef(rio_Vm *vm, const char *name, int nameLen, int isClass) {
       }
       bitUsed = 32;
       if (!(f = rio_addField(vm, names[j], lens[j], t, offset))) return;
+      if (vm->refs) rio_refDeclared(vm, -1, (int)(f - c->fields));
       if (kept) rio_bitSet(c->staticFields, (uint32_t)(f - c->fields));
       if (exported >> j & 1) rio_bitSet(c->exportedFields, (uint32_t)(f - c->fields));
       offset += (int)rio_type(vm, t)->size;
@@ -893,6 +895,7 @@ void rio_enumDef(rio_Vm *vm, const char *name, int nameLen) {
       if (rio_nameIs(vm, g->name, g->nameLen, valueName, valueNameLen)) rio_FAIL(, "value named twice");
     }
     if (!(f = rio_addField(vm, valueName, valueNameLen, 0, (uint16_t)n))) return;
+    if (vm->refs) rio_refDeclared(vm, -1, (int)(f - c->fields));
     n++;
     if (c->tok.kind == ',') rio_next(vm);
   }
@@ -1090,7 +1093,8 @@ void rio_declareVar(rio_Vm *vm) {
 void rio_destructure(rio_Vm *vm) {
   rio_Compiler *c = vm->compiler;
   const char *fields[32], *names[32];
-  int fieldLens[32], nameLens[32], n = 0, i;
+  int fieldLens[32], nameLens[32], n = 0, i, named = -1, namedAs = 0; /* (references: the field named as the declaration is, and whether it's renamed) */
+  rio_RefPos namedAt = {0, 0, 0};
   rio_Expr e;
   rio_next(vm);
   while (c->tok.kind != '}' && !rio_failed(vm)) {
@@ -1098,7 +1102,12 @@ void rio_destructure(rio_Vm *vm) {
     if (n >= 32) rio_FAIL(, "too many names");
     fields[n] = names[n] = rio_keep(vm, c->tok.text, c->tok.len);
     fieldLens[n] = nameLens[n] = c->tok.len;
+    if (rio_refNamed(vm, c->tok.text, c->tok.len)) {
+      named = n;
+      namedAt = rio_tokPos(&c->tok);
+    }
     rio_next(vm);
+    if (named == n) namedAs = rio_tokIs(vm, "as", 2);
     if (rio_tokIs(vm, "as", 2)) { /* 'as' only means something here */
       rio_next(vm);
       if (c->tok.kind != rio_Tok_id) rio_FAIL(, "name expected after 'as'");
@@ -1123,6 +1132,7 @@ void rio_destructure(rio_Vm *vm) {
     rio_Field *f;
     if (index < 0) rio_FAIL(, "no such field to destructure");
     if (rio_fieldHidden(vm, st, index)) rio_FAIL(, rio_msgHiddenField);
+    if (i == named) rio_refPlace(vm, &namedAt, -1, st->firstField + index, namedAs ? rio_Ref_name : rio_Ref_newAs); /* ({x} := p: x as x) */
     f = rio_field(vm, st->firstField + index);
     rio_offsetPlace(&fe, f->offset);
     fe.type = f->type;
@@ -1131,7 +1141,9 @@ void rio_destructure(rio_Vm *vm) {
       int s = k == rio_TypeKind_slice || k == rio_TypeKind_builderView ? rio_toViewSlots(vm, &fe) : rio_toSlot(vm, &fe, 0);
       fe = rio_exprOf(rio_ExprKind_static, rio_valueType(f->type), s * 4);
     }
+    if (vm->refs && fields[i] == names[i]) vm->refs->declHow = rio_Ref_asNew; /* ({x} := p: its x, x as new) */
     rio_declare(vm, names[i], nameLens[i], -1, &fe, 0);
+    if (vm->refs) vm->refs->declHow = 0;
   }
 }
 

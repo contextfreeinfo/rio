@@ -589,6 +589,23 @@ int rio_maybeOf(rio_Vm *vm, int t);
 int rio_builderViewOf(rio_Vm *vm, int elem);
 int rio_findField(rio_Vm *vm, const rio_Type *type, const char *s, int n);
 int rio_fieldHidden(rio_Vm *vm, const rio_Type *type, int i);
+/* references (vm->refs): is s the name looked for; a token read, maybe the declaration's own name; the
+   place p resolved to symbol sym or field (-1: not that), what renaming does there (rio_Ref_*); a
+   declaration made of symbol sym or field; a value standing for field (rio_punField); and the end of a
+   check, the place held told */
+int rio_refNamed(rio_Vm *vm, const char *s, int n);
+void rio_refToken(rio_Vm *vm, const rio_Token *t);
+void rio_refPlace(rio_Vm *vm, const rio_RefPos *p, int sym, int field, int how);
+void rio_refDeclared(rio_Vm *vm, int sym, int field);
+void rio_refPun(rio_Vm *vm, int field);
+void rio_refsEnd(rio_Vm *vm);
+static inline rio_RefPos rio_tokPos(const rio_Token *t) {
+  rio_RefPos p;
+  p.at = t->at;
+  p.line = t->line;
+  p.col = t->col;
+  return p;
+}
 extern const char rio_msgHiddenField[];
 int rio_load(rio_Vm *vm, const char *key, int kind, rio_Source *s);
 /* text written out (out: into it, up to cap), or compared (want: with it, cap bytes) */
