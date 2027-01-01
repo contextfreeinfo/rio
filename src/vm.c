@@ -380,7 +380,9 @@ rio_HOT static int rio_interpret(rio_Vm *vm, uint32_t pc, uint32_t frame) {
 #define rio_SHORT_LABEL(o, k) &&rio_handler_s_##o,
 #define rio_SHORT_LABEL_MORE(o, w, k) &&rio_handler_s_##o,
   static const void *const labels[256] = {
-    rio_OPS(rio_LABEL)[128] = rio_SHORT_OPS(rio_SHORT_LABEL) rio_SHORT_MORE(rio_SHORT_LABEL_MORE)};
+    rio_OPS(rio_LABEL)
+    [128] = rio_SHORT_OPS(rio_SHORT_LABEL) rio_SHORT_MORE(rio_SHORT_LABEL_MORE)
+  };
 #define rio_CASE(o) rio_handler_##o:
 #ifdef rio_METER // count each instruction in one place, so the handlers stay small (rio_meter)
 #define rio_DISPATCH() goto metered

@@ -22,7 +22,7 @@
 
 enum {
   rio_Fmt_comment = 1, rio_Fmt_string, rio_Fmt_char, rio_Fmt_number, rio_Fmt_name, rio_Fmt_op,
-  rio_Fmt_other
+  rio_Fmt_other,
 };
 
 typedef struct {
@@ -35,17 +35,17 @@ typedef struct {
 static const char *const rio_fmtOps[] = {
   ">>>=", "..<", "..=", ">>>", "<<=", ">>=", "::", ":=", "==", "!=", "<=", ">=",
   // As rio_lex reads them; the last two it refuses.
-  "&&", "||", "<<", ">>", "->", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "//", "/*", 0
+  "&&", "||", "<<", ">>", "->", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "//", "/*", 0,
 };
 static const char *const rio_fmtBinary[] = {
   "+", "-", "*", "/", "%", "&", "|", "^", "<<", ">>", ">>>", "==", "!=", "<", ">", "<=", ">=", "=",
   ":=", "::", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=", ">>>=", "->", "and",
-  "or", 0
+  "or", 0,
 };
 static const char *const rio_fmtSpaced[] = {
   "return", "do", "in", "not", "and", "or", "if", "for", "switch", "case",
   // Words, not operands: a space after; end is an operand too, xs[end].
-  "else", "by", "is", "break", "continue", "import", 0
+  "else", "by", "is", "break", "continue", "import", 0,
 };
 
 static int rio_fmtAlpha(int c) { return ((c | 32) >= 'a' && (c | 32) <= 'z') || c == '_'; }
@@ -749,9 +749,8 @@ static const char *rio_fmtStatement(
 int32_t rio_format(const char *src, uint32_t len, char *out, uint32_t cap) {
   const char *p = src, *end = src + len;
   rio_FmtOut o = {out, 0, cap, 0};
-  int depth = 0, brackets = 0, stmtOld = 0, stmtNew = 0, goesOn = 0, inString = 0, comment[2] = {
-    -1, -1
-  };
+  int depth = 0, brackets = 0, stmtOld = 0, stmtNew = 0, goesOn = 0, inString = 0;
+  int comment[2] = {-1, -1};
   int blockKey = -1, blockTo = -1, nofmt = 0, crlf;
   const char *nl = memchr(src, '\n', len);
   // lines lined up: to here, each its ::, := or = at blockTo, from its code's start.
@@ -864,7 +863,7 @@ int32_t rio_format(const char *src, uint32_t len, char *out, uint32_t cap) {
 static const char *const rio_hlWords[] = {
   "proc", "struct", "if", "else", "for", "in", "end", "return", "break", "continue", "import",
   "include", "enum", "union", "switch", "case", "is", "nil", "and", "or", "not", "do", "true",
-  "false", 0
+  "false", 0,
 };
 
 // Each token's kind, a line at a time (rio_fmtToken's tokens: a string going on to the next line

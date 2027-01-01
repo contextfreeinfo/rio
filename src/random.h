@@ -22,7 +22,7 @@
 #define rio_RANDOM_KINDS                                                                         \
   enum {                                                                                         \
     rio_Rnd_next, rio_Rnd_within, rio_Rnd_float, rio_Rnd_chance, rio_Rnd_normal,                 \
-    rio_Rnd_weighted, rio_Rnd_shuffle, rio_Rnd_mix, rio_Rnd_seeded, rio_Rnd_count                \
+    rio_Rnd_weighted, rio_Rnd_shuffle, rio_Rnd_mix, rio_Rnd_seeded, rio_Rnd_count,               \
   };
 
 #define rio_RANDOM(X) X(                                                                         \

@@ -70,7 +70,7 @@ enum {                                                                          
   rio_Print_int = 1, rio_Print_byte, rio_Print_float, rio_Print_bool, rio_Print_proc,            \
   rio_Print_enum, rio_Print_struct, rio_Print_array, rio_Print_slice, rio_Print_builder,         \
   rio_Print_builderView, rio_Print_union, rio_Print_bits, rio_Print_range,                       \
-  rio_Print_text = 256, rio_Print_shown = 10, rio_Print_textShown = 40, rio_Print_depth = 8      \
+  rio_Print_text = 256, rio_Print_shown = 10, rio_Print_textShown = 40, rio_Print_depth = 8,     \
 };
 
 #define rio_PRINTER(X) X(                                                                        \

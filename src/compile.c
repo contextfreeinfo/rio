@@ -81,7 +81,7 @@ enum {
     rio_Region_staticParams,
   rio_Region_staticFields, rio_Region_staticResults, rio_Region_staticSelves,
     rio_Region_exportedFields, rio_Region_slotMap,
-  rio_Region_nativeBodies, rio_Region_code, rio_Region_count
+  rio_Region_nativeBodies, rio_Region_code, rio_Region_count,
 };
 typedef struct {
   uint32_t at[rio_Region_count], bytes[rio_Region_count];
@@ -303,13 +303,14 @@ static void rio_formatType(rio_Vm *vm) {
 // The built-in types and names, the host's ffi functions, and the -D defines. sources: auto-imports
 // may come from the loader's sources (rio_openAutoImports), else they're made from the host procs.
 void rio_setupCompiler(rio_Vm *vm, int sources) {
-  static const uint8_t kinds[] =
-    {rio_TypeKind_void, rio_TypeKind_int, rio_TypeKind_float, rio_TypeKind_byte,
-                                  rio_TypeKind_slice, rio_TypeKind_slice, rio_TypeKind_bool};
+  static const uint8_t kinds[] = {
+    rio_TypeKind_void, rio_TypeKind_int, rio_TypeKind_float, rio_TypeKind_byte,
+    rio_TypeKind_slice, rio_TypeKind_slice, rio_TypeKind_bool,
+  };
   static const uint8_t sizes[] = {0, 4, 4, 1, 8, 8, 4};
   static const char *const typeNames[] = {"Int", "Float", "String", "Blob", "Bool"};
   static const uint8_t typeIds[] = {
-    rio_TypeId_int, rio_TypeId_float, rio_TypeId_string, rio_TypeId_blob, rio_TypeId_bool
+    rio_TypeId_int, rio_TypeId_float, rio_TypeId_string, rio_TypeId_blob, rio_TypeId_bool,
   };
   rio_Compiler *c = vm->compiler;
   int i;

@@ -24,7 +24,7 @@ static void rio_cName(rio_HostText *o, const char *s, int n) {
     "auto", "break", "case", "char", "const", "continue", "default", "do", "double", "else",
     "enum", "extern", "float", "for", "goto", "if", "inline", "int", "long", "register",
     "restrict", "return", "short", "signed", "sizeof", "static", "struct", "switch", "typedef",
-    "union", "unsigned", "void", "volatile", "while", "bool"
+    "union", "unsigned", "void", "volatile", "while", "bool",
   };
   size_t i;
   rio_hostPut(o, s, n);

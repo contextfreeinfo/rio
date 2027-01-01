@@ -319,9 +319,12 @@ int main(void) {
 
   { /* a builtin, or nothing: none to look for. Nor a word in a comment or a string, nor a member not found (the
        start of xy, at x): not whatever's declared on that line of that name, as an unknown name is */
-    static const char *const srcs[][2] = {{"xs := [_]{1, 2}\nlog|(xs.len())\n", 0}, {"count := 0 # count|\nlog(count)\n", 0},
-                                          {"count := 0\nlog(\"count|\", count)\n", 0},
-                                          {"P :: struct\n  xy: Int\nend\nx := P{xy = 1}.x|y\nlog(x)\n", 0}};
+    static const char *const srcs[][2] = {
+      {"xs := [_]{1, 2}\nlog|(xs.len())\n", 0},
+      {"count := 0 # count|\nlog(count)\n", 0},
+      {"count := 0\nlog(\"count|\", count)\n", 0},
+      {"P :: struct\n  xy: Int\nend\nx := P{xy = 1}.x|y\nlog(x)\n", 0},
+    };
     static const char *const what[] = {"a builtin", "a word in a comment", "a word in a string", "a member not found"};
     int k;
     for (k = 0; k < 4; k++) {

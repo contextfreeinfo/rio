@@ -309,7 +309,7 @@ typedef struct {
 // Loops come last: break and continue look for a kind >= rio_Block_loop.
 typedef enum {
   rio_Block_proc, rio_Block_if, rio_Block_else, rio_Block_switch, rio_Block_do, rio_Block_loop,
-  rio_Block_for, rio_Block_each, rio_Block_next
+  rio_Block_for, rio_Block_each, rio_Block_next,
 } rio_BlockKind;
 
 // What a block knows about reaching its end, for missing returns (see
@@ -319,7 +319,7 @@ enum {
   rio_Flow_branchesEnd = 2, // every branch so far ended where the code can't run
   // For an if: it has an else. For a switch: one of its branches always runs.
   rio_Flow_complete = 4,
-  rio_Flow_broken = 8 // for a loop: something breaks out of it
+  rio_Flow_broken = 8, // for a loop: something breaks out of it
 };
 // An open block. a and b by kind:
 //   proc     a: the jump over its body. b: the proc.
@@ -652,7 +652,7 @@ enum {
   rio_Table_procs, rio_Table_params, rio_Table_consts, rio_Table_slots, rio_Table_blocks,
   rio_Table_expr, rio_Table_modules, rio_Table_room,
   // Not a table: a check skipped a private proc it then needed, so it checks again, keeping them.
-  rio_Table_private
+  rio_Table_private,
 };
 #define rio_FAIL_FULL(result, table, message)                                             \
   do {                                                                                    \
@@ -901,7 +901,7 @@ typedef enum {
   rio_Builtin_rndNext, rio_Builtin_rndWithin, rio_Builtin_rndFloat, rio_Builtin_rndChance,
   rio_Builtin_rndNormal, rio_Builtin_rndWeighted, rio_Builtin_rndShuffle, rio_Builtin_rndMix,
   rio_Builtin_rndSeeded,
-  rio_Builtin_count
+  rio_Builtin_count,
 } rio_Builtin;
 extern const char *const rio_builtinNames[rio_Builtin_count];
 // The built-in struct Format, b.format's settings: the first type after the built-in kinds.

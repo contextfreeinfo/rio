@@ -162,7 +162,7 @@ static void rio_instruction(rio_Aot *a, int pc) {
   static const char *const compare[] = {"==", "!=", "<", "<="};
   static const char *const math1[] = {
     "sqrtf", "sinf", "cosf", "tanf", "asinf", "acosf", "atanf", "expf", "logf", "floorf", "ceilf",
-    "rio_round", "fabsf"
+    "rio_round", "fabsf",
   };
   static const char *const math2[] = {"atan2f", "powf", "fmodf"};
   rio_Vm *vm = a->vm;

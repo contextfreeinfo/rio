@@ -847,7 +847,7 @@ static void rio_bytesCall(rio_Vm *vm, rio_PendingOp *call) {
   static const char *const usage[] = {
     "pack takes (at, value), or (value) to append to a byte builder",
     "unpack takes (at, &place), or (at, view)", "getInt takes (at, bits)",
-    "setInt takes (at, bits, value)"
+    "setInt takes (at, bits, value)",
   };
   rio_Compiler *c = vm->compiler;
   int id = call->b, n = rio_argCount(vm, call), k, blob, at, r, d, bits, bytes;

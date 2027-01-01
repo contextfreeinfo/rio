@@ -21,7 +21,7 @@ typedef enum {
   rio_Image_exportCount, rio_Image_linesAt, rio_Image_linesSize, rio_Image_modulesAt,
   rio_Image_moduleCount, rio_Image_procCount, rio_Image_procsAt, rio_Image_ffiCount,
   rio_Image_codeAt, rio_Image_freeAt, rio_Image_sourceCount, rio_Image_jitAt, rio_Image_jitStamp,
-  rio_Image_headerWords
+  rio_Image_headerWords,
 } rio_ImageHeader;
 // The versions:
 // 3: logv and pushv, numbered among the others. 4: freeAt. 5: pushf. 6: bpack, geti, seti.

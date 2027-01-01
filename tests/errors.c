@@ -1042,7 +1042,8 @@ int main(void) {
       {"V :: struct\n  x: Int\n", 1}, {"switch s\ncase A\n", 1}, {"if a\nelse\n", 1},
       {"x := f(1,\n", 1}, {"s := (\"a(bc\n", 1}, {"s := \"a)b(\"\nif (x\n", 2}, {"# if x\nif y # (\n", 1},
       {"outer: for i in 0..<3\n", 1}, {"for x in xs\n  for y in ys\n", 2}, {"T.m :: proc()\n", 1}, {"end\n", 0},
-      {"if a do log(1)\n", 0}, {"f :: proc() do g()\n", 0}, {"do\n", 1}, {"for x in xs do\n", 0}, {"undo := 1\nif undo\n", 1}};
+      {"if a do log(1)\n", 0}, {"f :: proc() do g()\n", 0}, {"do\n", 1}, {"for x in xs do\n", 0}, {"undo := 1\nif undo\n", 1},
+    };
     size_t i;
     for (i = 0; i < sizeof ind / sizeof ind[0]; i++, n++) {
       int got = rio_replIndent(ind[i].src, (uint32_t)strlen(ind[i].src));

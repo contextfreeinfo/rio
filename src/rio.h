@@ -159,7 +159,7 @@ int32_t rio_format(const char *src, uint32_t len, char *out, uint32_t cap);
 // comment, operator). They match Rinc's theme roles.
 enum {
   rio_Hl_code, rio_Hl_keyword, rio_Hl_type, rio_Hl_call, rio_Hl_number, rio_Hl_string,
-  rio_Hl_comment, rio_Hl_punct
+  rio_Hl_comment, rio_Hl_punct,
 };
 typedef void (*rio_HighlightFn)(void *userData, uint32_t at, uint32_t len, int kind);
 // Passes each of src's tokens, in order, to fn: where it is in src, how long it is, and its kind
@@ -301,7 +301,7 @@ enum {
   // It, or a proc it calls, calls through a proc value. These are laid out after the others.
   rio_SurveyFlag_callsValues = 32,
   rio_SurveyFlag_ownFrame = 64, // a slot of its frame has its address taken: no sharing the frame
-  rio_SurveyFlag_reached = 128 // reached from the roots through the calls: what gets written
+  rio_SurveyFlag_reached = 128, // reached from the roots through the calls: what gets written
 };
 enum {
   rio_SurveyConst_withLast = 1, // made with the constant before it, in one run of them
@@ -309,7 +309,7 @@ enum {
   rio_SurveyConst_kept = 2,
   // Its value is where another constant is, as in a print descriptor. Laid out differently, it
   // holds another value, so a number found in it may not be the same.
-  rio_SurveyConst_layout = 4
+  rio_SurveyConst_layout = 4,
 };
 typedef struct {
   // The host's room for the survey's records: procCap procs, callCap callees, and makerCap
@@ -488,7 +488,7 @@ int rio_replOutdent(const char *word, uint32_t len);
 // constant, struct, function, method, field, module and enum member.
 enum {
   rio_Item_keyword, rio_Item_var, rio_Item_const, rio_Item_type, rio_Item_proc, rio_Item_method,
-  rio_Item_field, rio_Item_module, rio_Item_value
+  rio_Item_field, rio_Item_module, rio_Item_value,
 };
 typedef void (*rio_CompleteFn)(
   void *userData, const char *name, int nameLen, int kind, const char *detail, int detailLen
@@ -538,7 +538,7 @@ enum {
   rio_Ref_newAs, // a field destructured into a name of its own ({x} := p): "new as " goes at at
   rio_Ref_asNew, // a name declared from a field so ({x} := p): " as new" goes at at, its end
   // A field a path stands for, whose own last name is renamed ({a.x}): "old = " goes at at.
-  rio_Ref_oldIs
+  rio_Ref_oldIs,
 };
 typedef void (*rio_RefFn)(
   void *userData, int index, const char *file, uint32_t at, int line, int col, int len, int how

@@ -97,12 +97,14 @@ static uint32_t next(void) {
 
 /* a run of Rio's tokens (and some that aren't), with random spaces and lines */
 static uint32_t makeSoup(void) {
-  static const char *const words[] = {"x", "Int", "end", "if", "else", "for", "in", "do", "switch", "case", "proc",
+  static const char *const words[] = {
+    "x", "Int", "end", "if", "else", "for", "in", "do", "switch", "case", "proc",
     "struct", "class", "enum", "union", "return", "not", "and", "or", "is", "nil", "static", "callback", "native", "host", "by", "import",
     "1", "0x1F", "2.5", "1e-3", "1_000", "'a'", "'\\n'", "'", "\"s\"", "\"a b\"", "\"open", "\"\\\"", "# note", "::",
     ":=", "=", "==", "!=", "<", "<=", ">", ">=", "<<", ">>", ">>>", "<<=", ">>=", ">>>=", "->", "+", "-", "*", "/",
     "%", "&", "|", "^", "~", "!", "&&", "||", "+=", "-=", "*=", ".", "..<", "..=", "..", ",", ":", ";", "?", "(", ")",
-    "[", "]", "{", "}", "@", "$", "\t", "\r", "é"};
+    "[", "]", "{", "}", "@", "$", "\t", "\r", "é",
+  };
   uint32_t n = 0, count = next() % 200;
   while (count-- && n < sizeof soup - 16) {
     uint32_t r = next() % 100;

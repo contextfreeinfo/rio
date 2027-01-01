@@ -84,6 +84,20 @@ Java or Python. Clear code comes first; comments explain what the code can't say
 - Keep the arguments on as few lines as read well. Put one on each line only when they don't fit
   otherwise, or when a list reads better that way. C allows no comma after a call's last argument,
   so there is none.
+- A wrapped initializer or enum opens with `{` on the declaration's line, puts its items on the
+  next lines indented one level, ends the last item with a comma too, and closes with `};` on a
+  line of its own at the declaration's indent. One item to a line is fine when the items are long
+  or read better that way:
+
+  ```c
+  static const uint8_t kinds[] = {
+    rio_TypeKind_void, rio_TypeKind_int, rio_TypeKind_float, rio_TypeKind_byte,
+    rio_TypeKind_slice, rio_TypeKind_slice, rio_TypeKind_bool,
+  };
+  ```
+
+  A list whose items come from a macro that already ends each one with a comma, such as
+  `rio_OPS(rio_LABEL)`, takes no comma of its own.
 - Any other long statement breaks after an operator or a comma, with the operator at the end of the
   line, and its continuation lines are indented one level (2 spaces) from the statement's start.
 - Break at the most natural boundary: between a list's items (arguments, a condition's top-level

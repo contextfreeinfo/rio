@@ -298,7 +298,7 @@ static int rio_cplSymbol(rio_Cpl *cpl, const rio_Symbol *y) {
 // exported ones, or a type's methods (static or not).
 enum {
   rio_CplSyms_scope, rio_CplSyms_exports, rio_CplSyms_methods, rio_CplSyms_statics,
-  rio_CplSyms_types
+  rio_CplSyms_types,
 };
 
 static int rio_cplTakes(rio_Cpl *cpl, const rio_Symbol *y, int which, int arg) {
@@ -874,11 +874,11 @@ static void rio_cplMembers(rio_Cpl *cpl, rio_CplIs r) {
   static const char *const lists[] = {
     "len", "cap", 0, "swap", 0, "push", "pop", "clear", "remove", "swapRemove", "pushAll", 0,
     "format", "print", 0, "pack", "unpack", "getInt", "setInt", 0, "toInt", 0, "toFloat", 0,
-    "toBool", 0, "asString", 0
+    "toBool", 0, "asString", 0,
   };
   enum {
     len = 0, swap = 3, builder = 5, text = 12, bytes = 15, toInt = 20, toFloat = 22, toBool = 24,
-    asString = 26
+    asString = 26,
   };
   rio_Type *ty;
   int kind, elem, j, isBuilder, isSeq, list[4] = {-1, -1, -1, -1};
@@ -912,7 +912,7 @@ static void rio_cplMembers(rio_Cpl *cpl, rio_CplIs r) {
   }
   if (r.type == rio_TypeId_random) {
     static const char *const random[] = {
-      "next", "within", "float", "chance", "normal", "weighted", "shuffle", "mix", 0
+      "next", "within", "float", "chance", "normal", "weighted", "shuffle", "mix", 0,
     };
     rio_cplNames(cpl, random, rio_Item_method, "built in");
     return;
@@ -1007,7 +1007,7 @@ static int rio_cplIn(const char *p, int n, const char *const *words) {
 static void rio_cplTextNames(rio_Cpl *cpl, const char *end) {
   static const char *const words[] = {
     "proc", "struct", "if", "else", "for", "in", "end", "return", "break", "continue", "import",
-    "include", "enum", "union", "switch", "case", "is", "nil", "and", "or", "not", "do", "by", 0
+    "include", "enum", "union", "switch", "case", "is", "nil", "and", "or", "not", "do", "by", 0,
   };
   const char *p = cpl->text, *line = end;
   int str = 0, afterFor = 0;
@@ -1140,14 +1140,14 @@ static int rio_cplRun(
   static const char *const topLevel[] = {"import", "include", 0};
   static const char *const value[] = {"nil", "not", "if", "switch", 0};
   static const char *const declaring[] = {
-    "proc", "struct", "class", "enum", "union", "static", "callback", "native", "host", 0
+    "proc", "struct", "class", "enum", "union", "static", "callback", "native", "host", 0,
   };
   static const char *const operand[] = {"and", "or", "is", 0};
   static const char *const headers[] = {"if", "switch", "case", "else", 0};
   static const char *const loop[] = {"in", "by", "do", 0};
   static const char *const notOperands[] = {
     "if", "else", "for", "in", "return", "import", "include", "switch", "case", "is", "and", "or",
-    "not", "do", "by", "proc", "struct", "enum", "union", "static", "callback", "native", "host", 0
+    "not", "do", "by", "proc", "struct", "enum", "union", "static", "callback", "native", "host", 0,
   };
   rio_Cpl cpl;
   const char *end = text + at, *word = end, *prevEnd, *line, *prev, *first;

@@ -1,9 +1,10 @@
-/* os.h - module os's host procs (os.rio declares them), in C, and the line editor they and the REPL
-   share. Not declarations: code, included once, in two places. The rio command includes it (main.c),
-   and a program's C (rio -c) has it too, from os_text.h, when the program imports os. The includer has
-   rio_Val and defines rio_OS_MEM and rio_OS_MEM_SIZE, the program's memory (the VM's, or C output's
-   rio_M), and calls rio_osStart first, with the program's arguments. Each proc is rio_ffi_os_<name>(a),
-   as C output calls it: its arguments in a, its result put back in a[0] (and a[1]). */
+// os.h - module os's host procs in C, and the line editor they share with the REPL. os.rio declares
+// the procs. This is code, not declarations, and it is included once in each of two places: the rio
+// command includes it in main.c, and a program's C (rio -c) gets it from os_text.h when the program
+// imports os. The includer has rio_Val, defines rio_OS_MEM and rio_OS_MEM_SIZE as the program's
+// memory (the VM's, or rio_M in C output), and calls rio_osStart first with the program's
+// arguments. Each proc is rio_ffi_os_<name>(a), as C output calls it: its arguments are in a, and
+// its result goes back in a[0], and in a[1] too for a two-word one.
 #include <errno.h>
 #include <signal.h>
 #include <stdio.h>
@@ -35,7 +36,7 @@ static int rio_osArgc;
 static char **rio_osArgv;
 static double rio_osStarted;
 
-static double rio_osNow(void) { /* seconds, by a clock that only goes forward */
+static double rio_osNow(void) { // seconds, by a clock that only goes forward
 #ifdef _WIN32
   LARGE_INTEGER t, f;
   QueryPerformanceCounter(&t);
@@ -48,22 +49,24 @@ static double rio_osNow(void) { /* seconds, by a clock that only goes forward */
 #endif
 }
 
-/* the program's arguments (after its file's), and when it started */
+// Keeps the program's arguments, those after its file's, and the time it started.
 static void rio_osStart(int argc, char **argv) {
   rio_osArgc = argc < 0 ? 0 : argc;
   rio_osArgv = argv;
   rio_osStarted = rio_osNow();
 }
 
-/* ------------------------------------------------------------------ arguments in memory */
+// ------------------------------------------------------------------ arguments in memory
 
-/* a String or Blob argument (two words: where, how long) as bytes; 0 if it isn't all in memory */
+// A String or Blob argument, two words giving where it is and how long, as bytes; 0 if it isn't all
+// in memory.
 static uint8_t *rio_osBytes(const rio_Val *a) {
   uint32_t at = a[0].u, n = a[1].u, size = (uint32_t)(rio_OS_MEM_SIZE);
   return at <= size && n <= size - at ? (uint8_t *)(rio_OS_MEM) + at : 0;
 }
 
-/* a String argument as C text (a path, a name, a command), in buf; 0 if it doesn't fit there */
+// A String argument, such as a path, a name or a command, as C text in buf; 0 if it doesn't fit
+// there.
 static const char *rio_osText(const rio_Val *a, char *buf, size_t cap) {
   const uint8_t *s = rio_osBytes(a);
   if (!s || a[1].u >= cap) return 0;
@@ -72,7 +75,7 @@ static const char *rio_osText(const rio_Val *a, char *buf, size_t cap) {
   return buf;
 }
 
-/* n bytes into a Blob argument, as many as fit; returns n */
+// Copies n bytes into a Blob argument, as many as fit, and returns n.
 static int32_t rio_osPut(const rio_Val *out, const void *s, size_t n) {
   uint8_t *o = rio_osBytes(out);
   if (o && n) memcpy(o, s, n < out[1].u ? n : out[1].u);
@@ -82,32 +85,34 @@ static int32_t rio_osPut(const rio_Val *out, const void *s, size_t n) {
 #define rio_OS_PATH 4096
 static char rio_osPath[rio_OS_PATH], rio_osPath2[rio_OS_PATH];
 
-/* ------------------------------------------------------------------ the line editor */
+// ------------------------------------------------------------------ the line editor
 
-/* A line typed at a terminal, edited as it's typed: the terminal raw while it is (each key as it's
-   pressed, and no echo: the line is drawn again after each one), the line scrolling sideways when it's
-   wider than the terminal. rio_osLineKey is the editing, a byte at a time (keys come as a terminal
-   sends them: ESC [ sequences for the others), apart from the terminal, so tests can type at it. */
+// A line typed at a terminal, edited as it's typed. The terminal is raw meanwhile: each key arrives
+// as it's pressed, with no echo, and the line is drawn again after each one. A line wider than the
+// terminal scrolls sideways. rio_osLineKey does the editing, a byte at a time, apart from the
+// terminal so tests can type at it. Keys come as a terminal sends them, with ESC [ sequences for
+// the special keys.
 #define rio_LINE 4096
 #define rio_HISTORY 256
-#define rio_OFFERS 8192 /* Tab's completions: their names and details (rio_osComplete) */
+#define rio_OFFERS 8192 // Tab's completions: their names and details, see rio_osComplete
 typedef struct {
   char buf[rio_LINE], draft[rio_LINE], kill[rio_LINE];
   int len, pos, draftLen, killLen;
-  int hist;             /* the history line shown (rio_osHistCount: the one being typed) */
-  int esc, escN, esc0, esc1; /* an escape sequence coming: 1 after ESC, 2 in ESC [ (its numbers), 3 ESC O */
-  int clear;            /* Ctrl+L: clear the screen first */
-  int list;             /* Tab, with nothing it could add: show what fits (rio_osOffers) */
-  int autoIndent;       /* the indent the line was given (rio_osIndent), while it's still that; else -1 */
+  int hist;             // the history line shown; rio_osHistCount for the one being typed
+  // An escape sequence coming: 1 after ESC, 2 in ESC [ while reading its numbers, 3 after ESC O.
+  int esc, escN, esc0, esc1;
+  int clear;            // Ctrl+L: clear the screen first
+  int list;             // Tab with nothing it could add: show what fits, see rio_osOffers
+  int autoIndent;       // the indent rio_osIndent gave the line, while it still has it; else -1
 } rio_OsLine;
 static char rio_osHist[rio_HISTORY][rio_LINE / 4];
 static int rio_osHistCount;
 
-/* a line remembered, for Up and Down (not an empty one, or the same as the last) */
+// Remembers a line for Up and Down, unless it's empty or the same as the last one.
 static void rio_osHistoryAdd(const char *s, int n) {
   int i = 0;
   while (i < n && (s[i] == ' ' || s[i] == '\t')) i++;
-  if (i >= n || n >= (int)sizeof rio_osHist[0]) return; /* (nor just spaces) */
+  if (i >= n || n >= (int)sizeof rio_osHist[0]) return; // nor one of just spaces
   if (rio_osHistCount && (int)strlen(rio_osHist[rio_osHistCount - 1]) == n && !memcmp(rio_osHist[rio_osHistCount - 1], s, (size_t)n)) return;
   if (rio_osHistCount == rio_HISTORY) {
     memmove(rio_osHist[0], rio_osHist[1], sizeof rio_osHist[0] * (rio_HISTORY - 1));
@@ -118,9 +123,9 @@ static void rio_osHistoryAdd(const char *s, int n) {
 }
 
 static int rio_osWordChar(int c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c >= 128; }
-static int rio_osCont(int c) { return (c & 0xC0) == 0x80; } /* (a UTF-8 character's later bytes) */
+static int rio_osCont(int c) { return (c & 0xC0) == 0x80; } // a UTF-8 character's later bytes
 
-static int rio_osLeft(const rio_OsLine *e, int p) { /* a character back */
+static int rio_osLeft(const rio_OsLine *e, int p) { // a character back
   if (p > 0) p--;
   while (p > 0 && rio_osCont((unsigned char)e->buf[p])) p--;
   return p;
@@ -141,7 +146,7 @@ static int rio_osWordRight(const rio_OsLine *e, int p) {
   return p;
 }
 
-/* buf[a..b) taken out (kept, for Ctrl+Y, when kill) */
+// Takes buf[a..b) out, keeping it for Ctrl+Y when kill is set.
 static void rio_osCut(rio_OsLine *e, int a, int b, int kill) {
   if (b <= a) return;
   if (kill) {
@@ -160,11 +165,11 @@ static void rio_osInsert(rio_OsLine *e, const char *s, int n) {
   e->pos += n;
 }
 
-/* another history line in place of the one shown (step: -1 older, 1 newer) */
+// Shows another history line in place of the one shown: step is -1 for older, 1 for newer.
 static void rio_osHistoryStep(rio_OsLine *e, int step) {
   int to = e->hist + step;
   if (to < 0 || to > rio_osHistCount) return;
-  if (e->hist == rio_osHistCount) { /* (leaving the line being typed: kept) */
+  if (e->hist == rio_osHistCount) { // leaving the line being typed: keep it
     memcpy(e->draft, e->buf, (size_t)e->len);
     e->draftLen = e->len;
   }
@@ -179,22 +184,25 @@ static void rio_osHistoryStep(rio_OsLine *e, int step) {
   e->pos = e->len;
 }
 
-/* Tab's completions for the word before the cursor (main.c sets this, for the REPL: rio_complete's):
-   into out (cap bytes), the names that fit, each 0-terminated, with its detail (a type) after it,
-   0-terminated too; returns how many, and where the word starts in s (*from). 0, as for a program's
-   os.readLine: Tab just indents */
+// Tab's completions for the word before the cursor. main.c sets this for the REPL, to
+// rio_complete's. It puts into out, cap bytes long, the names that fit, each 0-terminated and
+// followed by its detail, a type, 0-terminated too. It returns how many, and sets *from to where
+// the word starts in s. It is 0 for a program's os.readLine, where Tab just indents.
 static int (*rio_osComplete)(const char *s, int n, int at, char *out, int cap, int *from);
 static char rio_osOffers[rio_OFFERS];
 
-/* A line's indent, kept as typing goes (main.c sets this, for the REPL: rio_replIndent's steps for what's
-   typed before the line, a step less for a line starting end, else or case): the spaces a line starting
-   with these n bytes of s should have. 0, as for a program's os.readLine: no indenting */
+// A line's indent, kept as typing goes. main.c sets this for the REPL, to rio_replIndent's steps
+// for what's typed before the line, a step less for a line starting with end, else or case. It
+// gives the spaces a line starting with these n bytes of s should have. It is 0 for a program's
+// os.readLine: no indenting.
 static int (*rio_osIndent)(const char *s, int n);
-static int rio_osPasting; /* between a terminal's ESC [ 200 ~ and ESC [ 201 ~: pasted text, kept as it is */
+// Set between a terminal's ESC [ 200 ~ and ESC [ 201 ~: pasted text, kept as it is.
+static int rio_osPasting;
 static int rio_osOfferCount;
 
-/* Tab: at a line's indent, a step more; after a word, the rest of it, as far as what fits there agrees
-   (all of it, if just one name fits); when that adds nothing, the names that fit are shown */
+// Tab: at a line's indent, adds a step more. After a word, adds the rest of it, as far as the names
+// that fit there agree, so all of it when just one name fits. When that adds nothing, the names
+// that fit are shown.
 static void rio_osTab(rio_OsLine *e) {
   const char *s = rio_osOffers, *first = rio_osOffers;
   int i, from = e->pos, common = 0, word;
@@ -205,7 +213,7 @@ static void rio_osTab(rio_OsLine *e) {
   }
   rio_osOfferCount = rio_osComplete(e->buf, e->len, e->pos, rio_osOffers, (int)sizeof rio_osOffers, &from);
   if (rio_osOfferCount <= 0 || from < 0 || from > e->pos) return;
-  for (i = 0; i < rio_osOfferCount; i++) { /* (the longest start they all have) */
+  for (i = 0; i < rio_osOfferCount; i++) { // the longest start they all have
     int n = (int)strlen(s), m;
     for (m = 0; i && m < common && m < n && first[m] == s[m]; m++) {}
     common = i ? m : n;
@@ -217,7 +225,8 @@ static void rio_osTab(rio_OsLine *e) {
   else if (rio_osOfferCount > 1) e->list = 1;
 }
 
-/* Backspace: in a line's indent (an indented REPL's), back a step of it; else a character */
+// Backspace: in the indent of an indented REPL line, goes back a step of it; else deletes a
+// character.
 static void rio_osBackspace(rio_OsLine *e) {
   int i = 0;
   while (i < e->pos && e->buf[i] == ' ') i++;
@@ -228,14 +237,14 @@ static void rio_osBackspace(rio_OsLine *e) {
   rio_osCut(e, rio_osLeft(e, e->pos), e->pos, 0);
 }
 
-/* the line, ready for another */
+// Clears the line, ready for another.
 static void rio_osLineBegin(rio_OsLine *e) {
   e->len = e->pos = e->draftLen = e->esc = e->clear = e->list = 0;
   e->autoIndent = -1;
   e->hist = rio_osHistCount;
 }
 
-/* the line's own indent, to start (unless what's coming is pasted, as it was) */
+// Gives the line its own indent to start with, unless what's coming is pasted and keeps its own.
 static void rio_osLineIndent(rio_OsLine *e) {
   static const char spaces[] = "                                                                ";
   int n;
@@ -246,8 +255,8 @@ static void rio_osLineIndent(rio_OsLine *e) {
   e->autoIndent = n;
 }
 
-/* the line's indent made what it should be now its first word is typed (end, else and case step out),
-   unless it was changed by hand */
+// Makes the line's indent what it should be now that its first word is typed, since end, else and
+// case step out, unless it was changed by hand.
 static void rio_osReindent(rio_OsLine *e) {
   int lead = 0, want;
   if (!rio_osIndent || rio_osPasting || e->autoIndent < 0) return;
@@ -263,10 +272,10 @@ static void rio_osReindent(rio_OsLine *e) {
   e->autoIndent = want;
 }
 
-/* a key (a byte) typed: 0 the line goes on, 1 it's done (Enter), -1 the end of the input (Ctrl+D on an
-   empty line), -2 interrupted (Ctrl+C) */
+// A key, one byte, typed. Returns 0 if the line goes on, 1 when it's done (Enter), -1 at the end of
+// the input (Ctrl+D on an empty line), -2 when interrupted (Ctrl+C).
 static int rio_osLineKey(rio_OsLine *e, int c) {
-  if (e->esc == 1) { /* after ESC: [ or O starts a sequence; else Alt with a key */
+  if (e->esc == 1) { // after ESC: [ or O starts a sequence; else it's Alt with a key
     e->esc = 0;
     if (c == '[') {
       e->esc = 2;
@@ -283,13 +292,13 @@ static int rio_osLineKey(rio_OsLine *e, int c) {
     else if (c == 127 || c == 8) rio_osCut(e, rio_osWordLeft(e, e->pos), e->pos, 1);
     return 0;
   }
-  if (e->esc == 2 && ((c >= '0' && c <= '9') || c == ';')) { /* ESC [ 1 ; 5 C: its numbers */
+  if (e->esc == 2 && ((c >= '0' && c <= '9') || c == ';')) { // the numbers in ESC [ 1 ; 5 C
     if (c == ';') e->escN++;
     else if (e->escN == 0) e->esc0 = e->esc0 * 10 + c - '0';
     else if (e->escN == 1) e->esc1 = e->esc1 * 10 + c - '0';
     return 0;
   }
-  if (e->esc >= 2) { /* its last character: which key, and (ESC [ 1 ; m) with what held */
+  if (e->esc >= 2) { // its last character: which key, and in ESC [ 1 ; m, what's held with it
     int ctrl = e->esc1 > 1 && ((e->esc1 - 1) & 6);
     e->esc = 0;
     if (c == 'A') rio_osHistoryStep(e, -1);
@@ -300,43 +309,46 @@ static int rio_osLineKey(rio_OsLine *e, int c) {
     else if (c == 'F') e->pos = e->len;
     else if (c == '~' && (e->esc0 == 1 || e->esc0 == 7)) e->pos = 0;
     else if (c == '~' && (e->esc0 == 4 || e->esc0 == 8)) e->pos = e->len;
-    else if (c == '~' && (e->esc0 == 200 || e->esc0 == 201)) rio_osPasting = e->esc0 == 200; /* (a paste starts, ends) */
+    // A paste starts or ends.
+    else if (c == '~' && (e->esc0 == 200 || e->esc0 == 201)) rio_osPasting = e->esc0 == 200;
     else if (c == '~' && e->esc0 == 3) rio_osCut(e, e->pos, ctrl ? rio_osWordRight(e, e->pos) : rio_osRight(e, e->pos), ctrl);
     return 0;
   }
   switch (c) {
   case 27: e->esc = 1; return 0;
   case '\r': case '\n':
-    rio_osReindent(e); /* (a line of just end) */
+    rio_osReindent(e); // a line of just end
     return 1;
-  case 3: return -2;                                                 /* Ctrl+C */
-  case 4:                                                            /* Ctrl+D: the end, on an empty line */
+  case 3: return -2;                                                 // Ctrl+C
+  // Ctrl+D: the end, on an empty line.
+  case 4:
     if (!e->len) return -1;
     rio_osCut(e, e->pos, rio_osRight(e, e->pos), 0);
     return 0;
-  case 1: e->pos = 0; return 0;                                      /* Ctrl+A */
-  case 5: e->pos = e->len; return 0;                                 /* Ctrl+E */
-  case 2: e->pos = rio_osLeft(e, e->pos); return 0;                  /* Ctrl+B */
-  case 6: e->pos = rio_osRight(e, e->pos); return 0;                 /* Ctrl+F */
-  case 8: case 127: rio_osBackspace(e); return 0;                   /* Backspace */
-  case 11: rio_osCut(e, e->pos, e->len, 1); return 0;                /* Ctrl+K */
-  case 21: rio_osCut(e, 0, e->pos, 1); return 0;                     /* Ctrl+U */
-  case 23: rio_osCut(e, rio_osWordLeft(e, e->pos), e->pos, 1); return 0; /* Ctrl+W */
-  case 25: rio_osInsert(e, e->kill, e->killLen); return 0;           /* Ctrl+Y */
-  case 16: rio_osHistoryStep(e, -1); return 0;                       /* Ctrl+P */
-  case 14: rio_osHistoryStep(e, 1); return 0;                        /* Ctrl+N */
-  case 12: e->clear = 1; return 0;                                   /* Ctrl+L */
-  case 9: rio_osTab(e); return 0;                                    /* Tab: indent, or complete the word */
+  case 1: e->pos = 0; return 0;                                      // Ctrl+A
+  case 5: e->pos = e->len; return 0;                                 // Ctrl+E
+  case 2: e->pos = rio_osLeft(e, e->pos); return 0;                  // Ctrl+B
+  case 6: e->pos = rio_osRight(e, e->pos); return 0;                 // Ctrl+F
+  case 8: case 127: rio_osBackspace(e); return 0;                   // Backspace
+  case 11: rio_osCut(e, e->pos, e->len, 1); return 0;                // Ctrl+K
+  case 21: rio_osCut(e, 0, e->pos, 1); return 0;                     // Ctrl+U
+  case 23: rio_osCut(e, rio_osWordLeft(e, e->pos), e->pos, 1); return 0; // Ctrl+W
+  case 25: rio_osInsert(e, e->kill, e->killLen); return 0;           // Ctrl+Y
+  case 16: rio_osHistoryStep(e, -1); return 0;                       // Ctrl+P
+  case 14: rio_osHistoryStep(e, 1); return 0;                        // Ctrl+N
+  case 12: e->clear = 1; return 0;                                   // Ctrl+L
+  // Tab: indent, or complete the word.
+  case 9: rio_osTab(e); return 0;
   default: {
     char ch = (char)c;
     if (c >= 32 || c < 0) rio_osInsert(e, &ch, 1);
-    if (c == ' ') rio_osReindent(e); /* (its first word done: end, else, case) */
+    if (c == ' ') rio_osReindent(e); // its first word is done: end, else or case
     return 0;
   }
   }
 }
 
-/* ------------------------------------------------------------------ the terminal */
+// ------------------------------------------------------------------ the terminal
 
 #ifdef _WIN32
 static HANDLE rio_osIn, rio_osOut;
@@ -354,7 +366,7 @@ static int rio_osIsTerminal(void) {
 #endif
 }
 
-/* raw (1) or as it was (0) */
+// Makes the terminal raw when on is 1, or puts it back as it was when on is 0.
 static int rio_osRaw(int on) {
 #ifdef _WIN32
   if (on) {
@@ -375,7 +387,8 @@ static int rio_osRaw(int on) {
   return 0;
 #else
   struct termios raw;
-  if (!on) return tcsetattr(0, TCSADRAIN, &rio_osTerm); /* (DRAIN, not FLUSH: what's typed ahead, or pasted, waits) */
+  // TCSADRAIN, not TCSAFLUSH: what's typed ahead, or pasted, waits.
+  if (!on) return tcsetattr(0, TCSADRAIN, &rio_osTerm);
   if (tcgetattr(0, &rio_osTerm)) return -1;
   raw = rio_osTerm;
   raw.c_iflag &= ~(tcflag_t)(BRKINT | ICRNL | INPCK | ISTRIP | IXON);
@@ -387,7 +400,7 @@ static int rio_osRaw(int on) {
 #endif
 }
 
-/* is more input there already (typed ahead, or pasted where the terminal doesn't say so)? */
+// Is more input there already, typed ahead, or pasted where the terminal doesn't say so?
 static int rio_osWaiting(void) {
 #ifdef _WIN32
   INPUT_RECORD r[16];
@@ -405,7 +418,7 @@ static int rio_osWaiting(void) {
 #endif
 }
 
-static int rio_osReadByte(void) { /* -1 at the end */
+static int rio_osReadByte(void) { // -1 at the end
 #ifdef _WIN32
   unsigned char c;
   DWORD got = 0;
@@ -431,33 +444,35 @@ static int rio_osColumns(void) {
   return 80;
 }
 
-/* a line's colors, as the REPL has them (main.c sets this: rio_highlight's kinds, a byte each, into
-   kinds); 0, as for a program's os.readLine: none. The kinds' colors, as ANSI codes: code, keyword,
-   type, call, number, string, comment, punctuation (rio.h's rio_Hl_*) */
+// A line's colors, as the REPL has them. main.c sets this to put rio_highlight's kinds, a byte
+// each, into kinds; it is 0, no colors, for a program's os.readLine. rio_osSgr holds the kinds'
+// colors as ANSI codes: code, keyword, type, call, number, string, comment, punctuation, in the
+// order of rio.h's rio_Hl_* kinds.
 static void (*rio_osColors)(const char *s, int n, unsigned char *kinds);
 static const char *const rio_osSgr[] = {"0", "35", "36", "34", "33", "32", "90", "0"};
 
-static int rio_osWidth(const char *s, int n) { /* columns: a character each */
+static int rio_osWidth(const char *s, int n) { // columns: one for each character
   int w = 0, i;
   for (i = 0; i < n; i++) w += !rio_osCont((unsigned char)s[i]);
   return w;
 }
 
-/* the line drawn again: the prompt, then as much of the text as fits beside it, scrolled sideways so
-   the cursor shows */
+// Draws the line again: the prompt, then as much of the text as fits beside it, scrolled sideways
+// so the cursor shows.
 static void rio_osLineDraw(const rio_OsLine *e, const char *prompt, int promptLen) {
   static char out[rio_LINE * 8 + 64];
   static unsigned char kinds[rio_LINE];
   int cols = rio_osColumns(), room = cols - rio_osWidth(prompt, promptLen) - 1, from = 0, to, n = 0;
   if (room < 8) room = 8;
-  while (rio_osWidth(e->buf + from, e->pos - from) > room) from = rio_osRight(e, from); /* (the cursor in view) */
+  // Keep the cursor in view.
+  while (rio_osWidth(e->buf + from, e->pos - from) > room) from = rio_osRight(e, from);
   to = from;
   while (to < e->len && rio_osWidth(e->buf + from, rio_osRight(e, to) - from) <= room) to = rio_osRight(e, to);
   if (e->clear) n += sprintf(out + n, "\x1b[H\x1b[2J");
   out[n++] = '\r';
   memcpy(out + n, prompt, (size_t)promptLen);
   n += promptLen;
-  if (rio_osColors && e->len) { /* (the text in its colors: a code where the kind changes) */
+  if (rio_osColors && e->len) { // the text in its colors: a code wherever the kind changes
     int i, kind = -1;
     rio_osColors(e->buf, e->len, kinds);
     for (i = from; i < to; i++) {
@@ -481,8 +496,8 @@ static void rio_osLineDraw(const rio_OsLine *e, const char *prompt, int promptLe
 
 static int rio_osLower(int c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
 
-/* what Tab found fits (rio_osOffers), below the line, in order: a few, a line each with its detail; more,
-   in columns (as many as fit) */
+// Shows what Tab found fits (rio_osOffers) below the line, in order: a few get a line each with its
+// detail; more go in as many columns as fit.
 static void rio_osShowOffers(void) {
   static const char *names[256], *details[256];
   int count = 0, i, j, wide = 0, cols = rio_osColumns(), across, rows;
@@ -490,7 +505,8 @@ static void rio_osShowOffers(void) {
   for (i = 0; i < rio_osOfferCount && count < 256; i++) {
     const char *name = s, *t;
     s += strlen(s) + 1;
-    for (j = count; j > 0; j--) { /* (sorted as it goes: by name, small letters and capitals together) */
+    // Kept sorted as it goes: by name, with small letters and capitals together.
+    for (j = count; j > 0; j--) {
       int a, b, k = 0;
       for (t = names[j - 1]; name[k] && t[k] && rio_osLower(name[k]) == rio_osLower(t[k]); k++) {}
       a = rio_osLower(name[k]);
@@ -522,13 +538,13 @@ static void rio_osShowOffers(void) {
   fflush(stdout);
 }
 
-/* a line typed, after prompt: at a terminal, edited (rio_osLineKey), else read as it comes. Its length
-   (into out, 0-terminated, without its line break), -1 at the end of the input, -2 interrupted
-   (Ctrl+C) */
+// Reads a line typed after prompt: at a terminal it's edited by rio_osLineKey, else read as it
+// comes. Returns its length, with the line in out, 0-terminated and without its line break; -1 at
+// the end of the input; -2 if interrupted (Ctrl+C).
 static int rio_osLine(const char *prompt, int promptLen, char *out, int cap) {
   static rio_OsLine e;
   int c, done = 0;
-  if (!rio_osIsTerminal() || rio_osRaw(1)) { /* (not a terminal: the bytes, to the line's end) */
+  if (!rio_osIsTerminal() || rio_osRaw(1)) { // not a terminal: the bytes, up to the line's end
     int n = 0;
     fwrite(prompt, 1, (size_t)promptLen, stdout);
     fflush(stdout);
@@ -538,14 +554,15 @@ static int rio_osLine(const char *prompt, int promptLen, char *out, int cap) {
     out[n] = 0;
     return c == EOF && !n ? -1 : n;
   }
-  fputs("\x1b[?2004h", stdout); /* (pastes marked: ESC [ 200 ~ ... ESC [ 201 ~) */
+  fputs("\x1b[?2004h", stdout); // pastes marked: ESC [ 200 ~ ... ESC [ 201 ~
   rio_osLineBegin(&e);
-  if (!rio_osWaiting()) rio_osLineIndent(&e); /* (more already there: pasted, with its own indents) */
+  // Unless more is there already: pasted, with its own indents.
+  if (!rio_osWaiting()) rio_osLineIndent(&e);
   rio_osLineDraw(&e, prompt, promptLen);
   while (!done) {
     if ((c = rio_osReadByte()) < 0) done = -1;
     else done = rio_osLineKey(&e, c);
-    if (e.list) { /* (below it: the line drawn again under them) */
+    if (e.list) { // shown below the line, which is drawn again under them
       rio_osShowOffers();
       e.list = 0;
     }
@@ -565,7 +582,7 @@ static int rio_osLine(const char *prompt, int promptLen, char *out, int cap) {
   return e.len;
 }
 
-/* ------------------------------------------------------------------ the program */
+// ------------------------------------------------------------------ the program
 
 void rio_ffi_os_argCount(rio_Val *a) { a[0].i = rio_osArgc; }
 void rio_ffi_os_arg(rio_Val *a) {
@@ -590,7 +607,7 @@ void rio_ffi_os_exit(rio_Val *a) {
   exit(a[0].i);
 }
 
-/* ------------------------------------------------------------------ text in and out */
+// ------------------------------------------------------------------ text in and out
 
 void rio_ffi_os_write(rio_Val *a) {
   const uint8_t *s = rio_osBytes(a);
@@ -599,7 +616,7 @@ void rio_ffi_os_write(rio_Val *a) {
 }
 void rio_ffi_os_writeErr(rio_Val *a) {
   const uint8_t *s = rio_osBytes(a);
-  fflush(stdout); /* (in order with what's written out) */
+  fflush(stdout); // in order with what's written out
   if (s) fwrite(s, 1, a[1].u, stderr);
   fflush(stderr);
 }
@@ -607,7 +624,7 @@ void rio_ffi_os_readLine(rio_Val *a) {
   static char line[rio_LINE];
   const uint8_t *prompt = rio_osBytes(a);
   int n = rio_osLine(prompt ? (const char *)prompt : "", prompt ? (int)a[1].u : 0, line, sizeof line);
-  if (n == -2) raise(SIGINT); /* (Ctrl+C, read as a key: what Ctrl+C does) */
+  if (n == -2) raise(SIGINT); // Ctrl+C, read as a key: do what Ctrl+C does
   a[0].i = n < 0 ? -1 : rio_osPut(a + 2, line, (size_t)n);
 }
 void rio_ffi_os_readAll(rio_Val *a) {
@@ -621,7 +638,7 @@ void rio_ffi_os_readAll(rio_Val *a) {
   a[0].i = (int32_t)n;
 }
 
-/* ------------------------------------------------------------------ files and folders */
+// ------------------------------------------------------------------ files and folders
 
 void rio_ffi_os_fileRead(rio_Val *a) {
   static char chunk[1 << 14];
@@ -652,7 +669,7 @@ static int rio_osWriteFile(rio_Val *a, const char *mode) {
 void rio_ffi_os_fileWrite(rio_Val *a) { a[0].i = rio_osWriteFile(a, "wb"); }
 void rio_ffi_os_fileAppend(rio_Val *a) { a[0].i = rio_osWriteFile(a, "ab"); }
 
-static int rio_osKind(const char *path) { /* 0 nothing, 1 a file, 2 a folder */
+static int rio_osKind(const char *path) { // 0 nothing, 1 a file, 2 a folder
   struct stat s;
   if (!path || stat(path, &s)) return 0;
   return (s.st_mode & S_IFMT) == S_IFDIR ? 2 : 1;
@@ -681,7 +698,7 @@ void rio_ffi_os_fileRename(rio_Val *a) {
 #endif
 }
 
-/* a folder's entries, sorted, folders first: "d name" and "f name" lines */
+// A folder's entries, sorted, folders first, as "d name" and "f name" lines.
 #define rio_OS_NAMES (1 << 16)
 static char rio_osNames[rio_OS_NAMES];
 static int rio_osNameAt[4096], rio_osNameCount;
@@ -689,7 +706,7 @@ static int rio_osNameOrder(const void *x, const void *y) {
   const char *a = rio_osNames + *(const int *)x, *b = rio_osNames + *(const int *)y;
   return a[0] != b[0] ? (a[0] == 'd' ? -1 : 1) : strcmp(a + 2, b + 2);
 }
-static void rio_osName(int dir, const char *name, int *used) { /* (one more, if it fits) */
+static void rio_osName(int dir, const char *name, int *used) { // one more, if it fits
   size_t n = strlen(name);
   if (!strcmp(name, ".") || !strcmp(name, "..") || rio_osNameCount == 4096 || *used + (int)n + 3 > rio_OS_NAMES) return;
   rio_osNameAt[rio_osNameCount++] = *used;
@@ -711,7 +728,8 @@ void rio_ffi_os_dir(rio_Val *a) {
   {
     WIN32_FIND_DATAA d;
     HANDLE h;
-    if (snprintf(rio_osPath2, sizeof rio_osPath2, "%s/*", path) >= (int)sizeof rio_osPath2 || /* (a path too long: none) */
+    // A path too long gives no entries.
+    if (snprintf(rio_osPath2, sizeof rio_osPath2, "%s/*", path) >= (int)sizeof rio_osPath2 ||
         (h = FindFirstFileA(rio_osPath2, &d)) == INVALID_HANDLE_VALUE) {
       a[0].i = -1;
       return;
@@ -730,13 +748,14 @@ void rio_ffi_os_dir(rio_Val *a) {
     }
     while ((ent = readdir(d))) {
       int fits = snprintf(rio_osPath2, sizeof rio_osPath2, "%s/%s", path, ent->d_name) < (int)sizeof rio_osPath2;
-      rio_osName(fits && rio_osKind(rio_osPath2) == 2, ent->d_name, &used); /* (its path too long to ask: listed, as a file) */
+      // Its path is too long to ask about, so it's listed as a file.
+      rio_osName(fits && rio_osKind(rio_osPath2) == 2, ent->d_name, &used);
     }
     closedir(d);
   }
 #endif
   qsort(rio_osNameAt, (size_t)rio_osNameCount, sizeof rio_osNameAt[0], rio_osNameOrder);
-  for (i = 0; i < rio_osNameCount; i++) { /* (as many lines as fit) */
+  for (i = 0; i < rio_osNameCount; i++) { // as many lines as fit
     const char *s = rio_osNames + rio_osNameAt[i];
     size_t n = strlen(s);
     if (!out || at + n + 1 > a[3].u) break;
@@ -771,13 +790,14 @@ void rio_ffi_os_cwdSet(rio_Val *a) {
 #endif
 }
 
-/* ------------------------------------------------------------------ other programs */
+// ------------------------------------------------------------------ other programs
 
 #define rio_OS_ARGS 256
-static char rio_osCommand[1 << 15]; /* (the arguments' text, or a command line) */
+static char rio_osCommand[1 << 15]; // the arguments' text, or a command line
 static char *rio_osArgList[rio_OS_ARGS + 1];
 
-static int rio_osExitCode(int status) { /* system's, pclose's and waitpid's status, as an exit code (-1: none) */
+// The status from system, pclose or waitpid as an exit code; -1 for none.
+static int rio_osExitCode(int status) {
 #ifdef _WIN32
   return status;
 #else
@@ -785,7 +805,7 @@ static int rio_osExitCode(int status) { /* system's, pclose's and waitpid's stat
 #endif
 }
 
-/* bytes at [at, at + n) of memory, or 0 */
+// Bytes at [at, at + n) of memory, or 0.
 static uint8_t *rio_osAt(uint32_t at, uint32_t n) {
   uint32_t size = (uint32_t)(rio_OS_MEM_SIZE);
   return at <= size && n <= size - at ? (uint8_t *)(rio_OS_MEM) + at : 0;
@@ -796,8 +816,9 @@ static uint32_t rio_osWord(const uint8_t *p) {
   return w;
 }
 
-/* a []String argument (where its elements start, how many: each a String's two words) into
-   rio_osArgList, 0-terminated (their text in rio_osCommand): how many, or 0 if they don't fit */
+// A []String argument, giving where its elements start and how many, each a String's two words,
+// into rio_osArgList, 0-terminated, with their text in rio_osCommand. Returns how many, or 0 if
+// they don't fit.
 static int rio_osArgs(const rio_Val *a) {
   uint32_t n = a[1].u, used = 0, i;
   const uint8_t *els = n <= rio_OS_ARGS ? rio_osAt(a[0].u, n * 8) : 0;
@@ -816,8 +837,8 @@ static int rio_osArgs(const rio_Val *a) {
 }
 
 #ifdef _WIN32
-/* the arguments as a Windows command line, each quoted as the C runtime reads them back (backslashes
-   doubled before a quote, and at the end of a quoted one): 0 if it doesn't fit */
+// The arguments as a Windows command line, each quoted so the C runtime reads it back the same:
+// backslashes are doubled before a quote and at the end of a quoted argument. 0 if it doesn't fit.
 static int rio_osCommandLine(char *out, size_t cap, char **args) {
   size_t n = 0;
   int i;
@@ -850,9 +871,9 @@ static int rio_osCommandLine(char *out, size_t cap, char **args) {
 }
 #endif
 
-/* args run (args[0] the program, found on the PATH), waited for, its standard output into out when
-   capture (and its standard error, when errorsToo): its exit code, or -1 if it couldn't run; *wrote how
-   much it wrote */
+// Runs args, with args[0] the program, found on the PATH, and waits for it. Its standard output
+// goes into out when capture is set, and its standard error too when errorsToo is. Returns its exit
+// code, or -1 if it couldn't run; *wrote says how much it wrote.
 static int rio_osSpawn(char **args, uint8_t *out, uint32_t cap, int capture, int errorsToo, int32_t *wrote) {
   static char chunk[1 << 14];
   size_t n = 0;
@@ -906,7 +927,7 @@ static int rio_osSpawn(char **args, uint8_t *out, uint32_t cap, int capture, int
     ssize_t got;
     pid_t pid;
     if (capture && pipe(pipeOut)) return -1;
-    if (pipe(failed)) { /* (written to only if exec fails: closed on exec) */
+    if (pipe(failed)) { // written to only if exec fails: closed on exec
       if (capture) close(pipeOut[0]), close(pipeOut[1]);
       return -1;
     }
@@ -946,8 +967,8 @@ static int rio_osSpawn(char **args, uint8_t *out, uint32_t cap, int capture, int
 #endif
 }
 
-/* run(args, options?): options, a RunOptions (two words: where, its size), else zeros: out (a Blob: 2
-   words), errorsToo, shell */
+// run(args, options?). options is a RunOptions, two words giving where it is and its size, or
+// zeros. Its fields are out, a Blob of two words, then errorsToo and shell.
 void rio_ffi_os_run(rio_Val *a) {
   static char chunk[1 << 14];
   const uint8_t *o = a[3].u >= 16 ? rio_osAt(a[2].u, 16) : 0;
@@ -965,7 +986,7 @@ void rio_ffi_os_run(rio_Val *a) {
     a[1].i = wrote;
     return;
   }
-  fflush(stdout); /* (a command line, for the shell: args[0]) */
+  fflush(stdout); // a command line, for the shell: args[0]
   fflush(stderr);
   if (!out) {
     a[0].i = rio_osExitCode(system(rio_osArgList[0]));
@@ -999,7 +1020,7 @@ void rio_ffi_os_run(rio_Val *a) {
     a[1].i = (int32_t)total;
   }
 }
-/* ------------------------------------------------------------------ time */
+// ------------------------------------------------------------------ time
 
 void rio_ffi_os_clock(rio_Val *a) { a[0].f = (float)clock() / CLOCKS_PER_SEC; }
 void rio_ffi_os_time(rio_Val *a) { a[0].f = (float)(rio_osNow() - rio_osStarted); }

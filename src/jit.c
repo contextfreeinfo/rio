@@ -81,11 +81,11 @@ enum {
     rio_Cond_pl = 5,
   rio_Cond_hi = 8, rio_Cond_ls = 9, rio_Cond_ge = 10, rio_Cond_lt = 11, rio_Cond_gt = 12,
     rio_Cond_le = 13,
-  rio_Cond_always = -1
+  rio_Cond_always = -1,
 };
 // r0 holds the slots (mem), r1 the vm; r2, r3, r12 and lr are scratch; r4-r11 hold busy slots.
 enum {
-  rio_Reg_r0 = 0, rio_Reg_r1 = 1, rio_Reg_r2 = 2, rio_Reg_r3 = 3, rio_Reg_r12 = 12, rio_Reg_lr = 14
+  rio_Reg_r0 = 0, rio_Reg_r1 = 1, rio_Reg_r2 = 2, rio_Reg_r3 = 3, rio_Reg_r12 = 12, rio_Reg_lr = 14,
 };
 
 typedef struct {

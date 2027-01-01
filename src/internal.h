@@ -207,7 +207,7 @@ typedef enum {
 #define rio_SHORT_ENUM_MORE(o, w, k) rio_Op_s_##o,
 enum {
   rio_Op_s_before = 127, rio_SHORT_OPS(rio_SHORT_ENUM) rio_Op_s_more,
-  rio_Op_s_moreBefore = rio_Op_s_more - 1, rio_SHORT_MORE(rio_SHORT_ENUM_MORE) rio_Op_s_end
+  rio_Op_s_moreBefore = rio_Op_s_more - 1, rio_SHORT_MORE(rio_SHORT_ENUM_MORE) rio_Op_s_end,
 };
 typedef struct { uint8_t op, a, b, c; } rio_Short;
 #define rio_SHORT_BIAS rio_FRAME_BIAS
@@ -387,7 +387,7 @@ void rio_procsInUnits(rio_Vm *vm, const uint16_t (*kept)[2]);
 typedef enum {
   rio_Math1_sqrt, rio_Math1_sin, rio_Math1_cos, rio_Math1_tan, rio_Math1_asin, rio_Math1_acos,
   rio_Math1_atan, rio_Math1_exp, rio_Math1_ln, rio_Math1_floor, rio_Math1_ceil, rio_Math1_round,
-  rio_Math1_abs, rio_Math1_count
+  rio_Math1_abs, rio_Math1_count,
 } rio_Math1;
 typedef enum { rio_Math2_atan2, rio_Math2_pow, rio_Math2_fmod, rio_Math2_count } rio_Math2;
 extern float (*const rio_math1[rio_Math1_count])(float);
@@ -421,7 +421,7 @@ typedef enum {
   rio_TypeKind_param,
   // A generic type, such as Less :: (proc[T](...)), filled in where it's named, as in Less[Point].
   // elem: the type with its Ts in it. count: how many Ts. size: the first T's type.
-  rio_TypeKind_generic
+  rio_TypeKind_generic,
 } rio_TypeKind;
 
 #define rio_NO_PROC 0xFFFF
@@ -429,7 +429,7 @@ typedef enum {
 // The built-in types, first in every type table.
 typedef enum {
   rio_TypeId_void, rio_TypeId_int, rio_TypeId_float, rio_TypeId_byte, rio_TypeId_string,
-  rio_TypeId_blob, rio_TypeId_bool, rio_TypeId_builtinCount
+  rio_TypeId_blob, rio_TypeId_bool, rio_TypeId_builtinCount,
 } rio_TypeId;
 
 // Up to this many words, an array or struct lives in slots and is copied without being asked, as
@@ -504,7 +504,7 @@ int rio_setError(rio_Vm *vm, int kind, int line, int col, int len, const char *m
 // failure for the interpreter to report as it would have: kind << 24 | the native proc's number
 // << 16 | the line.
 typedef enum {
-  rio_JitFail_div = 1, rio_JitFail_index = 2, rio_JitFail_trap = 3, rio_JitFail_interrupt = 4
+  rio_JitFail_div = 1, rio_JitFail_index = 2, rio_JitFail_trap = 3, rio_JitFail_interrupt = 4,
 } rio_JitFail;
 // The most native procs in a program: rio_Op_jit's a is one byte in its short form.
 #define rio_JIT_MOST 255
