@@ -144,6 +144,11 @@ static int rio_fmtOperand(const rio_FmtTok *t) {
          t->kind == rio_Fmt_char || rio_fmtIs(t, ")") || rio_fmtIs(t, "]") || rio_fmtIs(t, "}");
 }
 
+// t, a < or > right after ( or , on its line, is a sort key's direction: xs.sort(>.a, <.b).
+static int rio_fmtSortDirection(const rio_FmtTok *prev, const rio_FmtTok *t) {
+  return (rio_fmtIs(t, "<") || rio_fmtIs(t, ">")) && (rio_fmtIs(prev, "(") || rio_fmtIs(prev, ","));
+}
+
 // t, a *, marks an export (name* :: ..., import .x*), not a product: next is what follows it (kind
 // 0 at the line's end, where a * with a gap before it is a product going on to the next line).
 static int rio_fmtExport(const rio_FmtTok *t, const rio_FmtTok *next) {
@@ -381,8 +386,8 @@ static int rio_fmtCode(
     rio_fmtPut(o, t.s, t.len);
     if (t.kind == rio_Fmt_comment) break;
     unary =
-      (rio_fmtIs(&t, "-") || rio_fmtIs(&t, "&") || rio_fmtIs(&t, "~") || rio_fmtIs(&t, "!")) &&
-      (first || !rio_fmtOperand(&prev));
+      ((rio_fmtIs(&t, "-") || rio_fmtIs(&t, "&") || rio_fmtIs(&t, "~") || rio_fmtIs(&t, "!")) &&
+        (first || !rio_fmtOperand(&prev))) || (!first && rio_fmtSortDirection(&prev, &t));
     if (t.kind == rio_Fmt_op && t.len == 1 && strchr("([{", *t.s)) brackets++;
     if (t.kind == rio_Fmt_op && t.len == 1 && strchr(")]}", *t.s)) brackets--;
     prev = t;
@@ -568,6 +573,7 @@ static void rio_fmtLayPut(
   lay->unary = (rio_fmtIs(t, "-") || rio_fmtIs(t, "&") || rio_fmtIs(t, "~") || rio_fmtIs(t, "!")) &&
              // First on a line: as rio_fmtCode has it.
              (brk >= 0 || lay->atStart || !rio_fmtOperand(&lay->prev));
+  if (brk < 0 && !lay->atStart && rio_fmtSortDirection(&lay->prev, t)) lay->unary = 1;
   lay->prev = *t;
   lay->atStart = 0;
   lay->force = t->kind == rio_Fmt_comment || t->open;

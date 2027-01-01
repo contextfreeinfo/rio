@@ -8,7 +8,7 @@
 
 #define core_HOST_PROCS(X)
 
-#define core_HASH 0x9e90c0b7u /* (rio_hashText of the source) */
+#define core_HASH 0x66a910efu /* (rio_hashText of the source) */
 #define core_SOURCE \
   "# core.rio: the builtins, module core, declared (docs/spec/builtins.md says what they do). Programs\n" \
   "# don't import it: the builtins are always there, and as core.name too. It's what they are, written in Rio, and tests/host.c compiles\n" \
@@ -177,6 +177,13 @@
   "#   offsetOf*[S: struct] :: host proc(s: S, path) -> Int   # offsetOf(S, .a.b): the byte where the\n" \
   "#                                                     # field starts (a bitfield's: its lowest bit's)\n" \
   "#   bitOffsetOf*[S: struct] :: host proc(s: S, path) -> Int   # the same, in bits\n" \
+  "#   ([]T).sort*[T: Orderable] :: host proc(keys: ..path)   # in place, stable; also on [N]T; not\n" \
+  "#                                                     # String. A key is a path into the items,\n" \
+  "#                                                     # .a.b[1], > first for descending; none: the\n" \
+  "#                                                     # items themselves (Ints, Floats, Strings,\n" \
+  "#                                                     # Blobs, enums, a Blob's bytes)\n" \
+  "#   ([]T).argSort*[T: Orderable] :: host proc(indices: []Int, keys: ..path)   # indices get the\n" \
+  "#                                                     # items' stable sorted order; they stay put\n" \
   "#   E.fromInt*[E: enum] :: host proc(n: Int) -> E    # a runtime error if n isn't one of E's values\n" \
   "#   E.has*[E: enum] :: host proc(n: Int) -> Bool\n" \
   "#   (E).toInt*[E: enum] :: host proc() -> Int\n"

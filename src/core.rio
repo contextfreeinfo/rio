@@ -165,6 +165,13 @@ Blob.setInt* :: host proc(at: Int, bits: Int, value: Int)   # its low bits
 #   offsetOf*[S: struct] :: host proc(s: S, path) -> Int   # offsetOf(S, .a.b): the byte where the
 #                                                     # field starts (a bitfield's: its lowest bit's)
 #   bitOffsetOf*[S: struct] :: host proc(s: S, path) -> Int   # the same, in bits
+#   ([]T).sort*[T: Orderable] :: host proc(keys: ..path)   # in place, stable; also on [N]T; not
+#                                                     # String. A key is a path into the items,
+#                                                     # .a.b[1], > first for descending; none: the
+#                                                     # items themselves (Ints, Floats, Strings,
+#                                                     # Blobs, enums, a Blob's bytes)
+#   ([]T).argSort*[T: Orderable] :: host proc(indices: []Int, keys: ..path)   # indices get the
+#                                                     # items' stable sorted order; they stay put
 #   E.fromInt*[E: enum] :: host proc(n: Int) -> E    # a runtime error if n isn't one of E's values
 #   E.has*[E: enum] :: host proc(n: Int) -> Bool
 #   (E).toInt*[E: enum] :: host proc() -> Int

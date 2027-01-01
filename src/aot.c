@@ -340,6 +340,16 @@ static void rio_instruction(rio_Aot *a, int pc) {
     rio_print(a, "}\n");
     break;
   }
+  // A constant descriptor, by its address (constants are the first words of memory).
+  case rio_Op_sort: {
+    rio_print(
+      a, "if (rio_sort(rio_M, %s, %s, %s, %s, %d, (const uint32_t *)(void *)(rio_M + %du))) "
+        "rio_RT_ERROR(\"" rio_MSG_ARG_SORT "\");\n",
+      rio_V(slotA, 'u'), rio_V(slotA + 1, 'u'), rio_V(slotB, 'u'), rio_V(slotB + 1, 'u'), in->x,
+      slotC * 4
+    );
+    break;
+  }
   case rio_Op_iabs: {
     rio_print(
       a, "%s = %s < 0 ? 0u - %s : %s;\n", rio_V(slotA, 'u'), rio_V(slotB, 'i'), rio_V(slotB, 'u'),
@@ -946,6 +956,8 @@ static const char *const rio_prelude =
   rio_PRINT_STRING(rio_PRINT_KINDS) "\n" rio_PRINTER(rio_PRINT_TEXT) "\n"
   // Random's numbers (random.h): the same code the VM compiles.
   rio_RANDOM(rio_RANDOM_TEXT) "\n"
+  // Sorting (sort.h): the same code the VM compiles.
+  rio_SORT(rio_SORT_TEXT) "\n"
   "static inline void rio_logValue(int sp, uint32_t d, uint32_t w0, uint32_t w1, uint32_t w2) {\n"
   "  rio_Out o; if (sp && rio_logLen < 256) rio_logBuf[rio_logLen++] = ' ';\n"
   "  o.out = (uint8_t *)rio_logBuf; o.len = (uint32_t)rio_logLen; o.cap = 256; o.capped = 1; "

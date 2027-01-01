@@ -880,11 +880,13 @@ static void rio_cplMembers(rio_Cpl *cpl, rio_CplIs r) {
     len = 0, swap = 3, builder = 5, text = 12, bytes = 15, toInt = 20, toFloat = 22, toBool = 24,
     asString = 26,
   };
+  static const char *const sorts[] = {"sort", "argSort", 0};
   rio_Type *ty;
   int kind, elem, j, isBuilder, isSeq, list[4] = {-1, -1, -1, -1};
   if (r.is == rio_Is_slice) { // a []T the tables don't have
     rio_cplNames(cpl, lists + len, rio_Item_method, "built in");
     rio_cplNames(cpl, lists + swap, rio_Item_method, "built in");
+    rio_cplNames(cpl, sorts, rio_Item_method, "built in");
     if (r.type == rio_TypeId_byte) rio_cplNames(cpl, lists + bytes, rio_Item_method, "built in");
     return;
   }
@@ -920,6 +922,9 @@ static void rio_cplMembers(rio_Cpl *cpl, rio_CplIs r) {
   if (isSeq) {
     rio_cplNames(cpl, lists + len, rio_Item_method, "built in");
     rio_cplNames(cpl, lists + swap, rio_Item_method, "built in");
+  }
+  if ((kind == rio_TypeKind_array || kind == rio_TypeKind_slice) && r.type != rio_TypeId_string) {
+    rio_cplNames(cpl, sorts, rio_Item_method, "built in");
   }
   if (isBuilder) rio_cplNames(cpl, lists + builder, rio_Item_method, "built in");
   if (isSeq && elem == rio_TypeId_byte) { // bytes: Blob, String, Blob[N], Blob[..N]

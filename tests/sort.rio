@@ -1,0 +1,270 @@
+# Sorting (sort.h, docs/spec/builtins.md#sorting): xs.sort() and xs.argSort(indices), with keys and
+# without, checked for what a stable sort must give: a permutation, in order by its keys, and the
+# items that tie in the order they came (each item's id is where it started). 0 to 40 items, and up
+# to 2000: random among few values and among many, mostly sorted, backwards. Every kind of key, up
+# and down, nested fields and constant indices; argSort leaving the items where they are; plain
+# Ints against an insertion sort; a native proc sorting. Run by the VM and as C (rio -c). Logs
+# "sorting came through"
+fails := 0
+check :: proc(ok: Bool, what: String)
+  if not ok
+    log("FAIL:", what)
+    fails += 1
+  end
+end
+
+Color :: enum
+  red, green, blue
+end
+Item :: struct
+  a: Int
+  f: Float
+  s: String
+  c: Color
+  lo: Int[5]
+  neg: Int[-5]
+  pos: [3]Int
+  id: Int
+end
+Keys :: enum
+  a, aDownS, f, s, c, lo, negDown, pos2, cDownPos0
+end
+
+MOST :: 2000
+items: [MOST]Item
+order: [MOST]Int
+seen: [MOST]Bool
+words := [_]String{"pear", "apple", "apples", "", "Zebra", "z", "é", "app"}
+r := Random.seeded(2027)
+
+# n items: shape 0 random among 4 values, 1 among many (some Floats NaN), 2 mostly sorted, 3 backwards
+fill :: proc(n, shape: Int)
+  for i in 0..<n
+    v := n - i / 2
+    if shape == 0 do v = r.within(0..<4)
+    if shape == 1 do v = r.within(-1000000..=1000000)
+    if shape == 2
+      v = i
+      if r.chance(0.1) do v = r.within(0..<n + 1)
+    end
+    items[i] = {
+      a = v, f = v.toFloat() * 0.5, s = words[(v % 8 + 8) % 8], c = Color.fromInt((v % 3 + 3) % 3),
+      lo = v, neg = v, pos = {v % 5, -v, v % 7}, id = i,
+    }
+    if shape == 1 and v % 5 == 0 do items[i].f = nan
+  end
+end
+
+order3 :: proc(less, more: Bool) -> Int
+  if less do return -1
+  if more do return 1
+  return 0
+end
+# Floats as the sort has them: NaN after every number.
+orderFloat :: proc(x, y: Float) -> Int
+  if x != x or y != y do return order3(x == x, y == y)
+  return order3(x < y, x > y)
+end
+
+# How items i and j compare by key set k: -1, 0 or 1.
+compare :: proc(i, j: Int, k: Keys) -> Int
+  x := &items[i]
+  y := &items[j]
+  switch k
+  case .a
+    return order3(x.a < y.a, x.a > y.a)
+  case .aDownS
+    if x.a != y.a do return order3(x.a > y.a, x.a < y.a)
+    return order3(x.s < y.s, x.s > y.s)
+  case .f
+    return orderFloat(x.f, y.f)
+  case .s
+    return order3(x.s < y.s, x.s > y.s)
+  case .c
+    return order3(x.c < y.c, x.c > y.c)
+  case .lo
+    return order3(x.lo < y.lo, x.lo > y.lo)
+  case .negDown
+    return order3(x.neg > y.neg, x.neg < y.neg)
+  case .pos2
+    return order3(x.pos[2] < y.pos[2], x.pos[2] > y.pos[2])
+  case .cDownPos0
+    if x.c != y.c do return order3(x.c > y.c, x.c < y.c)
+    return order3(x.pos[0] < y.pos[0], x.pos[0] > y.pos[0])
+  end
+  return 0
+end
+
+sortBy :: proc(xs: []Item, k: Keys)
+  switch k
+  case .a
+    xs.sort(.a)
+  case .aDownS
+    xs.sort(>.a, .s)
+  case .f
+    xs.sort(.f)
+  case .s
+    xs.sort(<.s)
+  case .c
+    xs.sort(.c)
+  case .lo
+    xs.sort(.lo)
+  case .negDown
+    xs.sort(>.neg)
+  case .pos2
+    xs.sort(.pos[2])
+  case .cDownPos0
+    xs.sort(>.c, .pos[0])
+  end
+end
+
+argSortBy :: proc(xs: []Item, into: []Int, k: Keys)
+  switch k
+  case .a
+    xs.argSort(into, .a)
+  case .aDownS
+    xs.argSort(into, >.a, .s)
+  case .f
+    xs.argSort(into, .f)
+  case .s
+    xs.argSort(into, .s)
+  case .c
+    xs.argSort(into, .c)
+  case .lo
+    xs.argSort(into, .lo)
+  case .negDown
+    xs.argSort(into, >.neg)
+  case .pos2
+    xs.argSort(into, .pos[2])
+  case .cDownPos0
+    xs.argSort(into, >.c, .pos[0])
+  end
+end
+
+# Sorted, stable, a permutation: the items (by their ids) or, for argSort, the indices, the items
+# unmoved.
+sorted :: proc(n: Int, k: Keys, indexed: Bool) -> Bool
+  for i in 0..<n do seen[i] = false
+  for i in 0..<n
+    p := i
+    if indexed do p = order[i]
+    if p < 0 or p >= n do return false
+    at := p
+    if not indexed do at = items[i].id
+    if at < 0 or at >= n or seen[at] do return false
+    seen[at] = true
+    if indexed and items[i].id != i do return false
+    if i > 0
+      q := i - 1
+      if indexed do q = order[i - 1]
+      c := compare(q, p, k)
+      if c > 0 or (c == 0 and items[q].id >= items[p].id) do return false
+    end
+  end
+  return true
+end
+
+sizes := [_]Int{
+  0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 20, 24, 31, 32, 33, 40, 63, 64, 65, 100,
+  127, 128, 129, 257, 500, 1000, 1999, 2000,
+}
+for n in sizes
+  for shape in 0..<4
+    for k in 0..<9
+      key := Keys.fromInt(k)
+      fill(n, shape)
+      sortBy(items[..<n], key)
+      check(sorted(n, key, false), "sort")
+      if not sorted(n, key, false) do log("  n", n, "shape", shape, "key", key)
+      fill(n, shape)
+      for i in 0..<n do order[i] = -7
+      argSortBy(items[..<n], order[..<n], key)
+      check(sorted(n, key, true), "argSort")
+      if not sorted(n, key, true) do log("  n", n, "shape", shape, "key", key)
+    end
+  end
+end
+
+# Without keys: Ints against an insertion sort, Floats, Strings, a Blob's bytes, enums, argSort.
+ints: [MOST]Int
+want: [MOST]Int
+for n in sizes
+  for i in 0..<n
+    ints[i] = r.within(-50..=50)
+    if n > 500 do ints[i] = r.next()
+    want[i] = ints[i]
+  end
+  for i in 1..<n
+    j := i
+    for j > 0 and want[j - 1] > want[j]
+      want.swap(j - 1, j)
+      j -= 1
+    end
+  end
+  ints[..<n].sort()
+  same := true
+  for i in 0..<n
+    if ints[i] != want[i] do same = false
+  end
+  check(same, "Ints: as an insertion sort has them")
+end
+floats := [_]Float{2.5, nan, -1, 0, inf, -inf, 2.5, -0.5}
+floats.sort()
+check(floats[0] == -inf and floats[1] == -1 and floats[2] == -0.5 and floats[3] == 0, "Floats")
+check(floats[4] == 2.5 and floats[5] == 2.5 and floats[6] == inf and floats[7] != floats[7], "NaN last")
+names := [_]String{"pear", "apple", "apples", "Zebra", "", "app", "é", "z"}
+names.sort()
+check(names[0] == "" and names[1] == "Zebra" and names[2] == "app" and names[3] == "apple", "Strings")
+check(names[4] == "apples" and names[5] == "pear" and names[6] == "z" and names[7] == "é", "bytewise")
+bytes: Blob[6]
+for i in 0..<6 do bytes[i] = 200 - i * 37
+bytes.sort()
+check(bytes[0] == 15 and bytes[1] == 52 and bytes[3] == 126 and bytes[5] == 200, "a Blob's bytes")
+b1: Blob[2]
+b2: Blob[3]
+b3: Blob[2]
+b1[0] = 5
+b2[0] = 5
+b3[0] = 1
+blobs := [_]Blob{b1[], b2[], b3[]}
+blobs.sort()
+check(blobs[0].len() == 2 and blobs[0][0] == 1 and blobs[1].len() == 2 and blobs[2].len() == 3, "Blobs")
+colors := [_]Color{.blue, .red, .green, .red}
+colors.sort()
+check(colors[0] == .red and colors[1] == .red and colors[2] == .green and colors[3] == .blue, "enums")
+ties := [_]Int{3, 1, 3, 1, 2}
+at: [5]Int
+ties.argSort(at[])
+check(at[0] == 1 and at[1] == 3 and at[2] == 4 and at[3] == 0 and at[4] == 2, "argSort: ties by index")
+check(ties[0] == 3 and ties[4] == 2, "argSort: the items stay")
+ints[..<0].sort()
+ints[..<0].argSort(order[..<0])
+
+# Nested fields and constant indices, and offsetOf through them.
+Cell :: struct
+  pos: [2]Int
+  tag: Item
+end
+cells: [3]Cell
+cells[0].tag.pos[1] = 9
+cells[1].tag.pos[1] = -4
+cells[2].tag.pos[1] = 0
+cells.sort(.tag.pos[1])
+check(cells[0].tag.pos[1] == -4 and cells[2].tag.pos[1] == 9, "a nested field's element")
+check(offsetOf(Cell, .tag.pos[1]) == 8 + offsetOf(Item, .pos) + 4, "offsetOf through an index")
+check(bitOffsetOf(Item, .neg) == offsetOf(Item, .lo) * 8 + 5, "bitOffsetOf a bitfield")
+grid: [4][3]Int
+for i in 0..<4 do grid[i] = {i % 2, 10 - i, i}
+grid.sort([0], >[1])
+check(grid[0][2] == 0 and grid[1][2] == 2 and grid[2][2] == 1 and grid[3][2] == 3, "arrays: [0], then [1] down")
+
+# In a native proc: native code on the board, through C.
+nativeSorts :: native proc(xs, into: []Int)
+  xs.argSort(into)
+  xs.sort()
+end
+some := [_]Int{4, -2, 9, 4, 0}
+into: [5]Int
+nativeSorts(some[], into[])
+check(some[0] == -2 and some[4] == 9 and into[0] == 1 and into[4] == 2, "a native proc")
+if fails == 0 do log("sorting came through")

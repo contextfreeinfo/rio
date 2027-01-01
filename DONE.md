@@ -291,6 +291,11 @@ newest first within each group. What's still open is in the roadmap; ideas turne
 
 ## Done recently
 
+- **Built-in sorting** (2027-01-01): `xs.sort(keys)` and `xs.argSort(indices, keys)` on arrays and
+  slices, stable and in place, no memory beyond the items: WikiSort without a cache, in C once
+  (sort.h) for the VM, C output and native procs, driven by a key descriptor in the constants. Keys
+  are paths as `offsetOf`'s, which now take constant indices too (`.pos[1]`), `>` first for down.
+  Tests: tests/sort.rio (VM and C), errors.c, fmt.c, complete.c.
 - **A check reads the program once** (2026-12-28): when one of a check's tables fills (symbols, names,
   types, fields, procs, params, slots, nesting, expressions, modules, or the room code and strings
   share), the tables are laid out anew in the same room, the full one grown into what the others don't

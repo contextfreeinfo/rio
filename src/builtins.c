@@ -10,7 +10,7 @@ const char *const rio_builtinNames[rio_Builtin_count] = {
   "clear", "cap", "remove", "swapRemove", "pushAll", "swap", "format", "print", "pack", "unpack",
   "getInt", "setInt", "toInt", "toFloat", "toBool", "asString", "fromInt", "has", "hexBlob",
   "sizeOf", "offsetOf", "bitOffsetOf", "len", "has", "next", "within", "float", "chance", "normal",
-  "weighted", "shuffle", "mix", "seeded",
+  "weighted", "shuffle", "mix", "seeded", "sort", "argSort",
 };
 
 // The builtin in [first, last] with this name, or -1.
@@ -1438,8 +1438,107 @@ static void rio_dbgCall(rio_Vm *vm, rio_PendingOp *call) {
   rio_callResult(vm, call, v);
 }
 
+// A sort key's word in a sort descriptor (see sort.h): the key at bit offset bit in an item, of
+// this type (bits: a bitfield's width, negative for a signed one, else 0). Returns 0, or why it
+// can't be a key.
+const char *rio_sortKeyWord(rio_Vm *vm, int type, int32_t bit, int bits, uint32_t *word) {
+  rio_Type *t = rio_type(vm, type);
+  int kind = rio_SortKey_int;
+  if (type == rio_TypeId_bool) {
+    return "a Bool doesn't sort: a key is an Int, Float, String, Blob or enum";
+  }
+  if (t->kind == rio_TypeKind_struct) return "this key is a struct: give its field to sort by";
+  if (t->kind == rio_TypeKind_array) return "this key is an array: give its element to sort by";
+  if (type == rio_TypeId_float) {
+    kind = rio_SortKey_float;
+  } else if (type == rio_TypeId_string || type == rio_TypeId_blob) {
+    kind = rio_SortKey_bytes;
+  } else if (type == rio_TypeId_byte) {
+    kind = rio_SortKey_byte;
+  } else if (type != rio_TypeId_int && t->kind != rio_TypeKind_enum) {
+    return "this can't be a sort key: a key is an Int, Float, String, Blob or enum";
+  }
+  if (bit / 8 > 0xFFFF) return "this key is too far into the item (64 KB at most)";
+  if (!bits) {
+    *word = (uint32_t)bit / 8 | (uint32_t)kind << rio_SORT_KEY_KIND;
+    return 0;
+  }
+  // A bitfield: its word's byte, its first bit in that word, and its width.
+  *word = (uint32_t)(bit - bit % 32) / 8 | (uint32_t)(bit % 32) << rio_SORT_KEY_BIT_AT |
+    (uint32_t)(bits < 0 ? -bits : bits) << rio_SORT_KEY_WIDTH |
+    (uint32_t)(bits < 0 ? rio_SortKey_bits : kind) << rio_SORT_KEY_KIND;
+  return 0;
+}
+
+// xs.sort(keys) and xs.argSort(indices, keys): one sort instruction, its descriptor in the
+// constants (see sort.h). Each key was read as the call was (rio_sortKey in expr.c): a void type
+// expression whose value is the key's word. With no keys, the items are their own key.
+static void rio_sortCall(rio_Vm *vm, rio_PendingOp *call) {
+  rio_Compiler *c = vm->compiler;
+  rio_Expr *a = &c->values[call->valueBase];
+  int first = call->b == rio_Builtin_argSort ? 2 : 1, n = rio_argCount(vm, call), k, items, order,
+    elem;
+  uint32_t d[2 + rio_SORT_MOST_KEYS];
+  const char *why;
+  rio_needValue(vm, a);
+  if (a->type == rio_TypeId_string || (a->access & rio_Access_readOnly)) {
+    rio_FAIL(, "can't sort this: it's read-only");
+  }
+  elem = rio_type(vm, a->type)->elem;
+  if (rio_type(vm, elem)->kind == rio_TypeKind_param) {
+    rio_FAIL(, "can't sort a T: its type is known only while running");
+  }
+  if (first == 2) {
+    rio_Type *t;
+    if (n < 2) rio_FAIL(, "argSort takes the indices it fills: xs.argSort(indices[])");
+    rio_needValue(vm, a + 1);
+    t = rio_type(vm, a[1].type);
+    if (
+      (t->kind != rio_TypeKind_slice && t->kind != rio_TypeKind_array) ||
+      t->elem != rio_TypeId_int || (a[1].access & rio_Access_readOnly)
+    ) {
+      rio_FAIL(, "argSort's indices are a []Int it fills: xs.argSort(indices[])");
+    }
+  }
+  if (n - first > rio_SORT_MOST_KEYS) rio_FAIL(, "a sort takes 8 keys at most");
+  for (k = first; k < n; k++) {
+    if (a[k].kind != rio_ExprKind_type || a[k].type != rio_TypeId_void) {
+      rio_FAIL(
+        , "a sort key is a path into the items: .field, [i] or .a.b[2]; > before one sorts it down"
+      );
+    }
+    d[2 + k - first] = (uint32_t)a[k].value;
+  }
+  if (n == first) { // the items themselves
+    int kind = rio_type(vm, elem)->kind;
+    if (kind == rio_TypeKind_struct || kind == rio_TypeKind_array) {
+      rio_FAIL(
+        , kind == rio_TypeKind_struct ?
+          "sorting structs takes keys: the fields to sort by, xs.sort(.a, .b)" :
+          "sorting arrays takes keys: the elements to sort by, xs.sort([0])"
+      );
+    }
+    why = rio_sortKeyWord(vm, elem, 0, 0, d + 2);
+    if (why) rio_FAIL(, why);
+    n++;
+  }
+  d[0] = rio_type(vm, elem)->size;
+  d[1] = (uint32_t)(n - first);
+  rio_noteChange(vm, first == 2 ? a + 1 : a); // what changes: the items, or argSort's indices
+  items = rio_toSlot2(vm, a);
+  order = first == 2 ? rio_toSlot2(vm, a + 1) : items;
+  rio_emit(vm, rio_Op_sort, items, order, rio_findConsts(vm, d, n - first + 2, 0));
+  vm->code[vm->codeLen - 1].x = (uint8_t)(first == 2);
+  c->freeSlot = call->freeAtStart;
+  rio_callResult(vm, call, rio_voidExpr());
+}
+
 void rio_finishBuiltinCall(rio_Vm *vm, rio_PendingOp *call) {
   int id = call->b;
+  if (id == rio_Builtin_sort || id == rio_Builtin_argSort) {
+    rio_sortCall(vm, call);
+    return;
+  }
   if (id >= rio_Builtin_rndNext && id <= rio_Builtin_rndSeeded) {
     rio_randomCall(vm, call);
     return;

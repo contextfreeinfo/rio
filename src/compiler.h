@@ -912,6 +912,8 @@ typedef enum {
   rio_Builtin_rndNext, rio_Builtin_rndWithin, rio_Builtin_rndFloat, rio_Builtin_rndChance,
   rio_Builtin_rndNormal, rio_Builtin_rndWeighted, rio_Builtin_rndShuffle, rio_Builtin_rndMix,
   rio_Builtin_rndSeeded,
+  // xs.sort(keys) and xs.argSort(indices, keys), on slices and arrays.
+  rio_Builtin_sort, rio_Builtin_argSort,
   rio_Builtin_count,
 } rio_Builtin;
 extern const char *const rio_builtinNames[rio_Builtin_count];
@@ -926,6 +928,8 @@ void rio_logEnumName(rio_Vm *vm, rio_Expr *e, int space);
 void rio_logArg(rio_Vm *vm, rio_PendingOp *call);
 void rio_formatArg(rio_Vm *vm, rio_PendingOp *call);
 void rio_finishBuiltinCall(rio_Vm *vm, rio_PendingOp *call);
+#define rio_SORT_MOST_KEYS 8
+const char *rio_sortKeyWord(rio_Vm *vm, int type, int32_t bit, int bits, uint32_t *word);
 
 // ------------------------------------------------------------------ decls.c
 

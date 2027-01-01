@@ -110,6 +110,18 @@ if(NOT MSVC)
 endif()
 add_test(NAME rio_random_aot COMMAND random_aot)
 set_tests_properties(rio_random_aot PROPERTIES PASS_REGULAR_EXPRESSION "random came through" FAIL_REGULAR_EXPRESSION "FAIL")
+# Sorting (sort.h): stable, by keys, argSort; in the VM and as C
+add_test(NAME rio_sort COMMAND rio ${CMAKE_SOURCE_DIR}/tests/sort.rio)
+set_tests_properties(rio_sort PROPERTIES PASS_REGULAR_EXPRESSION "sorting came through" FAIL_REGULAR_EXPRESSION "FAIL")
+add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/sort_aot.c
+  COMMAND rio -c ${CMAKE_BINARY_DIR}/sort_aot.c ${CMAKE_SOURCE_DIR}/tests/sort.rio
+  DEPENDS rio ${CMAKE_SOURCE_DIR}/tests/sort.rio)
+add_executable(sort_aot ${CMAKE_BINARY_DIR}/sort_aot.c)
+if(NOT MSVC)
+  target_link_libraries(sort_aot PRIVATE m)
+endif()
+add_test(NAME rio_sort_aot COMMAND sort_aot)
+set_tests_properties(rio_sort_aot PROPERTIES PASS_REGULAR_EXPRESSION "sorting came through" FAIL_REGULAR_EXPRESSION "FAIL")
 
 # module os (the rio command's): its procs, in the VM and as C (tests/os.rio, with a folder for files),
 # its line editor (tests/line.c), and os_host.h and os_text.h, made from os.rio and os.h, up to date

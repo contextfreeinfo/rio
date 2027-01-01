@@ -15,6 +15,8 @@ static const Case cases[] = {
   {"f( a,b )\n", "f(a, b)\n"},
   {"a [ i ] = xs [i+1]\n", "a[i] = xs[i + 1]\n"},
   {"x = a-b\ny = -1\nz = f(-x)\nw = a - -b\n", "x = a - b\ny = -1\nz = f(-x)\nw = a - -b\n"},
+  /* a sort key's direction is a prefix, the comparisons binary */
+  {"xs.sort(> .a, < .b[1])\nxs.argSort(ids[],>[0])\nok := a>b and c < d\n", "xs.sort(>.a, <.b[1])\nxs.argSort(ids[], >[0])\nok := a > b and c < d\n"},
   {"return -1\ncase -2\nfor i in -3..<3 by -1\n", "return -1\ncase -2\nfor i in -3..<3 by -1\n"},
   {"p :: proc(q: & Pos, r: &[3]Int, s: &?Int) -> ?Int\n", "p :: proc(q: &Pos, r: &[3]Int, s: &?Int) -> ?Int\n"},
   {"b := bits&~held\nc := &crew [3]\n", "b := bits & ~held\nc := &crew[3]\n"},

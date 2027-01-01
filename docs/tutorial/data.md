@@ -77,6 +77,26 @@ log(primes[3], primes[5], corners[2][1], corners[3][0])
 7 0 1 0
 ```
 
+Arrays and slices sort in place, stably. Structs sort by keys, the fields to compare in turn, with `>`
+for one that goes down; `argSort` fills indices with the order instead, and leaves the items be:
+
+```rio
+Score :: struct
+  name: String
+  points: Int
+end
+board := [_]Score{{name = "ann", points = 3}, {name = "bo", points = 8}, {name = "cy", points = 3}}
+board.sort(>.points, .name)
+ranks: [3]Int
+nums := [_]Int{30, 10, 20}
+nums.argSort(ranks[])
+log(board[0].name, board[2].name, ranks)
+```
+
+```output
+bo cy {1, 2, 0}
+```
+
 ## Changing the caller's things
 
 Parameters are copies. To let a proc change something of yours, give it a `&` parameter, and pass

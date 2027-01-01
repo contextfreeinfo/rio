@@ -115,7 +115,9 @@ Rinc's and Studio's apps, would change with it.
   - **Where to stop:** no T by value and no constraints (no traits): anything type-specific comes in
     as a proc. `log`, `print`, `format`, `pack`, `sizeOf` and the enum builtins stay comments in
     `core.rio`, since declaring them would need constraints.
-  - **Sort and find in Rio:** a small library of them, now that they can be written. Not yet.
+  - **Sort and find in Rio:** a small library of them, now that they can be written. Not yet. (Sorting
+    by keys is built in: `xs.sort(.a, >.b)`, `xs.argSort(indices)`; a sort with a comparison proc
+    would be Rio code.)
   - **No constraints, ever:** decided. Type-specific behavior comes in as procs.
 - **Faster compiling and checking:** an editor checks code as it's edited (rinc's, `rio lsp`), so
   compile time matters now: 4 ms for ~2,600 lines on a desktop, but ~600 ms of compiling on the RP2350

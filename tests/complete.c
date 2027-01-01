@@ -217,12 +217,12 @@ int main(void) {
   exact("pts.|", "len:m:built in cap:m:built in swap:m:built in push:m:built in pop:m:built in clear:m:built in remove:m:built in "
                  "swapRemove:m:built in pushAll:m:built in");
   exact("pts.p|", "push:m:built in pop:m:built in pushAll:m:built in");
-  exact("pts[1..<3].|", "len:m:built in cap:m:built in swap:m:built in");
+  exact("pts[1..<3].|", "len:m:built in cap:m:built in swap:m:built in sort:m:built in argSort:m:built in");
   exact("pts.pop().|", "x:f:Float y:f:Float len2:m:proc() -> Float");
   has("bytes.|", "len:m push:m format:m print:m pack:m getInt:m toInt:m toFloat:m asString:m !toBool:");
   exact("fixed.as|", "asString:m:built in"); /* (a Blob[N]) */
-  has("fixed.|", "len:m swap:m pack:m asString:m !toInt: !push:");
-  has("name.|","len:m swap:m pack:m toInt:m asString:m !push:");
+  has("fixed.|", "len:m swap:m sort:m argSort:m pack:m asString:m !toInt: !push:");
+  has("name.|","len:m swap:m pack:m toInt:m asString:m !push: !sort:");
   has("name[0].|", "toInt:m toFloat:m toBool:m");
   has("counts.|", "len:m toInt:m toFloat:m !push:");
   exact("r.|", "first:f:Int last:f:Int len:m:built in has:m:built in");

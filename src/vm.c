@@ -97,6 +97,8 @@ static rio_NOINLINE int rio_assertFailed(rio_Vm *vm, uint32_t messageSlot, int p
 rio_PRINTER(rio_PRINT_CODE)
 // The random number generators from random.h, used by the rnd instruction.
 rio_RANDOM(rio_RANDOM_CODE)
+// The sort from sort.h, used by the sort instruction.
+rio_SORT(rio_SORT_CODE)
 
 // Appends n bytes to the log line, dropping what doesn't fit.
 static void rio_logAppend(rio_Vm *vm, const char *s, int n) {
@@ -218,11 +220,12 @@ static rio_NOINLINE int rio_elementwise(
   return 0;
 }
 
-// Runs, for native code (jit.c), an instruction it leaves to C: logging, random numbers, most math
-// functions, and whole values in memory: copying, clearing or swapping a big one, and math on whole
-// arrays, done just as the interpreter does them. Native code passes slots counted from the start
-// of memory, and the operands are unsigned, as in the compiled form of the code (see
-// rio_codeFrames). Returns 1 if it failed (an index out of bounds or a division by zero), else 0.
+// Runs, for native code (jit.c), an instruction it leaves to C: logging, random numbers, sorting,
+// most math functions, and whole values in memory: copying, clearing or swapping a big one, and math
+// on whole arrays, done just as the interpreter does them. Native code passes slots counted from the
+// start of memory, and the operands are unsigned, as in the compiled form of the code (see
+// rio_codeFrames). Returns 1 if it failed (an index out of bounds, a division by zero, argSort's
+// indices not as many as the items), else 0.
 int rio_jitOp(rio_Val *slots, rio_Vm *vm, const rio_Instr *ip) {
   uint8_t *mem = vm->mem;
   rio_Val *a = &slots[ip->a], *b = &slots[ip->b], *c = &slots[ip->c];
@@ -239,6 +242,7 @@ int rio_jitOp(rio_Val *slots, rio_Vm *vm, const rio_Instr *ip) {
     rio_rnd(mem, ip->x, (uint32_t *)(void *)(mem + b->u), a, c);
     break;
   }
+  case rio_Op_sort: return rio_sort(mem, a->u, a[1].u, b->u, b[1].u, ip->x, &c->u);
   case rio_Op_copy: {
     memmove(mem + a->u, mem + b->u, ip->c);
     break;
@@ -329,6 +333,10 @@ static rio_NOINLINE int rio_jitFailed(rio_Vm *vm, uint32_t failure) {
   case rio_JitFail_interrupt: {
     vm->interrupted = 0;
     message = "interrupted";
+    break;
+  }
+  case rio_JitFail_sort: {
+    message = rio_MSG_ARG_SORT;
     break;
   }
   }
@@ -641,6 +649,16 @@ metered:
       mem, ip->x, (uint32_t *)(void *)(mem + slots[(int16_t)ip->b].u), &slots[(int16_t)ip->a],
       &slots[(int16_t)ip->c]
     );
+    rio_NEXT();
+  }
+  // Sorts the slice in slots a, a+1 (see sort.h); argSort: fills the []Int in slots b, b+1.
+  rio_CASE(sort) {
+    const rio_Val *items = &slots[(int16_t)ip->a], *order = &slots[(int16_t)ip->b];
+    if (
+      rio_sort(mem, items[0].u, items[1].u, order[0].u, order[1].u, ip->x, &slots[(int16_t)ip->c].u)
+    ) {
+      return rio_runtimeError(vm, rio_MSG_ARG_SORT, rio_PC);
+    }
     rio_NEXT();
   }
   rio_CASE(iabs) {

@@ -7,6 +7,7 @@
 #include "rio.h"
 #include "print.h"
 #include "random.h"
+#include "sort.h"
 // The kinds of Random, which are the rnd instruction's x (see random.h).
 rio_RANDOM_KINDS
 // The kinds of value print.h prints. A value's descriptor starts with one.
@@ -145,6 +146,9 @@ rio_PRINT_KINDS
 //   idxv                   a = the address of element c of slice b, each a bytes (bounds-checked)
 //   copyv                  c bytes from address b to address a, c a slot
 //   swapv                  swap c bytes at address a with those at address b, c a slot
+//   sort                   sort the slice in slots a, a+1 by the descriptor in constant c (see
+//                          sort.h). x 1: argSort, into the []Int in slots b, b+1; fails unless
+//                          it's as long.
 #define rio_OPS(X)                                                                                \
   X(mov) X(add) X(sub) X(mul) X(div) X(mod) X(and) X(or) X(xor) X(shl) X(shr) X(ushr)            \
   X(neg) X(bnot) X(not) X(fadd) X(fsub) X(fmul) X(fdiv) X(fneg)                                   \
@@ -161,7 +165,8 @@ rio_PRINT_KINDS
   X(each) X(fori) X(forby)                                                                        \
   X(call) X(ret) X(calli) X(getret) X(ffi) X(logi) X(logf) X(logs) X(logb) X(logn) X(logv)        \
   X(loge)                                                                                         \
-  X(fail) X(halt) X(jit) X(idxv) X(copyv) X(swapv) X(scmp) X(rnd)
+  X(fail) X(halt) X(jit) X(idxv) X(copyv) X(swapv) X(scmp) X(rnd)                                 \
+  X(sort)
 
 #define rio_OP_ENUM(o) rio_Op_##o,
 typedef enum {
@@ -320,7 +325,7 @@ static inline int rio_isWholeInMemory(int op) {
 static inline int rio_touchesMemory(int op) {
   return rio_isIndexed(op) || op == rio_Op_ldw || op == rio_Op_ldb || op == rio_Op_stw ||
     op == rio_Op_stb || op == rio_Op_ldw2 || op == rio_Op_stw2 || op == rio_Op_ffi ||
-    op == rio_Op_rnd || rio_isWholeInMemory(op);
+    op == rio_Op_rnd || op == rio_Op_sort || rio_isWholeInMemory(op);
 }
 
 // What the JIT compiles (see jit.c), and so what a native proc may hold. The compiler checks it in
@@ -505,7 +510,10 @@ int rio_setError(rio_Vm *vm, int kind, int line, int col, int len, const char *m
 // << 16 | the line.
 typedef enum {
   rio_JitFail_div = 1, rio_JitFail_index = 2, rio_JitFail_trap = 3, rio_JitFail_interrupt = 4,
+  rio_JitFail_sort = 5,
 } rio_JitFail;
+// The sort instruction's failure, argSort's, wherever it runs.
+#define rio_MSG_ARG_SORT "argSort's indices aren't as many as the items"
 // The most native procs in a program: rio_Op_jit's a is one byte in its short form.
 #define rio_JIT_MOST 255
 // The entry of native proc k, in memory. At rio_Vm's jitAt there is a word for each native proc's

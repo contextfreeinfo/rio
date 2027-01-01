@@ -29,8 +29,8 @@ typedef enum {
 // value descriptors. 11: host module sources' hashes. 12: ushr. 13: pnum. 14: idxv, copyv, swapv.
 // 15: scmp. 16: slots from each proc's frame, calls by proc number. 17: pcs in 4-byte units, short
 // instructions. 18: short forms reading constants and globals, K and G. 19: native procs' machine
-// code, jitAt to end, for one build (jitStamp).
-#define rio_IMAGE_VERSION 19
+// code, jitAt to end, for one build (jitStamp). 20: sort.
+#define rio_IMAGE_VERSION 20
 
 #define rio_IMAGE_MAGIC 0x494F4952u // "RIOI"
 

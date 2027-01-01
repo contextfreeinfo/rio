@@ -250,6 +250,47 @@ And every one that can change (not a `String`) has `xs.swap(i, j)`: elements `i`
 whatever they are (in a [generic proc](declarations.md#generic-procs) too). An `i` or `j` outside it is
 a runtime error.
 
+### Sorting
+
+Every array and slice that can change (not a `String`) sorts in place:
+
+| | |
+|---|---|
+| `xs.sort(keys)` | puts the elements in order by the keys |
+| `xs.argSort(indices, keys)` | fills `indices`, a `[]Int` as long as `xs` (else a runtime error), with the elements' places in that order; the elements stay where they are |
+
+A key is a path into an element, as `offsetOf` takes: fields, nested fields and constant indices,
+`.count`, `.pos.x`, `.pos[0]` or `[1]` (checked against the array's length when compiling), with `>`
+before it to sort that key down (`<`, up, is the default). The first key decides, the next breaks its
+ties, and so on (8 at most). A key is an `Int` (a bitfield too), `Float`, `String`, `Blob` or enum. With
+no keys the elements are their own: `Int`s, `Float`s, `String`s, `Blob`s, enums or a `Blob`'s bytes.
+Structs and arrays need keys, and `Bool`s don't sort. `Int`s and enums go by value, `Float`s by value
+with NaN after every number, and `String`s and `Blob`s by their bytes, a prefix first, as `<` has them.
+
+Both are stable: elements whose keys tie keep the order they had, so `argSort`'s indices for them
+rise. They take no memory beyond the elements and indices, and O(n log n) time: the sort is WikiSort,
+a block merge sort. Calls with paths for arguments are built in, like `offsetOf`: a proc can't take
+one.
+
+```rio
+Player :: struct
+  name: String
+  score: Int
+end
+players := [_]Player{{name = "ann", score = 7}, {name = "bo", score = 9}, {name = "cy", score = 7}}
+players.sort(>.score, .name)
+log(players[0].name, players[1].name, players[2].name)
+counts := [_]Int{4, 1, 4, 2}
+ids: [4]Int
+counts.argSort(ids[])
+log(ids, counts)
+```
+
+```output
+bo ann cy
+{1, 3, 0, 2} {4, 1, 4, 2}
+```
+
 ## Builders
 
 These change a builder `[..N]T` or a builder view `[..]T` (`Blob[..N]` and `Blob[..]` too):
@@ -452,7 +493,8 @@ b.unpack(0, &d)  # runtime error: unpacked a value its type doesn't have
 `sizeOf(T)` is how many bytes a `T` takes, which is what `pack` writes for one. It takes a value
 too, `sizeOf(x)` for `x`'s type, but not a view's, whose bytes are its elements: `s.len() *
 sizeOf(T)`. `offsetOf(S, .field)` is the byte in struct `S` where a field starts, through nested
-structs too (`offsetOf(S, .a.b)`), and `bitOffsetOf(S, .field)`, the bit, 8 to a byte. A bitfield's
+structs and constant array indices too (`offsetOf(S, .a.b)`, `offsetOf(S, .pos[1])`), and
+`bitOffsetOf(S, .field)`, the bit, 8 to a byte. A bitfield's
 `offsetOf` is the byte holding its lowest bit, and `bitOffsetOf(S, .f) % 8` is where in that byte
 it starts. Each is a constant, so it can size a `Blob` or a `::` constant, and it lets code read or
 change one field of a packed record without unpacking all of it:

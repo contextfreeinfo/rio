@@ -453,7 +453,7 @@ static int rio_slotUses(int op) {
   case rio_Op_ldw2:
   case rio_Op_stw2: return 0; // pairs: kept in memory
   }
-  if (rio_isLog(op) || rio_isWholeInMemory(op)) return 0;
+  if (rio_isLog(op) || rio_isWholeInMemory(op) || op == rio_Op_sort) return 0;
   return 7;
 }
 
@@ -816,9 +816,12 @@ static int rio_compileProc(
       rio_forgetRegs(g);
       break;
     }
-    case rio_Op_rnd: {// a Random's numbers (its state in memory, and maybe an array shuffled): in C
+    case rio_Op_rnd: // a Random's numbers (its state in memory, and maybe an array shuffled): in C
+    case rio_Op_sort: {// a sort (argSort's may fail), in C
       rio_spillRegs(g);
-      rio_callJitOp(g, code, pc, n, fixes, &fixCount, 0);
+      rio_callJitOp(
+        g, code, pc, n, fixes, &fixCount, in->op == rio_Op_sort && in->x ? rio_JitFail_sort : 0
+      );
       rio_reloadRegs(g);
       break;
     }

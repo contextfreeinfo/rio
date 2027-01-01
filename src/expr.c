@@ -572,6 +572,11 @@ static void rio_member(rio_Vm *vm) {
     method = rio_exprOf(rio_ExprKind_builtin, 0, rio_Builtin_swap); // xs.swap(i, j)
   } else if (
     (ty->kind == rio_TypeKind_slice || ty->kind == rio_TypeKind_array) &&
+    (k = rio_builtinNamed(t->text, t->len, rio_Builtin_sort, rio_Builtin_argSort)) >= 0
+  ) {
+    method = rio_exprOf(rio_ExprKind_builtin, 0, k); // xs.sort(keys), xs.argSort(indices, keys)
+  } else if (
+    (ty->kind == rio_TypeKind_slice || ty->kind == rio_TypeKind_array) &&
     ty->elem == rio_TypeId_byte &&
     (k = rio_builtinNamed(t->text, t->len, rio_Builtin_pack, rio_Builtin_setInt)) >= 0
   ) {
@@ -1187,6 +1192,14 @@ static void rio_argDone(rio_Vm *vm, rio_PendingOp *m) {
     m->b <= rio_Builtin_bitOffsetOf && m->argCount == 0 && arg->kind == rio_ExprKind_type
   ) {
     m->argCount++; // sizeOf(T), offsetOf(S, .f): a type
+    return;
+  }
+  if (
+    m->kind == rio_Pending_call && m->a == rio_ExprKind_builtin &&
+    (m->b == rio_Builtin_sort || m->b == rio_Builtin_argSort) && arg->kind == rio_ExprKind_type &&
+    arg->type == rio_TypeId_void
+  ) {
+    m->argCount++; // a sort key (rio_sortKey)
     return;
   }
   rio_needValue(vm, arg);
@@ -1999,17 +2012,42 @@ static int rio_targetType(rio_Vm *vm, const rio_ExprState *x) {
   return -1;
 }
 
-// offsetOf(S, .a.b)'s second argument: the path's bit offset in S's type (or its value's), as an
-// Int constant, and on the call (its c: the offset + 1, so the call knows it was a path).
-static int rio_fieldPath(rio_Vm *vm, int tempStart) {
+// A path, as offsetOf and sort keys take it, from the current token: fields and constant indices,
+// .a.b[2]. *type: the type it starts in, then the one it reaches; *bit: its bit offset in that
+// type, added to; *bits: a bitfield's width (negative: signed), else 0; *end: where its last token
+// ends in the source. Returns 0, or rio_Expect_failed.
+static int rio_walkPath(rio_Vm *vm, int *type, int32_t *bit, int *bits, uint32_t *end) {
   rio_Compiler *c = vm->compiler;
-  rio_PendingOp *m = rio_opTop(vm);
-  int type = c->values[m->valueBase].type;
-  int32_t bit = 0;
-  while (c->tok.kind == '.') {
-    rio_Type *ty = rio_type(vm, type);
+  while (c->tok.kind == '.' || c->tok.kind == '[') {
+    rio_Type *ty = rio_type(vm, *type);
     rio_Field *f;
     int i;
+    if (*bits) rio_FAIL_AT_TOKEN(rio_Expect_failed, "a bitfield has no fields or elements");
+    if (c->tok.kind == '[') { // [2], [N - 1], [Color.red]: a constant, checked against the length
+      rio_Expr e;
+      int elem = ty->elem;
+      if (ty->kind != rio_TypeKind_array) {
+        rio_FAIL_AT_TOKEN(rio_Expect_failed, "only an array has elements here");
+      }
+      rio_next(vm);
+      e = rio_parseExpr(vm);
+      if (rio_failed(vm)) return rio_Expect_failed;
+      if (
+        e.kind != rio_ExprKind_const || (e.type != rio_TypeId_int &&
+          rio_type(vm, e.type)->kind != rio_TypeKind_enum)
+      ) {
+        rio_FAIL(rio_Expect_failed, "an index in a path is a constant: [2], [N - 1]");
+      }
+      if (e.value < 0 || (uint32_t)e.value >= ty->count) {
+        rio_FAIL(rio_Expect_failed, "index out of bounds: past the array's length");
+      }
+      *bit += e.value * (int32_t)rio_type(vm, elem)->size * 8;
+      *type = elem;
+      *end = c->tok.at + (uint32_t)c->tok.width;
+      rio_expect(vm, ']', "']' expected");
+      if (rio_failed(vm)) return rio_Expect_failed;
+      continue;
+    }
     rio_next(vm);
     if (c->tok.kind != rio_Tok_id) rio_FAIL_AT_TOKEN(rio_Expect_failed, "expected a field's name");
     if ((i = rio_findField(vm, ty, c->tok.text, c->tok.len)) < 0) {
@@ -2020,12 +2058,54 @@ static int rio_fieldPath(rio_Vm *vm, int tempStart) {
     }
     if (rio_fieldHidden(vm, ty, i)) rio_FAIL_AT_TOKEN(rio_Expect_failed, rio_msgHiddenField);
     f = rio_field(vm, ty->firstField + i);
-    bit += (int32_t)f->offset * 8 + (f->bits ? (int32_t)f->bitAt : 0);
-    type = f->type;
+    *bit += (int32_t)f->offset * 8 + (f->bits ? (int32_t)f->bitAt : 0);
+    *bits = f->bits;
+    *type = f->type;
+    *end = c->tok.at + (uint32_t)c->tok.width;
     rio_next(vm);
   }
+  return 0;
+}
+
+// offsetOf(S, .a.b)'s second argument: the path's bit offset in S's type (or its value's), as an
+// Int constant, and on the call (its c: the offset + 1, so the call knows it was a path).
+static int rio_fieldPath(rio_Vm *vm, int tempStart) {
+  rio_Compiler *c = vm->compiler;
+  rio_PendingOp *m = rio_opTop(vm);
+  int type = c->values[m->valueBase].type, bits = 0;
+  int32_t bit = 0;
+  uint32_t end;
+  if (rio_walkPath(vm, &type, &bit, &bits, &end)) return rio_Expect_failed;
   m->c = bit + 1;
   rio_pushResult(vm, rio_exprOf(rio_ExprKind_const, rio_TypeId_int, bit), tempStart);
+  return rio_Expect_operator;
+}
+
+// A sort key, xs.sort(.a, >.b[1]): a path into the items, with < (up, as without) or > (down)
+// before it. It's a void type expression, not a value, whose value is the key's word in the sort's
+// descriptor (see rio_sortCall).
+static int rio_sortKey(rio_Vm *vm, int tempStart) {
+  rio_Compiler *c = vm->compiler;
+  rio_PendingOp *m = rio_opTop(vm);
+  int type = rio_type(vm, c->values[m->valueBase].type)->elem, bits = 0, line = c->tok.line,
+    col = c->tok.col, down = c->tok.kind == '>';
+  int32_t bit = 0;
+  uint32_t start = c->tok.at, end = start, word = 0;
+  const char *why;
+  if (c->tok.kind == '<' || c->tok.kind == '>') rio_next(vm);
+  if (rio_type(vm, type)->kind == rio_TypeKind_param) {
+    rio_FAIL_AT_TOKEN(
+      rio_Expect_failed, "can't sort a T by keys: its type is known only while running"
+    );
+  }
+  if (rio_walkPath(vm, &type, &bit, &bits, &end)) return rio_Expect_failed;
+  why = rio_sortKeyWord(vm, type, bit, bits, &word);
+  if (why) {
+    rio_failAt(vm, line, col, (int)(end - start), why);
+    return rio_Expect_failed;
+  }
+  if (down) word |= rio_SORT_KEY_DOWN;
+  rio_pushResult(vm, rio_exprOf(rio_ExprKind_type, rio_TypeId_void, (int32_t)word), tempStart);
   return rio_Expect_operator;
 }
 
@@ -2170,6 +2250,17 @@ static int rio_parseOperand(rio_Vm *vm, rio_ExprState *x) {
     m->itemLine = c->tok.line;
     m->itemCol = (uint16_t)c->tok.col;
     m->itemWidth = (uint16_t)c->tok.width;
+  }
+  // A sort's key: xs.sort(.a, >.b), xs.argSort(indices, [1]).
+  if (
+    c->opCount > x->opBase && rio_opTop(vm)->kind == rio_Pending_call &&
+    rio_opTop(vm)->a == rio_ExprKind_builtin &&
+    (rio_opTop(vm)->b == rio_Builtin_sort || rio_opTop(vm)->b == rio_Builtin_argSort) &&
+    rio_opTop(vm)->argCount >= (rio_opTop(vm)->b == rio_Builtin_argSort ? 2 : 1) &&
+    ((t == '.' && c->peek.kind == rio_Tok_id) || t == '[' ||
+      ((t == '<' || t == '>') && (c->peek.kind == '.' || c->peek.kind == '[')))
+  ) {
+    return rio_sortKey(vm, tempStart);
   }
   // sizeOf(Blob[4]): a whole type.
   if (
