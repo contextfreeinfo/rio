@@ -1,0 +1,97 @@
+import os
+
+ID_COUNT :: 1000
+LINE_MAX :: 100 # TODO Could be some log base 10 of ID_COUNT.
+
+Count :: Int
+Id :: Int
+Index :: Int
+
+counts: [ID_COUNT]Count
+
+readCounts :: proc()
+  line: Blob[LINE_MAX]
+  lines: for
+    # TODO Not just a builder?
+    lineSize := os.readLine("", line)
+    if lineSize < 0 do break lines
+    # TODO How to really tell if we overflowed???
+    # assert(lineSize < LINE_MAX)
+    # TODO f12 on toInt didn't go anywhere. also no docs.
+    # TODO What happens on fail here? How to know?
+    # TODO ctrl+. action to extract var would be nice.
+    entry := line[..<lineSize]
+    id := entry.toInt()
+    if id == nil
+      log("bad id:", entry)
+    else
+      # TODO Could index out of bounds say what index?
+      counts[id] += 1
+    end
+  end
+end
+
+Comparer :: (proc[T](a, b: &T) -> Int)
+
+partition :: proc[T](items: []T, compare: Comparer[T]) -> Index
+  # This logic comes from pseudocode at: https://en.wikipedia.org/wiki/Quicksort
+  pivot := &items[end]
+  pivotIndex := 0
+  for value, i in items[..<end]
+    # TODO If I fail to put & on an arg, the error is after the name instead of on the name. Similar poor positioning applies elsewhere.
+    comparison := compare(&value, &pivot)
+    if comparison <= 0
+      items.swap(i, pivotIndex)
+      pivotIndex += 1
+    end
+  end
+  items.swap(pivotIndex, items.len() - 1)
+  return pivotIndex
+end
+
+# TODO Either support host calling rio procs or else put a pure rio sort in core?
+# TODO If so, add arg sort also?
+sort :: proc[T](items: []T, compare: Comparer[T])
+  # Check basics.
+  len := items.len()
+  if len < 2 do return
+  # Got at least 2 things, so do more work.
+  pivotIndex := partition(items, compare)
+  # Recurse. But rio has no recursion. TODO Manual stack tracking.
+  # TODO We could try to allow fixed size recursion limits, but that ends up with harder to manage stack frame sizes. Can we label the things that we think are needed on the stack? And mutual recursion still could be tricky. I don't want to compliate the language or compiler too much.
+end
+
+IndexPair :: struct[T]
+  item: []T # Should be exactly len 1, but can't express that here. TODO Any way we make &T work here at all?
+  index: Index
+end
+
+# compareCounts :: proc[Count](a, b: &IndexPair[Count]) -> Int
+#   # TODO I get this error here: "a T can only be copied, compared with ==, taken from a []T, and passed on (its size is known only while running)"
+#   # TODO But there are no generics, since the type is known to be Count here.
+#   return a.item[0] - b.item[0]
+# end
+
+CountIndex :: IndexPair[Count]
+
+compareCounts :: callback proc(a, b: &CountIndex) -> Int
+  # This works with the type alias, though.
+  return a.item[0] - b.item[0]
+end
+
+countIndices: [ID_COUNT]CountIndex
+
+findMost :: proc(most: []Id)
+  # Fill in countIndices for argsort reasons.
+  # TODO: When there's an error before here, autocomplete here for things after the error doesn't work.
+  for countIndex, index in counts
+    countIndices[index] = {item = counts[index..=index], index}
+  end
+  sort(countIndices, compareCounts)
+end
+
+main :: proc()
+  readCounts()
+  most: [3]Id
+  findMost(most)
+end

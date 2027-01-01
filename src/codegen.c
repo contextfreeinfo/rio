@@ -1207,8 +1207,8 @@ void rio_emitElemSize(rio_Vm *vm, int elem) {
 
 // The slot holding the size of type parameter t, in its generic proc.
 int rio_typeSizeSlot(rio_Vm *vm, int t) {
-  rio_Type *ty = rio_type(vm, t);
-  return vm->compiler->procDefs[ty->elem].sizeSlots + (int)ty->count;
+  rio_Type *type = rio_type(vm, t);
+  return vm->compiler->procDefs[type->elem].sizeSlots + (int)type->count;
 }
 
 // A scalar value: the slot holding it. reuse: e's own temporary slot may be written (fusing an
