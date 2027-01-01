@@ -143,7 +143,7 @@ can't see, such as an index out of range, stop the program where they happen, wi
 ```rio
 xs: [3]Int
 i := 5
-log(xs[i])  # runtime error: index out of bounds
+log(xs[i])  # runtime error: index 5 out of bounds (length 3)
 ```
 
 Integer math wraps around instead of failing, and dividing by zero is an error.

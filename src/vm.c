@@ -60,6 +60,19 @@ static int rio_runtimeError(rio_Vm *vm, const char *message, uint32_t pc) {
   return -1;
 }
 
+// Reports an index out of bounds, with the index and the length. Kept out of the interpreter loop,
+// as rio_assertFailed is: each check only passes them on.
+static rio_NOINLINE int rio_boundsError(rio_Vm *vm, uint32_t i, uint32_t len, uint32_t pc) {
+  char text[64];
+  int n = rio_appendText(text, 0, "index ");
+  n += rio_formatInt(text + n, (int32_t)i);
+  n = rio_appendText(text, n, " out of bounds (length ");
+  n += rio_formatInt(text + n, (int32_t)len);
+  n = rio_appendText(text, n, ")");
+  text[n] = 0;
+  return rio_runtimeError(vm, text, pc);
+}
+
 // Reports a failed assert, with its message if it has one. plain: the message alone, without
 // "assertion failed". This is kept out of the interpreter loop because it is rare, and because
 // building the message there crashed LLVM 20's optimizer.
@@ -663,18 +676,14 @@ metered:
   // Indexing: slice b is two slots (address, length), indexed by c. The data word holds the
   // element size, and in its a, an offset into the element.
   rio_CASE(ldx) {
-    uint32_t i = slots[(int16_t)ip->c].u;
-    if (i >= slots[(int16_t)ip->b + 1].u) {
-      return rio_runtimeError(vm, "index out of bounds", rio_PC);
-    }
+    uint32_t i = slots[(int16_t)ip->c].u, n = slots[(int16_t)ip->b + 1].u;
+    if (i >= n) return rio_boundsError(vm, i, n, rio_PC);
     slots[(int16_t)ip->a] = rio_WORD(slots[(int16_t)ip->b].u + i * rio_dataSize(ip + 1) + ip[1].a);
     rio_NEXT_AFTER_DATA();
   }
   rio_CASE(ldxb) {
-    uint32_t i = slots[(int16_t)ip->c].u;
-    if (i >= slots[(int16_t)ip->b + 1].u) {
-      return rio_runtimeError(vm, "index out of bounds", rio_PC);
-    }
+    uint32_t i = slots[(int16_t)ip->c].u, n = slots[(int16_t)ip->b + 1].u;
+    if (i >= n) return rio_boundsError(vm, i, n, rio_PC);
     slots[(int16_t)ip->a].u = mem[slots[(int16_t)ip->b].u + i * rio_dataSize(ip + 1) + ip[1].a];
     rio_NEXT_AFTER_DATA();
   }
@@ -706,27 +715,21 @@ metered:
     rio_NEXT();
   }
   rio_CASE(stx) {
-    uint32_t i = slots[(int16_t)ip->b].u;
-    if (i >= slots[(int16_t)ip->a + 1].u) {
-      return rio_runtimeError(vm, "index out of bounds", rio_PC);
-    }
+    uint32_t i = slots[(int16_t)ip->b].u, n = slots[(int16_t)ip->a + 1].u;
+    if (i >= n) return rio_boundsError(vm, i, n, rio_PC);
     rio_WORD(slots[(int16_t)ip->a].u + i * rio_dataSize(ip + 1) + ip[1].a) = slots[(int16_t)ip->c];
     rio_NEXT_AFTER_DATA();
   }
   rio_CASE(stxb) {
-    uint32_t i = slots[(int16_t)ip->b].u;
-    if (i >= slots[(int16_t)ip->a + 1].u) {
-      return rio_runtimeError(vm, "index out of bounds", rio_PC);
-    }
+    uint32_t i = slots[(int16_t)ip->b].u, n = slots[(int16_t)ip->a + 1].u;
+    if (i >= n) return rio_boundsError(vm, i, n, rio_PC);
     mem[slots[(int16_t)ip->a].u + i * rio_dataSize(ip + 1) + ip[1].a] =
       (uint8_t)slots[(int16_t)ip->c].u;
     rio_NEXT_AFTER_DATA();
   }
   rio_CASE(idx) {
-    uint32_t i = slots[(int16_t)ip->c].u;
-    if (i >= slots[(int16_t)ip->b + 1].u) {
-      return rio_runtimeError(vm, "index out of bounds", rio_PC);
-    }
+    uint32_t i = slots[(int16_t)ip->c].u, n = slots[(int16_t)ip->b + 1].u;
+    if (i >= n) return rio_boundsError(vm, i, n, rio_PC);
     slots[(int16_t)ip->a].u = slots[(int16_t)ip->b].u + i * rio_dataSize(ip + 1);
     rio_NEXT_AFTER_DATA();
   }
@@ -749,10 +752,8 @@ metered:
     rio_NEXT();
   }
   rio_CASE(idxv) {
-    uint32_t i = slots[(int16_t)ip->c].u;
-    if (i >= slots[(int16_t)ip->b + 1].u) {
-      return rio_runtimeError(vm, "index out of bounds", rio_PC);
-    }
+    uint32_t i = slots[(int16_t)ip->c].u, n = slots[(int16_t)ip->b + 1].u;
+    if (i >= n) return rio_boundsError(vm, i, n, rio_PC);
     slots[(int16_t)ip->a].u = slots[(int16_t)ip->b].u + i * slots[(int16_t)ip->a].u;
     rio_NEXT();
   }
@@ -824,7 +825,7 @@ metered:
 #define rio_ELEM_SIZE(ip) ((ip)[1].a ? rio_MEM_SLOT((ip)[1].a).u : rio_dataSize((ip) + 1))
   rio_CASE(lidx) {
     uint32_t i = slots[(int16_t)ip->c].u;
-    if (i >= rio_BUILDER_LEN(ip->b)) return rio_runtimeError(vm, "index out of bounds", rio_PC);
+    if (i >= rio_BUILDER_LEN(ip->b)) return rio_boundsError(vm, i, rio_BUILDER_LEN(ip->b), rio_PC);
     slots[(int16_t)ip->a].u = slots[(int16_t)ip->b + 1].u + i * rio_ELEM_SIZE(ip);
     rio_NEXT_AFTER_DATA();
   }
@@ -923,7 +924,7 @@ metered:
     uint32_t data = slots[(int16_t)ip->a + 1].u, len = rio_BUILDER_LEN(ip->a),
       i = slots[(int16_t)ip->b].u,
       size = rio_ELEM_SIZE(ip);
-    if (i >= len) return rio_runtimeError(vm, "index out of bounds", rio_PC);
+    if (i >= len) return rio_boundsError(vm, i, len, rio_PC);
     memmove(mem + data + i * size, mem + data + (i + 1) * size, (len - i - 1) * size);
     rio_WORD(slots[(int16_t)ip->a].u).u = len - 1;
     rio_NEXT_AFTER_DATA();
@@ -932,7 +933,7 @@ metered:
     uint32_t data = slots[(int16_t)ip->a + 1].u, len = rio_BUILDER_LEN(ip->a),
       i = slots[(int16_t)ip->b].u,
       size = rio_ELEM_SIZE(ip);
-    if (i >= len) return rio_runtimeError(vm, "index out of bounds", rio_PC);
+    if (i >= len) return rio_boundsError(vm, i, len, rio_PC);
     if (i != --len) memmove(mem + data + i * size, mem + data + len * size, size);
     rio_WORD(slots[(int16_t)ip->a].u).u = len;
     rio_NEXT_AFTER_DATA();

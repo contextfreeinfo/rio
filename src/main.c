@@ -70,6 +70,9 @@ static void rio_printLine(void *userData, const char *s, int n) {
 #include "os/os_host.h" // os.rio: its source and sigs: rio -H src/os/os_host.h src/os/os.rio
 // os.h as text, for C output: rio tools/ctext.rio src/os/os.h src/os/os_text.h rio_osCode.
 #include "os/os_text.h"
+// core.rio, the builtins declared, as core_SOURCE: rio lsp's hover and definition for a builtin.
+// rio -H src/core_host.h src/core.rio
+#include "core_host.h"
 
 #define rio_OS_VM(name, sig)                                                                     \
   static void rio_osVm_##name(rio_Vm *vm, rio_Val *a) {                                          \
@@ -797,11 +800,11 @@ static int rio_fmtMain(int argc, char **argv) {
 
 // rio lsp: the Language Server Protocol over standard input and output (an editor runs it: VS
 // Code's extension, editors/vscode). Documents are kept whole (full sync); each change is checked
-// (rio_check: its first error, a diagnostic); completion checks the document up to the cursor's
-// line, then asks rio_complete; hover and go to definition, rio_lookupAt (with the comment lines
-// above a declaration, for hover); references and rename, rio_setReferences' check of the whole
-// program; formatting is rio_format's. Imports are found from the document's folder, as rio finds
-// them, and import os works.
+// (rio_check: its errors, diagnostics, going on after each); completion checks the document up to
+// the cursor's line, then asks rio_complete; hover and go to definition, rio_lookupAt (with the
+// comment lines above a declaration, for hover; a builtin's declaration is core.rio's); references
+// and rename, rio_setReferences' check of the whole program; formatting is rio_format's. Imports
+// are found from the document's folder, as rio finds them, and import os works.
 #define rio_LSP_DOCS 16
 #define rio_LSP_TEXT (512 << 10) // a document's most
 static struct {
@@ -1149,9 +1152,10 @@ static void rio_lspFindIncluder(int d) {
   }
 }
 
-// The errors a check found, for diagnostics (rio_lspAll: going on after each).
+// The errors a check found, for diagnostics. Every check goes on after each error, from the next
+// top-level line, so completion, hover and rename work past it too.
 #define rio_LSP_ERRORS 32
-static int rio_lspAll, rio_lspErrorCount;
+static int rio_lspErrorCount;
 static struct {
   int line, col, len;
   char file[256], msg[rio_ERROR_BUF_SIZE];
@@ -1171,6 +1175,21 @@ static void rio_lspOneError(void *userData, rio_Error e) {
   rio_lspErrorCount++;
 }
 static rio_Refs *rio_lspRefsOn; // a check's references to find: rio_lspReferences'
+
+// Is document d a host module's own file: module os's (os.rio), or one rio.json auto-imports?
+static int rio_lspIsHostModule(int d) {
+  char path[1024];
+  const char *base;
+  int i;
+  rio_lspPath(rio_lspDocs[d].uri, path, sizeof path);
+  base = strrchr(path, '/') ? strrchr(path, '/') + 1 : strrchr(path, '\\') ?
+    strrchr(path, '\\') + 1 : path;
+  if (!strcmp(base, "os.rio")) return 1;
+  for (i = 0; i < rio_lspImportCount; i++) {
+    if (rio_lspSame(path, rio_lspImports[i].path)) return 1;
+  }
+  return 0;
+}
 
 // A check of document d's first len bytes, its imports found from its folder: 0, or -1 (then
 // rio_errorInfo says why).
@@ -1221,8 +1240,12 @@ static int rio_lspCheck(int d, uint32_t len) {
     }
   }
   rio_setLoader(&rio_vm, rio_lspLoad, 0);
+  // A host module's own file, as its host builds it in (module os's os.rio, or a file rio.json
+  // auto-imports, as rinc's pc.rio): its host procs check as declared, as rio_hostHeader's do,
+  // since they're what that host has. Any other file's must be the host's, as when it runs.
+  rio_vm.hostHeader = rio_lspIsHostModule(d);
   rio_lspErrorCount = 0;
-  if (rio_lspAll) rio_setErrorFn(&rio_vm, rio_lspOneError, 0);
+  rio_setErrorFn(&rio_vm, rio_lspOneError, 0);
   rio_setReferences(&rio_vm, rio_lspRefsOn);
   return rio_check(&rio_vm, src, len, 0, 0, rio_scratch, sizeof rio_scratch);
 }
@@ -1243,9 +1266,7 @@ static void rio_lspDiagnose(int d) {
   rio_lspPutString(rio_lspDocs[d].uri, (int)strlen(rio_lspDocs[d].uri));
   rio_lspPut(",\"diagnostics\":[", -1);
   int failed, k;
-  rio_lspAll = 1;
   failed = rio_lspCheck(d, rio_lspDocs[d].len);
-  rio_lspAll = 0;
   // A check that stopped at its first error hasn't recorded it: record it now.
   if (failed && !rio_lspErrorCount) rio_lspOneError(0, rio_errorInfo(&rio_vm));
   for (k = 0; failed && k < rio_lspErrorCount; k++) { // each error, in order
@@ -1314,6 +1335,8 @@ static uint32_t rio_lspOffset(int d, int line, int character, uint32_t *lineStar
 // line), and where it's declared.
 static struct {
   int found, kind, line, textAt;
+  // A builtin's, declared in core.rio (builtin), there in a comment (inComment).
+  int builtin, inComment;
   char name[128], detail[256], file[1024];
 } rio_lspFound;
 static void rio_lspFind(
@@ -1328,6 +1351,90 @@ static void rio_lspFind(
   snprintf(rio_lspFound.name, sizeof rio_lspFound.name, "%.*s", nameLen, name);
   snprintf(rio_lspFound.detail, sizeof rio_lspFound.detail, "%.*s", detailLen, detail);
   snprintf(rio_lspFound.file, sizeof rio_lspFound.file, "%s", file ? file : "");
+}
+
+// A builtin's declaration in core.rio, for rio_lspFound (found by rio_lookupAt, with no line):
+// its line there, and what it's declared as. A method's receiver is the type written as recv (a
+// type as rio_lookupAt details it, such as Blob[..100] or [4]Int; "" not known), and the
+// declaration on that type is taken, else the first of that name. core.rio declares some only in
+// comments (#   log*[T: Printable] :: host proc...): those too, as rio_lspFound.inComment.
+static void rio_lspCoreDecl(const char *recv) {
+  const char *src = core_SOURCE, *end = src + sizeof core_SOURCE - 1, *p = src, *best = 0;
+  const char *name = rio_lspFound.name;
+  size_t n = strlen(name);
+  int line = 1, bestLine = 0, bestScore = -1;
+  // The receiver as core.rio writes it: Int, String, Blob, (Blob[..]), ([]T), ([..]T).
+  char want[64];
+  if (!strncmp(recv, "Blob[..", 7)) {
+    snprintf(want, sizeof want, "(Blob[..])");
+  } else if (!strncmp(recv, "[..", 3)) {
+    snprintf(want, sizeof want, "([..]T)");
+  } else if (recv[0] == '[') {
+    snprintf(want, sizeof want, "([]T)");
+  } else {
+    int k = 0;
+    while (k < (int)sizeof want - 1 && (rio_isAlpha(recv[k]) || rio_isDigit(recv[k]))) {
+      want[k] = recv[k];
+      k++;
+    }
+    want[k] = 0;
+  }
+  for (; p < end; line++) {
+    const char *q = p, *at, *lineEnd = p;
+    int score;
+    while (lineEnd < end && *lineEnd != '\n') lineEnd++;
+    if (*q == '#') { // declared in a comment: #   name...
+      for (q++; q < lineEnd && *q == ' '; q++) {}
+    }
+    // [Receiver.]name, then *, [T...] and ::
+    at = q;
+    if (*at == '(') {
+      while (at < lineEnd && *at != ')') at++;
+      at++;
+    } else {
+      while (at < lineEnd && (rio_isAlpha(*at) || rio_isDigit(*at))) at++;
+    }
+    if (at < lineEnd && *at == '.') {
+      at++;
+    } else {
+      at = q; // no receiver
+    }
+    if (
+      at + n < lineEnd && !memcmp(at, name, n) && !rio_isAlpha(at[n]) && !rio_isDigit(at[n]) &&
+      strstr(at + n, " :: ") && strstr(at + n, " :: ") < lineEnd
+    ) {
+      // A receiver's match: the same type, else the generic sequence's; else what comes first.
+      score = at == q ? 1 : (int)(at - q - 1) == (int)strlen(want) &&
+          !memcmp(q, want, strlen(want)) ? 3 :
+        !strcmp(want, "([..]T)") && !memcmp(q, "([]T)", 5) ? 2 : 0;
+      if (score > bestScore) {
+        bestScore = score;
+        best = q;
+        bestLine = line;
+      }
+    }
+    p = lineEnd + 1;
+  }
+  if (best) {
+    const char *decl = strstr(best, " :: ") + 4, *stop = decl;
+    while (stop < end && *stop != '\n' && *stop != '#') stop++;
+    while (stop > decl && stop[-1] == ' ') stop--;
+    snprintf(rio_lspFound.detail, sizeof rio_lspFound.detail, "%.*s", (int)(stop - decl), decl);
+    snprintf(rio_lspFound.file, sizeof rio_lspFound.file, "core.rio");
+    rio_lspFound.line = bestLine;
+    rio_lspFound.builtin = 1;
+    rio_lspFound.inComment = best > src && best[-1] != '\n';
+  }
+}
+
+// What rio_lookupAt says a name's type is (its detail), into out: the receiver of a method.
+static void rio_lspDetail(
+  void *userData, const char *name, int nameLen, int kind, const char *detail, int detailLen,
+  const char *file, int line, int textAt
+) {
+  char *out = (char *)userData;
+  (void)name, (void)nameLen, (void)kind, (void)file, (void)line, (void)textAt;
+  if (!out[0]) snprintf(out, 64, "%.*s", detailLen, detail);
 }
 
 // The name at line and character of document d, found: 1, and rio_lspFound says what it is (its
@@ -1354,6 +1461,18 @@ static int rio_lspFindAt(int d, int line, int character) {
     if (!rio_lspFound.found) {
       rio_lspCheck(d, lineStart);
       rio_lookupAt(&rio_vm, t + lineStart, end - lineStart, rio_lspFind, 0);
+    }
+    // A builtin: its declaration in core.rio, a method's by its receiver's type.
+    if (rio_lspFound.found && rio_lspFound.line <= 0 && !strcmp(rio_lspFound.detail, "built in")) {
+      char recv[64] = "";
+      uint32_t w = at;
+      while (w > lineStart && (rio_isAlpha(t[w - 1]) || rio_isDigit(t[w - 1]))) w--;
+      if (
+        w > lineStart + 1 && t[w - 1] == '.' && (rio_isAlpha(t[w - 2]) || rio_isDigit(t[w - 2]))
+      ) {
+        rio_lookupAt(&rio_vm, t + lineStart, w - 1 - lineStart, rio_lspDetail, recv);
+      }
+      rio_lspCoreDecl(recv);
     }
   }
   // A name its line declares, first on it, not compiled yet: P :: struct, x := 1.
@@ -1402,6 +1521,27 @@ static int rio_lspFindAt(int d, int line, int character) {
   return rio_lspFound.found && rio_lspFound.kind != rio_Item_keyword;
 }
 
+// A module built into rio (os, core): its text, kept as rio-lsp-name.rio in the system's temporary
+// folder for an editor to open, that file rio_lspFound's; its length.
+static long rio_lspBuiltInFile(const char *name, const char *src, size_t n, const char **text) {
+  static char buf[1 << 16];
+  const char *tmp =
+    getenv("TEMP") ? getenv("TEMP") : getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp";
+  char path[1024];
+  FILE *w;
+  snprintf(path, sizeof path, "%s/rio-lsp-%s.rio", tmp, name);
+  if (
+    (w = fopen(path, "rb")) == 0 || fread(buf, 1, sizeof buf, w) != n || memcmp(buf, src, n)
+  ) {
+    if (w) fclose(w);
+    if ((w = fopen(path, "wb")) != 0) fwrite(src, 1, n, w);
+  }
+  if (w) fclose(w);
+  snprintf(rio_lspFound.file, sizeof rio_lspFound.file, "%s", path);
+  *text = src;
+  return (long)n;
+}
+
 // The text a declaration's in: document d (no file), else its file, read; its length, or -1.
 static long rio_lspSource(int d, const char *file, const char **text) {
   static char buf[rio_LSP_TEXT];
@@ -1412,24 +1552,12 @@ static long rio_lspSource(int d, const char *file, const char **text) {
     *text = rio_lspDocs[d].text;
     return (long)rio_lspDocs[d].len;
   }
-  // os: built into rio; its text, written out for an editor to open.
+  // os and core: built into rio; their text, written out for an editor to open.
   if (!strcmp(file, "os.rio") || !strcmp(file, "os")) {
-    const char *tmp =
-      getenv("TEMP") ? getenv("TEMP") : getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp";
-    char path[1024];
-    FILE *w;
-    snprintf(path, sizeof path, "%s/rio-lsp-os.rio", tmp);
-    if (
-      (w = fopen(path, "rb")) == 0 || fread(buf, 1, sizeof buf, w) != sizeof os_SOURCE - 1 ||
-      memcmp(buf, os_SOURCE, sizeof os_SOURCE - 1)
-    ) {
-      if (w) fclose(w);
-      if ((w = fopen(path, "wb")) != 0) fwrite(os_SOURCE, 1, sizeof os_SOURCE - 1, w);
-    }
-    if (w) fclose(w);
-    snprintf(rio_lspFound.file, sizeof rio_lspFound.file, "%s", path);
-    *text = os_SOURCE;
-    return (long)(sizeof os_SOURCE - 1);
+    return rio_lspBuiltInFile("os", os_SOURCE, sizeof os_SOURCE - 1, text);
+  }
+  if (!strcmp(file, "core.rio")) {
+    return rio_lspBuiltInFile("core", core_SOURCE, sizeof core_SOURCE - 1, text);
   }
   // An auto-import's: its text, and its file, from now on.
   for (i = 0; i < rio_lspImportCount; i++) {
@@ -1497,8 +1625,10 @@ static void rio_lspHover(const char *id, int d, int line, int character) {
       (at = rio_lspLineAt(text, len, rio_lspFound.line)) >= 0
     ) {
       const char *hash = 0, *p;
-      long first = at, lineEnd = at;
+      long first = at, lineEnd = at, commentEnd;
       while (lineEnd < len && text[lineEnd] != '\n') lineEnd++;
+      // Declared in a comment (core.rio's #   log*...): past its own #, and none above.
+      if (rio_lspFound.inComment) at = (long)(strchr(text + at, '#') - text) + 1, first = at;
       for (p = text + at; p < text + lineEnd; p++) { // a comment after the code, outside a string
         if (*p == '"') {
           for (p++; p < text + lineEnd && *p != '"'; p++) {
@@ -1509,22 +1639,28 @@ static void rio_lspHover(const char *id, int d, int line, int character) {
           break;
         }
       }
-      for (;;) { // back over the comment lines above
+      // Back over the comment lines above. A builtin's: above its group, the declarations together
+      // with no line between them, as core.rio writes them.
+      for (commentEnd = at;;) {
         long s = first - 1, q;
-        if (s <= 0) break;
+        if (s <= 0 || rio_lspFound.inComment) break;
         start = s;
         while (start > 0 && text[start - 1] != '\n') start--;
         for (q = start; q < s && (text[q] == ' ' || text[q] == '\t'); q++) {}
+        if (q < s && text[q] != '#' && rio_lspFound.builtin && first == commentEnd) {
+          first = commentEnd = start; // the group's declaration before: on, above it
+          continue;
+        }
         if (q >= s || text[q] != '#') break;
         first = start;
       }
-      if (first < at || hash) n += snprintf(md + n, sizeof md - (size_t)n, "\n\n");
-      while (first < at && n < (int)sizeof md - 2) { // each comment line's words, # left off
+      if (first < commentEnd || hash) n += snprintf(md + n, sizeof md - (size_t)n, "\n\n");
+      while (first < commentEnd && n < (int)sizeof md - 2) { // each comment line's words, no #
         long s = first;
-        while (s < at && (text[s] == ' ' || text[s] == '\t')) s++;
+        while (s < commentEnd && (text[s] == ' ' || text[s] == '\t')) s++;
         s++;
-        if (s < at && text[s] == ' ') s++;
-        while (s < at && text[s] != '\n' && n < (int)sizeof md - 2) {
+        if (s < commentEnd && text[s] == ' ') s++;
+        while (s < commentEnd && text[s] != '\n' && n < (int)sizeof md - 2) {
           md[n++] = text[s++] == '\r' ? ' ' : text[s - 1];
         }
         md[n++] = ' ';
@@ -1673,6 +1809,17 @@ static void rio_lspReferences(
   if (found) rio_lspCheck(d, rio_lspDocs[d].len);
   rio_lspRefsOn = 0;
   rio_setReferences(&rio_vm, 0);
+  if (found && refs.found < 0 && newName) { // said, as VS Code shows nothing for null
+    rio_lspPut("{\"jsonrpc\":\"2.0\",\"id\":", -1);
+    rio_lspPut(id, (int)strcspn(id, ",}"));
+    rio_lspPut(
+      ",\"error\":{\"code\":-32803,\"message\":\"an error hides some of its places: fix it "
+        "first\"}}",
+      -1
+    );
+    rio_lspSend();
+    return;
+  }
   if (!found || refs.found < 0) {
     rio_lspReply(id, "null");
     return;

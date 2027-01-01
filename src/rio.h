@@ -557,6 +557,9 @@ typedef struct rio_Refs {
   rio_RefFn fn;
   void *userData;
   int found; // how many places the last check found, or -1 if it didn't end
+  // Whether an error's recovery skipped a token named as it is, or the declaration of one: then
+  // some places aren't known, and found stays -1.
+  int missed;
   // The check's own state as it reads, kept here in the host's memory so that the compiler's room
   // is as it was:
   //   pending: tokens named as the declaration is, on its line, not resolved yet; once it is

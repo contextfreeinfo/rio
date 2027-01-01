@@ -38,14 +38,38 @@ void rio_failAt(rio_Vm *vm, int line, int col, int width, const char *message) {
   rio_stopReading(vm);
 }
 
-// An error at the current token, or at the end of the expression just finished when the current
-// token is already on the next line.
-void rio_fail(rio_Vm *vm, const char *message) {
+// The value just read (see rio_Compiler's item) starts at line and col, with width the width of
+// its first token: it runs to the token before the current one, which comes after it.
+void rio_itemDone(rio_Vm *vm, int line, int col, int width) {
+  rio_Compiler *c = vm->compiler;
+  c->item.line = line;
+  c->item.col = col;
+  c->item.width = c->prevLine == line && c->prevCol + c->prevWidth > col ?
+    c->prevCol + c->prevWidth - col : width;
+  c->item.afterLine = c->tok.line;
+  c->item.afterCol = c->tok.col;
+}
+
+// An error at the current token; or, when the current token just ends a value (the line's end, a
+// comma, a closing bracket or an assignment right after it), at that value, since the error is
+// about it: a missing &, a type mismatch, an argument too many, a place that can't be assigned.
+// aboutToken: it's the token's, as a syntax error is.
+static void rio_failHere(rio_Vm *vm, const char *message, int aboutToken) {
   rio_Compiler *c = vm->compiler;
   rio_Token *t = &c->tok;
   int atPrev = t->newline || t->kind == rio_Tok_eof, n, i;
   if (c->failed) return; // only the first error counts
   c->failMessage = message;
+  if (
+    !aboutToken && c->item.line && c->item.afterLine == t->line && c->item.afterCol == t->col &&
+    (atPrev || t->kind == ',' || t->kind == ')' || t->kind == ']' || t->kind == '}' ||
+      t->kind == '=' || t->kind == rio_Tok_opAssign)
+  ) {
+    rio_setError(vm, rio_ErrorKind_compile, c->item.line, c->item.col, c->item.width, message);
+    rio_setErrorFile(vm);
+    rio_stopReading(vm);
+    return;
+  }
   if (atPrev) {
     n = rio_setError(vm, rio_ErrorKind_compile, c->prevLine, c->prevCol, c->prevWidth, message);
   } else {
@@ -62,10 +86,12 @@ void rio_fail(rio_Vm *vm, const char *message) {
   rio_stopReading(vm);
 }
 
+void rio_fail(rio_Vm *vm, const char *message) { rio_failHere(vm, message, 0); }
+
 // An error about the current token itself, even when it starts a new line.
 void rio_failAtToken(rio_Vm *vm, const char *message) {
   vm->compiler->tok.newline = 0;
-  rio_fail(vm, message);
+  rio_failHere(vm, message, 1);
 }
 
 // ------------------------------------------------------------------ tokens
@@ -648,7 +674,10 @@ void rio_next(rio_Vm *vm) {
 }
 
 void rio_expect(rio_Vm *vm, int kind, const char *message) {
-  if (vm->compiler->tok.kind != kind) rio_FAIL(, message);
+  if (vm->compiler->tok.kind != kind) {
+    rio_failHere(vm, message, 1); // the token's: what should be there isn't
+    return;
+  }
   rio_next(vm);
 }
 

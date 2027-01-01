@@ -813,6 +813,7 @@ static int rio_recover(rio_Vm *vm, int line, const char *name, int nameLen) {
   }
   c->tok = c->failTok;
   c->peek = c->failPeek;
+  if (vm->refs && name && rio_refNamed(vm, name, nameLen)) vm->refs->missed = 1;
   for (;;) {
     c->failed = 0;
     vm->errorKind = rio_ErrorKind_none;
@@ -823,6 +824,9 @@ static int rio_recover(rio_Vm *vm, int line, const char *name, int nameLen) {
       c->tok.kind != rio_Tok_else && c->tok.kind != rio_Tok_case
     ) {
       break;
+    }
+    if (vm->refs && c->tok.kind == rio_Tok_id && rio_refNamed(vm, c->tok.text, c->tok.len)) {
+      vm->refs->missed = 1; // skipped: a place it may be
     }
     rio_next(vm);
     if (rio_failed(vm)) { // a token that doesn't lex: past it, if it can be
@@ -941,6 +945,8 @@ void rio_compileAll(rio_Vm *vm) {
     vm->errorMsgAt = c->firstErrorAt[4];
     vm->errorFile = 0;
     c->failed = 1;
+    // References: all known, unless a recovery skipped some.
+    if (vm->refs && !vm->refs->missed) rio_refsEnd(vm);
   }
 }
 
@@ -3139,7 +3145,7 @@ int rio_check(
   }
   vm->checking = 1;
   vm->stopped = 0;
-  if (vm->refs) vm->refs->found = -1;
+  if (vm->refs) vm->refs->found = -1, vm->refs->missed = 0;
   r = rio_compileText(vm, src, len, read, readData, scratch, size, 0);
   // References: the last place, held, told.
   if (vm->refs && !r && !vm->stopped && vm->compiler) rio_refsEnd(vm);

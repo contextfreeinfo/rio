@@ -47,7 +47,7 @@ x = "one"  # error: type mismatch
 ```rio
 xs: [3]Int
 i := 3
-log(xs[i])  # runtime error: index out of bounds
+log(xs[i])  # runtime error: index 3 out of bounds (length 3)
 ```
 
 The messages are the reference implementation's. Another implementation needs the same errors at

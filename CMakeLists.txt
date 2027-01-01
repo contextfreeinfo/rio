@@ -86,7 +86,7 @@ set_tests_properties(rio_error_info PROPERTIES PASS_REGULAR_EXPRESSION "all [0-9
 add_test(NAME rio_cli_compile_error COMMAND rio ${CMAKE_SOURCE_DIR}/tests/bad.rio)
 set_tests_properties(rio_cli_compile_error PROPERTIES PASS_REGULAR_EXPRESSION "bad\\.rio:3:10: undefined name near 'nope'")
 add_test(NAME rio_cli_runtime_error COMMAND rio ${CMAKE_SOURCE_DIR}/tests/runtime_error.rio)
-set_tests_properties(rio_cli_runtime_error PROPERTIES PASS_REGULAR_EXPRESSION "runtime_error\\.rio:4: runtime error: index out of bounds")
+set_tests_properties(rio_cli_runtime_error PROPERTIES PASS_REGULAR_EXPRESSION "runtime_error\\.rio:4: runtime error: index 5 out of bounds \\(length 3\\)")
 
 # REPL sessions and break, through the API
 # rio fmt: its cases and random token soups (tests/fmt.c), and rio's own Rio files, already laid out its way
@@ -135,6 +135,10 @@ set_tests_properties(rio_os_header PROPERTIES DEPENDS rio_os_header_make)
 add_test(NAME rio_os_text_make COMMAND rio ${CMAKE_SOURCE_DIR}/tools/ctext.rio ${CMAKE_SOURCE_DIR}/src/os/os.h ${CMAKE_BINARY_DIR}/os_text_now.h rio_osCode)
 add_test(NAME rio_os_text COMMAND ${CMAKE_COMMAND} -E compare_files ${CMAKE_BINARY_DIR}/os_text_now.h ${CMAKE_SOURCE_DIR}/src/os/os_text.h)
 set_tests_properties(rio_os_text PROPERTIES DEPENDS rio_os_text_make)
+# core_host.h: core.rio's source, for rio lsp's hover and definition of a builtin, up to date
+add_test(NAME rio_core_header_make COMMAND rio -H ${CMAKE_BINARY_DIR}/core_host_now.h ${CMAKE_SOURCE_DIR}/src/core.rio)
+add_test(NAME rio_core_header COMMAND ${CMAKE_COMMAND} -E compare_files ${CMAKE_BINARY_DIR}/core_host_now.h ${CMAKE_SOURCE_DIR}/src/core_host.h)
+set_tests_properties(rio_core_header PROPERTIES DEPENDS rio_core_header_make)
 
 add_executable(rio_repl_test tests/repl.c)
 target_link_libraries(rio_repl_test PRIVATE riocore)
@@ -241,11 +245,11 @@ add_test(NAME rio_jit_loops COMMAND rio ${CMAKE_SOURCE_DIR}/tests/jit.rio)
 set_tests_properties(rio_jit_loops PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL"
   PASS_REGULAR_EXPRESSION "all jit tests passed[\r\n]+.*jit\\.rio:267: runtime error: division by zero")
 add_test(NAME rio_jit_bounds COMMAND rio ${CMAKE_SOURCE_DIR}/tests/jit_bounds.rio)
-set_tests_properties(rio_jit_bounds PROPERTIES PASS_REGULAR_EXPRESSION "jit_bounds\\.rio:5: runtime error: index out of bounds")
+set_tests_properties(rio_jit_bounds PROPERTIES PASS_REGULAR_EXPRESSION "jit_bounds\\.rio:5: runtime error: index 8 out of bounds \\(length 8\\)")
 add_test(NAME rio_jit_whole_fail COMMAND rio ${CMAKE_SOURCE_DIR}/tests/jit_whole_fail.rio)
 set_tests_properties(rio_jit_whole_fail PROPERTIES PASS_REGULAR_EXPRESSION "3[\r\n]+.*jit_whole_fail\\.rio:8: runtime error: division by zero")
 add_test(NAME rio_jit_whole_fail_swap COMMAND rio -D SWAP=true ${CMAKE_SOURCE_DIR}/tests/jit_whole_fail.rio)
-set_tests_properties(rio_jit_whole_fail_swap PROPERTIES PASS_REGULAR_EXPRESSION "swapped[\r\n]+.*jit_whole_fail\\.rio:12: runtime error: index out of bounds")
+set_tests_properties(rio_jit_whole_fail_swap PROPERTIES PASS_REGULAR_EXPRESSION "swapped[\r\n]+.*jit_whole_fail\\.rio:12: runtime error: index 4 out of bounds \\(length 4\\)")
 add_test(NAME rio_jit_procs COMMAND rio ${CMAKE_SOURCE_DIR}/tests/jit_procs.rio)
 set_tests_properties(rio_jit_procs PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL" PASS_REGULAR_EXPRESSION "show 3 1\\.5 true[\r\n]+all jit proc tests passed")
 
@@ -296,9 +300,9 @@ set_tests_properties(rio_unused PROPERTIES PASS_REGULAR_EXPRESSION "unused: all 
 add_test(NAME rio_unused_report COMMAND rio -m ${CMAKE_SOURCE_DIR}/tests/unused/main.rio)
 set_tests_properties(rio_unused_report PROPERTIES PASS_REGULAR_EXPRESSION "unused procs +8 dropped")
 add_test(NAME rio_unused_error_main COMMAND rio ${CMAKE_SOURCE_DIR}/tests/unused/error_main.rio)
-set_tests_properties(rio_unused_error_main PROPERTIES PASS_REGULAR_EXPRESSION "error_main\\.rio:14: runtime error: index out of bounds")
+set_tests_properties(rio_unused_error_main PROPERTIES PASS_REGULAR_EXPRESSION "error_main\\.rio:14: runtime error: index 5 out of bounds \\(length 3\\)")
 add_test(NAME rio_unused_error_module COMMAND rio ${CMAKE_SOURCE_DIR}/tests/unused/error_module.rio)
-set_tests_properties(rio_unused_error_module PROPERTIES PASS_REGULAR_EXPRESSION "tools\\.rio:44: runtime error: index out of bounds")
+set_tests_properties(rio_unused_error_module PROPERTIES PASS_REGULAR_EXPRESSION "tools\\.rio:44: runtime error: index 5 out of bounds \\(length 3\\)")
 add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/unused_aot.c
   COMMAND rio -c ${CMAKE_BINARY_DIR}/unused_aot.c ${CMAKE_SOURCE_DIR}/tests/unused/main.rio
   DEPENDS rio ${CMAKE_SOURCE_DIR}/tests/unused/main.rio ${CMAKE_SOURCE_DIR}/tests/unused/tools.rio)
@@ -310,9 +314,9 @@ add_test(NAME rio_aot_unused COMMAND unused_aot)
 set_tests_properties(rio_aot_unused PROPERTIES PASS_REGULAR_EXPRESSION "unused: all ok")
 # an error late in a line that becomes many statements still reports that line
 add_test(NAME rio_cli_native_error COMMAND rio ${CMAKE_SOURCE_DIR}/tests/native_error.rio)
-set_tests_properties(rio_cli_native_error PROPERTIES PASS_REGULAR_EXPRESSION "native_error\\.rio:5: runtime error: index out of bounds")
+set_tests_properties(rio_cli_native_error PROPERTIES PASS_REGULAR_EXPRESSION "native_error\\.rio:5: runtime error: index 4 out of bounds \\(length 4\\)")
 add_test(NAME rio_cli_runtime_error_late COMMAND rio ${CMAKE_SOURCE_DIR}/tests/runtime_error_late.rio)
-set_tests_properties(rio_cli_runtime_error_late PROPERTIES PASS_REGULAR_EXPRESSION "runtime_error_late\\.rio:6: runtime error: index out of bounds")
+set_tests_properties(rio_cli_runtime_error_late PROPERTIES PASS_REGULAR_EXPRESSION "runtime_error_late\\.rio:6: runtime error: index 5 out of bounds \\(length 3\\)")
 add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/runtime_error_late_aot.c
   COMMAND rio -c ${CMAKE_BINARY_DIR}/runtime_error_late_aot.c ${CMAKE_SOURCE_DIR}/tests/runtime_error_late.rio
   DEPENDS rio ${CMAKE_SOURCE_DIR}/tests/runtime_error_late.rio)
@@ -321,5 +325,5 @@ if(NOT MSVC)
   target_link_libraries(runtime_error_late_aot PRIVATE m)
 endif()
 add_test(NAME rio_aot_runtime_error_late COMMAND runtime_error_late_aot)
-set_tests_properties(rio_aot_runtime_error_late PROPERTIES PASS_REGULAR_EXPRESSION "^6: runtime error: index out of bounds")
-set_tests_properties(rio_aot_runtime_error PROPERTIES PASS_REGULAR_EXPRESSION "^4: runtime error: index out of bounds")
+set_tests_properties(rio_aot_runtime_error_late PROPERTIES PASS_REGULAR_EXPRESSION "^6: runtime error: index 5 out of bounds \\(length 3\\)")
+set_tests_properties(rio_aot_runtime_error PROPERTIES PASS_REGULAR_EXPRESSION "^4: runtime error: index 5 out of bounds \\(length 3\\)")

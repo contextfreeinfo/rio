@@ -432,7 +432,7 @@ static void rio_mathCall(rio_Vm *vm, rio_PendingOp *call) {
     rio_pushResult(vm, rio_voidExpr(), call->freeAtStart);
     return;
   }
-  if (n != (id >= rio_Builtin_atan2 ? 2 : 1)) rio_FAIL(, "wrong number of arguments");
+  if (n != (id >= rio_Builtin_atan2 ? 2 : 1)) rio_FAIL_AT_TOKEN(, "wrong number of arguments");
   if (id == rio_Builtin_len) {
     int k = rio_type(vm, a->type)->kind;
     if (k == rio_TypeKind_array) {
@@ -536,7 +536,7 @@ static void rio_minMaxCall(rio_Vm *vm, rio_PendingOp *call) {
   rio_Compiler *c = vm->compiler;
   rio_Expr *a = &c->values[call->valueBase];
   int t, s1, s2, d, isMax = call->b == rio_Builtin_max;
-  if (rio_argCount(vm, call) != 2) rio_FAIL(, "wrong number of arguments");
+  if (rio_argCount(vm, call) != 2) rio_FAIL_AT_TOKEN(, "wrong number of arguments");
   rio_needValue(vm, a);
   rio_needValue(vm, a + 1);
   { // on number arrays: element by element
@@ -662,7 +662,7 @@ static void rio_listCall(rio_Vm *vm, rio_PendingOp *call) {
   int id = call->b, k, elem, builder, d, s, size;
   rio_Expr *a = &c->values[call->valueBase], r = rio_voidExpr();
   if (rio_argCount(vm, call) != args[id - rio_Builtin_push]) {
-    rio_FAIL(, "wrong number of arguments");
+    rio_FAIL_AT_TOKEN(, "wrong number of arguments");
   }
   rio_needValue(vm, a);
   k = rio_type(vm, a->type)->kind;
@@ -1050,7 +1050,7 @@ static void rio_enumCall(rio_Vm *vm, rio_PendingOp *call) {
   rio_Expr *a = &c->values[call->valueBase];
   rio_Type *et = rio_type(vm, call->c);
   int s, d;
-  if (rio_argCount(vm, call) != 1) rio_FAIL(, "wrong number of arguments");
+  if (rio_argCount(vm, call) != 1) rio_FAIL_AT_TOKEN(, "wrong number of arguments");
   rio_coerce(vm, a, rio_TypeId_int);
   if (a->kind == rio_ExprKind_const) { // known now: check now
     int found = rio_enumIndex(vm, call->c, a->value) >= 0;

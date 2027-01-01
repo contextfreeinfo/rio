@@ -37,6 +37,13 @@
         "path": "./syntaxes/rio.tmLanguage.json"
       }
     ],
+    "configurationDefaults": {
+      "[rio]": {
+        "editor.tabSize": 2,
+        "editor.insertSpaces": true,
+        "editor.detectIndentation": false
+      }
+    },
     "configuration": {
       "title": "Rio",
       "properties": {

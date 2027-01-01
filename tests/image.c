@@ -91,7 +91,7 @@ int main(void) {
   check(rio_findProc(&vm, "bump") >= 0 && rio_findGlobal(&vm, "count") != 0, "exports after load", &vm);
   fn = rio_findProc(&vm, "bump"); rio_procArgs(&vm, fn)[0].i = 5;
   check(rio_call(&vm, fn) == 0 && *(int32_t *)rio_findGlobal(&vm, "count") == 5, "call with args after load", &vm);
-  check(rio_call(&vm, rio_findProc(&vm, "main")) != 0 && !strcmp(rio_error(&vm), "13: runtime error: index out of bounds"), "runtime error line", &vm);
+  check(rio_call(&vm, rio_findProc(&vm, "main")) != 0 && !strcmp(rio_error(&vm), "13: runtime error: index 5 out of bounds (length 2)"), "runtime error line", &vm);
   /* a fresh vm reloads the same image again from scratch */
   check(rio_loadImage(&vm, img, n) == 0 && rio_call(&vm, rio_findProc(&vm, "main")) == 0, "reload resets memory", &vm);
   /* ffi binding: only what the code calls must be there, as it was or with more parameters at its end */

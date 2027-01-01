@@ -106,7 +106,7 @@ compiling ends.
 ## Errors
 
 `rio_error(vm)` is a ready-to-print string: `"12:7: type mismatch"` for compile errors and
-`"40: runtime error: index out of bounds"` for runtime errors. For an editor, use the structured form:
+`"40: runtime error: index 5 out of bounds (length 3)"` for runtime errors. For an editor, use the structured form:
 
 ```c
 rio_Error e = rio_errorInfo(&vm); // after a failed rio_compile / rio_run / rio_call

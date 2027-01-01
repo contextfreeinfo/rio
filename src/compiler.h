@@ -295,6 +295,10 @@ typedef struct {
   // For a literal: where a value standing for its field starts in the source, as in {x}. For an
   // array's: 1 when its values are in order, 2 when they are named (.name = value).
   int32_t punAt;
+  // For a call, literal or bracket: where its current item (an argument, a field's value) starts,
+  // line 0 until its first token; see rio_Compiler's item.
+  int32_t itemLine;
+  uint16_t itemCol, itemWidth;
   // The value stack's height when this was pushed: a call's arguments start there.
   uint16_t valueBase;
   uint16_t freeAtStart; // the first free slot when this was pushed
@@ -403,6 +407,12 @@ typedef struct rio_Compiler {
   int textDone; // the text's end has been read
   int line, prevLine, prevCol, prevWidth;
   rio_Token tok, peek;
+  // The value just read, an argument, a field's or a whole expression (rio_itemDone): where it
+  // starts and how wide it is on that line, and the token after it. An error there about the value,
+  // not the token, goes on the value (see rio_fail).
+  struct {
+    int line, col, width, afterLine, afterCol;
+  } item;
   // Names kept through a statement (rio_keep makes copies, from a window, since its text moves
   // on). And for a value standing for its field, as in {a.x}: the last name read, and how many of
   // the tokens read weren't a path's.
@@ -639,6 +649,7 @@ static inline void rio_offsetPlace(rio_Expr *e, int32_t n) {
 static inline int rio_failed(rio_Vm *vm) { return vm->compiler->failed; }
 void rio_fail(rio_Vm *vm, const char *message);
 void rio_failAtToken(rio_Vm *vm, const char *message);
+void rio_itemDone(rio_Vm *vm, int line, int col, int width);
 void rio_failAt(rio_Vm *vm, int line, int col, int width, const char *message);
 #define rio_FAIL(result, message) \
   do {                            \

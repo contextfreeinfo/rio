@@ -292,7 +292,7 @@ log(xs[2..<1].len())  # runtime error: slice out of bounds
 
 ```rio
 xs: [3]Int
-log(xs[3])  # error: index out of bounds
+log(xs[3])  # error: index 3 out of bounds (length 3)
 ```
 
 Inside an index's brackets, `end` is the last index of what's indexed, `a.len() - 1`: `a[end]` is the

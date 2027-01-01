@@ -96,7 +96,7 @@ int main(void) {
   eval("s\n", 0, "hi\n", 0);                                       /* strings outlive the piece that made them */
   eval("names: [..4]String\nnames.push(s)\nnames.push(\"there\")\n", 0, "true\ntrue\n", 0); /* push returns a Bool, so it prints */
   eval("log(names[0], names[1])\n", 0, "hi there\n", 0);
-  eval("xs: [3]Int\nk := 5\nxs[k] = 1\n", -1, "", "3: runtime error: index out of bounds");
+  eval("xs: [3]Int\nk := 5\nxs[k] = 1\n", -1, "", "3: runtime error: index 5 out of bounds (length 3)");
   eval("k\n", 0, "5\n", 0);                                        /* runtime errors keep what already ran */
   eval("for\n  stop()\nend\n", -1, "", "runtime error: interrupted");
   eval("x\n", 0, "40\n", 0);                                       /* and the session carries on */

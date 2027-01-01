@@ -46,7 +46,7 @@ static rio_PendingOp *rio_pushOp(rio_Vm *vm, int kind, int prec, int op) {
   o->kind = (uint8_t)kind;
   o->prec = (uint8_t)prec;
   o->op = (int16_t)op;
-  o->a = o->b = o->c = o->argCount = o->punAt = 0;
+  o->a = o->b = o->c = o->argCount = o->punAt = o->itemLine = 0;
   o->fieldsSet = 0;
   o->spread = 0;
   o->valueBase = (uint16_t)c->valueCount;
@@ -650,7 +650,16 @@ static void rio_index(rio_Vm *vm, rio_Expr *o, rio_Expr *i) {
     ty->kind == rio_TypeKind_array && o->kind == rio_ExprKind_static &&
     i->kind == rio_ExprKind_const
   ) {
-    if ((uint32_t)i->value >= ty->count) rio_FAIL(, "index out of bounds");
+    if ((uint32_t)i->value >= ty->count) { // as the runtime error says it
+      char message[64];
+      int n = rio_appendText(message, 0, "index ");
+      n += rio_formatInt(message + n, i->value);
+      n = rio_appendText(message, n, " out of bounds (length ");
+      n += rio_formatInt(message + n, (int32_t)ty->count);
+      message[rio_appendText(message, n, ")")] = 0;
+      rio_fail(vm, message);
+      return;
+    }
     o->value += i->value * size;
     o->type = (uint16_t)elem;
     rio_partMarks(vm, o);
@@ -1075,6 +1084,8 @@ static void rio_argDone(rio_Vm *vm, rio_PendingOp *m) {
   rio_Compiler *c = vm->compiler;
   rio_Expr *arg = rio_valueTop(vm), e;
   rio_Param *param = 0;
+  if (m->itemLine) rio_itemDone(vm, m->itemLine, m->itemCol, m->itemWidth);
+  m->itemLine = 0; // the next one's start: its first token
   rio_isTestUsed(vm, arg, -1);
   if (
     m->kind == rio_Pending_call && m->a == rio_ExprKind_proc &&
@@ -1617,7 +1628,7 @@ static void rio_finishCall(rio_Vm *vm, rio_PendingOp *m) {
     rio_ProcDef *p = &c->procDefs[m->b];
     int resultLocal = 0, resultFrom = 0, visible = p->paramCount - p->typeParams, bound[8],
       resultType = p->resultType;
-    if (!rio_argsOk(m, visible, p->optional)) rio_FAIL(, "wrong number of arguments");
+    if (!rio_argsOk(m, visible, p->optional)) rio_FAIL_AT_TOKEN(, "wrong number of arguments");
     if (p->typeParams) {
       rio_bindCall(vm, m, bound);
       if (rio_failed(vm)) return;
@@ -1737,7 +1748,9 @@ static void rio_finishCall(rio_Vm *vm, rio_PendingOp *m) {
     // Through a proc value: the arguments go to a scratch area, the call copies them over.
     rio_Type *type = rio_type(vm, m->c);
     int words = 0, base, at = 0;
-    if (!rio_argsOk(m, type->fieldCount, (int)type->count)) rio_FAIL(, "wrong number of arguments");
+    if (!rio_argsOk(m, type->fieldCount, (int)type->count)) {
+      rio_FAIL_AT_TOKEN(, "wrong number of arguments");
+    }
     for (i = 0; i < type->fieldCount; i++) {
       rio_Field *f = rio_field(vm, type->firstField + i);
       words += f->offset || rio_byAddress(rio_type(vm, f->type)) ? 1 : rio_typeWords(vm, f->type);
@@ -1819,7 +1832,9 @@ static void rio_finishCall(rio_Vm *vm, rio_PendingOp *m) {
   } else if (m->a == rio_ExprKind_ffi) {
     // The arguments are in place; the result comes back in the first slot.
     rio_FfiDef *f = &c->ffi[m->b];
-    if (!rio_argsOk(m, f->paramCount, f->optional)) rio_FAIL(, "wrong number of arguments");
+    if (!rio_argsOk(m, f->paramCount, f->optional)) {
+      rio_FAIL_AT_TOKEN(, "wrong number of arguments");
+    }
     if (m->c < vm->ffi[m->b].argWords) { // the ones left out: zero
       c->freeSlot = (uint32_t)(m->freeAtStart + m->c);
       rio_zeroSlots(
@@ -1876,7 +1891,8 @@ static void rio_closeBracket(rio_Vm *vm, int t, int hasArg) {
   }
   if (t == ']') {
     rio_Expr i, hi;
-    if (m->kind != rio_Pending_index) rio_FAIL(, "unexpected ']'");
+    if (m->kind != rio_Pending_index) rio_FAIL_AT_TOKEN(, "unexpected ']'");
+    if (m->itemLine) rio_itemDone(vm, m->itemLine, m->itemCol, m->itemWidth); // the index
     o = c->ops[--c->opCount];
     if (o.a) {
       hi = rio_popValue(vm);
@@ -1898,7 +1914,7 @@ static void rio_closeBracket(rio_Vm *vm, int t, int hasArg) {
     return;
   }
   if (m->kind != (t == ')' ? rio_Pending_call : rio_Pending_literal)) {
-    rio_FAIL(, t == ')' ? "unexpected ')'" : "unexpected '}'");
+    rio_FAIL_AT_TOKEN(, t == ')' ? "unexpected ')'" : "unexpected '}'");
   }
   if (hasArg) rio_argDone(vm, m);
   o = c->ops[--c->opCount];
@@ -2146,6 +2162,15 @@ static int rio_parseOperand(rio_Vm *vm, rio_ExprState *x) {
   rio_Compiler *c = vm->compiler;
   int t = c->tok.kind, tempStart = (int)c->freeSlot;
   rio_Expr e;
+  // The first token of a bracket's item: where it starts.
+  if (
+    c->opCount > x->opBase && rio_opTop(vm)->kind >= rio_Pending_paren && !rio_opTop(vm)->itemLine
+  ) {
+    rio_PendingOp *m = rio_opTop(vm);
+    m->itemLine = c->tok.line;
+    m->itemCol = (uint16_t)c->tok.col;
+    m->itemWidth = (uint16_t)c->tok.width;
+  }
   // sizeOf(Blob[4]): a whole type.
   if (
     t == rio_Tok_id && c->opCount > x->opBase && rio_opTop(vm)->kind == rio_Pending_call &&
@@ -2418,7 +2443,7 @@ static int rio_separator(rio_Vm *vm, rio_ExprState *x, int t) {
   m = rio_opTop(vm);
   if (t == ',') {
     if (m->kind != rio_Pending_call && m->kind != rio_Pending_literal) {
-      rio_FAIL(rio_Expect_failed, "unexpected ','");
+      rio_FAIL_AT_TOKEN(rio_Expect_failed, "unexpected ','");
     }
     rio_argDone(vm, m);
     rio_next(vm);
@@ -2631,7 +2656,7 @@ static int rio_parseOperator(rio_Vm *vm, rio_ExprState *x) {
 rio_Expr rio_parseExpr(rio_Vm *vm) {
   rio_Compiler *c = vm->compiler;
   rio_ExprState x;
-  int expect = rio_Expect_operand;
+  int expect = rio_Expect_operand, line = c->tok.line, col = c->tok.col, width = c->tok.width;
   x.opBase = c->opCount;
   x.valueBase = c->valueCount;
   x.depth = 0;
@@ -2648,6 +2673,7 @@ rio_Expr rio_parseExpr(rio_Vm *vm) {
     rio_reduceOne(vm);
   }
   if (c->valueCount != x.valueBase + 1) rio_FAIL(rio_voidExpr(), "bad expression");
+  rio_itemDone(vm, line, col, width);
   return rio_popValue(vm);
 }
 

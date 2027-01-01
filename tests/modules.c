@@ -105,7 +105,7 @@ int main(void) {
   t("import .me\n", 0, rio_ErrorKind_compile, "me.rio", 2, "import cycle");                 /* importing yourself */
   t("import .r1\n", 0, rio_ErrorKind_compile, "r3.rio", 2, "import cycle");                 /* a longer loop */
   t("import .err\n", 0, rio_ErrorKind_compile, "err.rio", 2, "undefined name");
-  t("x := 1\nimport .rt\nlog(rt.boom(5))\n", 0, rio_ErrorKind_runtime, "rt.rio", 3, "index out of bounds");
+  t("x := 1\nimport .rt\nlog(rt.boom(5))\n", 0, rio_ErrorKind_runtime, "rt.rio", 3, "index 5 out of bounds (length 2)");
   t("import pkg*\n", 0, rio_ErrorKind_compile, 0, 1, "only your own submodules can be published");
   /* packages: only what the root publishes is reachable from outside */
   t("import lib.pub\nlog(pub.x)\n", "1\n", rio_ErrorKind_none, 0, 0, 0);
@@ -123,7 +123,7 @@ int main(void) {
   t("include \"part\"\n", 0, rio_ErrorKind_compile, 0, 1, "include paths name a .rio file");
   t("include \"nope.rio\"\n", 0, rio_ErrorKind_compile, 0, 1, "file not found: nope.rio");
   t("include \"bad.rio\"\n", 0, rio_ErrorKind_compile, "bad.rio", 2, "undefined name");
-  t("include \"rtpart.rio\"\nlog(get(9))\n", 0, rio_ErrorKind_runtime, "rtpart.rio", 3, "index out of bounds");
+  t("include \"rtpart.rio\"\nlog(get(9))\n", 0, rio_ErrorKind_runtime, "rtpart.rio", 3, "index 9 out of bounds (length 2)");
   t("f :: proc()\n  include \"part.rio\"\nend\n", 0, rio_ErrorKind_compile, 0, 2, "includes must be at the top level");
   /* bad include paths: one spelling per file, always inside this file's directory */
   t("include \"/part.rio\"\n", 0, rio_ErrorKind_compile, 0, 1, "stay inside this file's directory");

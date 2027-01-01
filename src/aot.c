@@ -362,7 +362,7 @@ static void rio_instruction(rio_Aot *a, int pc) {
   case rio_Op_ldx:
   case rio_Op_ldxb: {
     rio_print(
-      a, "{ uint32_t i_ = %s; if (i_ >= %s) rio_RT_ERROR(\"index out of bounds\"); ",
+      a, "{ uint32_t i_ = %s, n_ = %s; if (i_ >= n_) rio_RT_BOUNDS(i_, n_); ",
       rio_V(slotC, 'u'), rio_V(slotB + 1, 'u')
     );
     if (in->op == rio_Op_ldx) {
@@ -411,7 +411,7 @@ static void rio_instruction(rio_Aot *a, int pc) {
   case rio_Op_stx:
   case rio_Op_stxb: {
     rio_print(
-      a, "{ uint32_t i_ = %s; if (i_ >= %s) rio_RT_ERROR(\"index out of bounds\"); ",
+      a, "{ uint32_t i_ = %s, n_ = %s; if (i_ >= n_) rio_RT_BOUNDS(i_, n_); ",
       rio_V(slotB, 'u'), rio_V(slotA + 1, 'u')
     );
     if (in->op == rio_Op_stx) {
@@ -429,7 +429,7 @@ static void rio_instruction(rio_Aot *a, int pc) {
   }
   case rio_Op_idx: {
     rio_print(
-      a, "{ uint32_t i_ = %s; if (i_ >= %s) rio_RT_ERROR(\"index out of bounds\"); "
+      a, "{ uint32_t i_ = %s, n_ = %s; if (i_ >= n_) rio_RT_BOUNDS(i_, n_); "
         "%s = %s + i_ * %uu; }\n",
       rio_V(slotC, 'u'), rio_V(slotB + 1, 'u'), rio_V(slotA, 'u'), rio_V(slotB, 'u'),
       rio_dataSize(data)
@@ -496,7 +496,7 @@ static void rio_instruction(rio_Aot *a, int pc) {
   }
   case rio_Op_idxv: {
     rio_print(
-      a, "{ uint32_t i_ = %s; if (i_ >= %s) rio_RT_ERROR(\"index out of bounds\"); "
+      a, "{ uint32_t i_ = %s, n_ = %s; if (i_ >= n_) rio_RT_BOUNDS(i_, n_); "
         "%s = %s + i_ * %s; }\n",
       rio_V(slotC, 'u'), rio_V(slotB + 1, 'u'), rio_V(slotA, 'u'), rio_V(slotB, 'u'),
       rio_V(slotA, 'u')
@@ -557,8 +557,8 @@ static void rio_instruction(rio_Aot *a, int pc) {
   }
   case rio_Op_lidx: {
     rio_print(
-      a, "{ uint32_t i_ = %s; if (i_ >= rio_builderLen(%s, %s)) rio_RT_ERROR(\"index out of "
-        "bounds\"); %s = %s + i_ * %s; }\n",
+      a, "{ uint32_t i_ = %s, n_ = rio_builderLen(%s, %s); "
+        "if (i_ >= n_) rio_RT_BOUNDS(i_, n_); %s = %s + i_ * %s; }\n",
       rio_V(slotC, 'u'), rio_V(slotB, 'u'), rio_V(slotB + 2, 'u'), rio_V(slotA, 'u'),
       rio_V(slotB + 1, 'u'), rio_elemSize(a, data)
     );
@@ -887,6 +887,10 @@ static const char *const rio_prelude =
   "fprintf(stderr, \"%d: runtime error: %s\\n\", line, m); exit(1); }\n"
   "#define rio_RT_ERROR(m) rio_rtError(m, __LINE__) /* #line directives make __LINE__ the rio "
   "source line */\n"
+  "static void rio_rtBounds(uint32_t i, uint32_t n, int line) { fflush(stdout); "
+  "fprintf(stderr, \"%d: runtime error: index %d out of bounds (length %u)\\n\", line, (int32_t)i, "
+  "(unsigned)n); exit(1); }\n"
+  "#define rio_RT_BOUNDS(i, n) rio_rtBounds(i, n, __LINE__)\n"
   "static void rio_rtAssert(const char *s, int n, int line) { fflush(stdout); "
   "fprintf(stderr, \"%d: runtime error: assertion failed%s%.*s\\n\", line, n < 0 ? \"\" : \": \", "
   "n < 0 ? 0 : n, s); exit(1); }\n"
@@ -970,7 +974,7 @@ static const char *const rio_prelude =
   "}\n"
   "static inline void rio_listRemove(uint32_t a, uint32_t d, uint32_t cap, uint32_t i, uint32_t "
   "sz, int swap, int line) {\n"
-  "  uint32_t n = rio_builderLen(a, cap); if (i >= n) rio_rtError(\"index out of bounds\", line);\n"
+  "  uint32_t n = rio_builderLen(a, cap); if (i >= n) rio_rtBounds(i, n, line);\n"
   "  if (swap) { if (i != --n) memmove(rio_M + d + i * sz, rio_M + d + n * sz, sz); "
   "rio_WORD(a).u = n; }\n"
   "  else { memmove(rio_M + d + i * sz, rio_M + d + (i + 1) * sz, (n - i - 1) * sz); "

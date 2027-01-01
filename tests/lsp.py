@@ -127,6 +127,32 @@ check("definition: a module, its own file", definition(main, at(text, "shapes.ar
 os_text, _ = open_doc(project / "useos.rio", "import os\nos.writeErr(\"x\")\n")
 got = definition(project / "useos.rio", at(os_text, "writeErr", 2))
 check("definition: into os, built into rio", got is not None and got[0] == "rio-lsp-os.rio" and got[1] > 0, got)
+# a builtin: core.rio's declaration (built into rio), a method's by its receiver's type, with its comments
+core_text, _ = open_doc(project / "usecore.rio", "s := \"12\"\nn := s.toInt()\nb: Blob[..4]\nk := b.toInt()\nlog(n, k)\n")
+got = hover(project / "usecore.rio", at(core_text, "s.toInt", 3))
+check("hover: a builtin method, from core.rio", "toInt :: host proc(base?: Int) -> ?Int" in got and "text as a number" in got, got)
+got = definition(project / "usecore.rio", at(core_text, "s.toInt", 3))
+check("definition: a builtin method, into core.rio", got is not None and got[0] == "rio-lsp-core.rio", got)
+core_lines = (here.parent / "src" / "core.rio").read_text(encoding="utf-8").split("\n")
+check("definition: String's toInt", got and core_lines[got[1]].startswith("String.toInt"), got)
+got = definition(project / "usecore.rio", at(core_text, "b.toInt", 3))
+check("definition: a byte builder's toInt", got and core_lines[got[1]].startswith("(Blob[..]).toInt"), got)
+got = hover(project / "usecore.rio", at(core_text, "log(", 1))
+check("hover: a builtin declared in a comment in core.rio", "log :: host proc(values: ..T)" in got and "any values" in got, got)
+
+# a host module's own file (os.rio; one rio.json auto-imports, as rinc's pc.rio): its host procs check as
+# declared, no errors, and calls to them are still checked; any other file's host procs must be the host's
+_, diag = open_doc(here.parent / "src" / "os" / "os.rio")
+check("os.rio, no errors", diag == [], diag)
+gfx_text = gfx.read_text(encoding="utf-8")
+_, diag = open_doc(gfx, gfx_text)
+check("an auto-imported host module's file, no errors", diag == [], diag)
+_, diag = open_doc(gfx, gfx_text + "x := cls(\"no\")\n")
+check("a host module's file: its calls still checked", len(diag) == 1 and diag[0]["range"]["start"]["line"] == gfx_text.count("\n"), diag)
+open_doc(gfx, gfx_text)
+_, diag = open_doc(project / "hosted.rio", "clss* :: host proc(c: Int)\nclss(1)\n")
+check("an ordinary file: a host proc the host lacks, an error", diag and "the host has no proc" in diag[0]["message"]
+      and diag[0]["range"]["start"]["line"] == 0, diag)
 
 # the outline: this file's own declarations (a part's in the part)
 names = [s["name"] for s in request("textDocument/documentSymbol", {"textDocument": {"uri": uri(main)}})]
@@ -166,6 +192,43 @@ send({"jsonrpc": "2.0", "id": ids[0], "method": "textDocument/rename",
 reply = recv()
 check("rename: a module named as its file, refused", "error" in reply and reply.get("id") == ids[0], reply)
 
+# past an error: checks recover at the next top-level line, so what's after it still completes and renames
+recover_path = project / "recover.rio"
+recover, diag = open_doc(recover_path, """Pair :: struct
+  left: Int
+end
+broken :: proc(p: &Pair)
+  q := nope(p)
+end
+total := 0
+sum :: proc(pair: &Pair) -> Int
+  both := pair.left + total
+  return both
+end
+""")
+check("past an error: its one error", len(diag) == 1, diag)
+got = labels(recover_path, at(recover, "pair.left", 5))
+check("past an error: completion of a field", got.get("left") == "Int", got)
+got = labels(recover_path, at(recover, "+ total", 3))
+check("past an error: completion of a name declared after it", "total" in got, got)
+def renamed(path, pos, name):
+    ids[0] += 1
+    send({"jsonrpc": "2.0", "id": ids[0], "method": "textDocument/rename",
+          "params": {"textDocument": {"uri": uri(path)}, "position": pos, "newName": name}})
+    reply = recv()
+    if "error" in reply:
+        return "error"
+    return sorted((e["range"]["start"]["line"], e["range"]["start"]["character"]) for es in
+                  ((reply.get("result") or {}).get("changes") or {}).values() for e in es)
+got = renamed(recover_path, at(recover, "both :=", 1), "each")
+check("past an error: rename a local", got == [(8, 2), (9, 9)], got)
+got = renamed(recover_path, at(recover, "total :=", 1), "sofar")
+check("past an error: rename a global", got == [(6, 0), (8, 22)], got)
+got = renamed(recover_path, at(recover, "left: Int", 1), "west")
+check("past an error: rename a field", got == [(1, 2), (8, 15)], got)
+got = renamed(recover_path, at(recover, "broken ::", 1), "fixed")
+check("past an error: a rename it hides places of, refused", got == "error", got)
+
 # a stress run: rio's own big test file, each line's prefix as edits come, completion all over: it lives
 big = (here / "test.rio").read_text(encoding="utf-8")
 big_path = here / "test.rio"
@@ -191,6 +254,11 @@ for f in ("package.json", "language-configuration.json", "syntaxes/rio.tmLanguag
         json.loads((ext / f).read_text(encoding="utf-8"))
     except Exception as e:
         fails.append("extension's %s: %s" % (f, e))
+# Rio files indent as rio fmt does, 2 spaces, whatever a file or the user's settings would guess
+package = json.loads((ext / "package.json").read_text(encoding="utf-8"))
+got = package["contributes"].get("configurationDefaults", {}).get("[rio]")
+check("extension: 2-space indent by default", got == {"editor.tabSize": 2, "editor.insertSpaces": True,
+                                                      "editor.detectIndentation": False}, got)
 
 for f in fails:
     print("FAIL " + f)

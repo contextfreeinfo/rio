@@ -36,6 +36,23 @@ static int rio_paramNames(rio_Vm *vm) {
 
 static int rio_genericOk(rio_Vm *vm, int t, int top);
 
+// Whether the type parameter named by the current token would hide a type of that name, as
+// proc[Count] would with Count :: Int in scope: then it fails, on the name, and says so.
+static int rio_typeParamHides(rio_Vm *vm) {
+  rio_Compiler *c = vm->compiler;
+  char message[rio_ERROR_BUF_SIZE], name[40];
+  int i = rio_lookup(vm, c->tok.text, c->tok.len), n = c->tok.len < 39 ? c->tok.len : 39;
+  if (i < 0 || c->syms[i].kind != rio_SymKind_type) return 0;
+  memcpy(name, c->tok.text, (size_t)n);
+  name[n] = 0;
+  n = rio_appendText(message, 0, "type parameter ");
+  n = rio_appendText(message, n, name);
+  n = rio_appendText(message, n, " hides the type ");
+  message[rio_appendText(message, n, name)] = 0;
+  rio_failAt(vm, c->tok.line, c->tok.col, c->tok.width, message);
+  return 1;
+}
+
 // proc[T, U](...) after Name ::, a generic proc type: its Ts named while it's read (each a type of
 // a proc that isn't one). How many, or 0 for none.
 static int rio_typeParamsOfType(rio_Vm *vm) {
@@ -54,6 +71,7 @@ static int rio_typeParamsOfType(rio_Vm *vm) {
   rio_next(vm);
   while (c->tok.kind == rio_Tok_id && !rio_failed(vm)) {
     if (k >= 8) rio_FAIL(0, "too many type parameters");
+    if (rio_typeParamHides(vm)) return 0;
     rio_addSymbol(
       vm, c->tok.text, c->tok.len, rio_SymKind_type,
       rio_newType(vm, rio_TypeKind_param, rio_NO_PROC, (uint32_t)k, 0), 0
@@ -673,6 +691,7 @@ void rio_procDef(rio_Vm *vm, const char *name, int nameLen, int receiver, int ho
           rio_FAIL_AT_TOKEN(, "type parameter named twice");
         }
       }
+      if (rio_typeParamHides(vm)) return;
       typeNames[typeCount] = rio_keep(vm, c->tok.text, c->tok.len);
       typeLens[typeCount++] = c->tok.len;
       rio_next(vm);

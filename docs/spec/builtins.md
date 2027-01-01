@@ -292,7 +292,7 @@ log(xs.pop())  # runtime error: pop from empty builder
 ```rio
 xs: [..4]Int
 _ = xs.push(1)
-xs.remove(1)  # runtime error: index out of bounds
+xs.remove(1)  # runtime error: index 1 out of bounds (length 1)
 ```
 
 ## format
