@@ -27,17 +27,23 @@ Java or Python. Clear code comes first; comments explain what the code can't say
 - Every name visible across files starts with `rio_`, so Rio can be built into any host program
   without name clashes. Static functions and file-local macros use the prefix too, so a name always
   says it is Rio's.
-- Functions, variables and struct fields: `rio_camelCase` (`rio_runtimeError`, `frameStart`).
+- Functions, variables and struct fields: camelCase, with the `rio_` prefix for functions and other
+  names visible outside a function (`rio_runtimeError`, `frameStart`, `slots`).
 - Types: `rio_PascalCase` (`rio_Vm`, `rio_Instr`). Enum values: `rio_Type_value` (`rio_Op_add`).
 - Macros and constants: `rio_ALL_CAPS` (`rio_FRAME_BIAS`, `rio_WORD`). Macro-local variables end in
   `_` so they can't clash with the code around them.
+- Capitals are for types, constants and macros only, never for run-time values: a variable or
+  parameter is never `M`, `R` or `A`, since a capital reads as a constant or a macro.
+- A macro's name says what it stands for, even when that makes it longer: `rio_SHORT_SLOT_A`, the
+  slot named by a short instruction's operand a, not `rio_SA`.
 - Choose the clearest name, short or long. Short names are fine where they are conventional or the
   scope is a few lines: `i`, `j`, `k` for counters, `n` for a count, `p` for a pointer, `x` and `y`
-  for two values of the same kind.
-- A few short names are used the same way throughout Rio:
+  for two values of the same kind. A pointer that walks text up to an end pointer says what it
+  walks: `cursor` and `srcEnd`, not `p` and `e`.
+- A few names are used the same way throughout Rio:
   - `vm`: the `rio_Vm` being compiled or run.
-  - `M`: script memory as bytes (`vm->mem`).
-  - `R`: the running proc's slots, which instruction operands index.
+  - `mem`: script memory as bytes (`vm->mem`).
+  - `slots`: the running proc's slots, which instruction operands index.
   - `ip`: the instruction being run; `pc`: an instruction's position in the code.
   - `a`, `b`, `c`, `x`: an instruction's operands, as in `rio_Instr`.
 - Use the same word for the same thing in every file: a "slot" is one word of script memory, a
@@ -53,10 +59,67 @@ Java or Python. Clear code comes first; comments explain what the code can't say
   own, it gets braces, even for a single statement: indentation alone isn't enough.
 - Indentation follows the same rules as `rio fmt`: 2 spaces for each level, and never more than one
   or two levels at a time. Don't line continuation lines up under an opening parenthesis.
-- A long statement breaks after an operator or a comma, and its continuation lines are indented one
-  level (2 spaces) from the statement's start. Continuation lines of a header (a wrapped `if`,
-  `for` or `while` condition, or a function's parameters) are indented two levels (4 spaces) so
-  they don't look like the body.
+- When a call doesn't fit on one line, break after its opening parenthesis, put the arguments on
+  the next lines indented one level (2 spaces), and put the closing parenthesis, with its `;` or
+  `{`, on a line of its own at the statement's indent:
+
+  ```c
+  rio_setError(
+    vm, rio_ErrorKind_runtime, 0, 0, 0,
+    "rio is already running (called from an FFI function?)"
+  );
+  ```
+
+  The same goes for everything else in brackets that wraps: a function's parameters, a struct or
+  array initializer, a macro call, and the condition of an `if`, `for`, `while` or `switch`. The
+  `) {` line keeps a wrapped header apart from its body, so one level is enough there too:
+
+  ```c
+  if (
+    pc >= module->start && pc < module->end &&
+    (uint32_t)(module->end - module->start) < smallest
+  ) {
+  ```
+
+- Keep the arguments on as few lines as read well. Put one on each line only when they don't fit
+  otherwise, or when a list reads better that way. C allows no comma after a call's last argument,
+  so there is none.
+- Any other long statement breaks after an operator or a comma, with the operator at the end of the
+  line, and its continuation lines are indented one level (2 spaces) from the statement's start.
+- Break at the most natural boundary: between a list's items (arguments, a condition's top-level
+  `&&` and `||` parts, a `for` header's clauses) before breaking inside one. An item that still
+  doesn't fit breaks after an operator, and its continuation lines go one more level in than its
+  first line, so each item's start stands out. That includes a long string literal split into
+  adjacent ones.
+- A wrapped `for` header puts each clause on a line of its own:
+
+  ```c
+  for (
+    i = 0;
+    cursor < srcEnd && rio_PAIR_SECOND(*cursor) &&
+      i < (int)(sizeof rio_operatorTokens / sizeof rio_operatorTokens[0]);
+    i++
+  ) {
+  ```
+
 - `for (;;) switch (...) {` may share a line, as the interpreter's dispatch loop does.
-- Rows of similar one-line cases, such as the interpreter's handlers, stay one line each when they
-  fit, so they read as a table.
+- Each statement goes on a line of its own: never `x = 1; y = 2;` on one line. A call that stands
+  for a statement, such as `rio_NEXT();`, counts as one. A one-statement `if (!n) return 0;` is
+  fine.
+- Each case label (`case`, `default` or `rio_CASE`) goes on a line of its own; when several share
+  a body, the last one carries the `{` or the one statement:
+
+  ```c
+  case rio_Op_eq:
+  case rio_Op_ne: {
+  ```
+
+- A case's body (`case`, `default` or the interpreter's `rio_CASE`) that holds more than one
+  statement goes in braces, starting on the label's line:
+
+  ```c
+  rio_CASE(itof) {
+    slots[(int16_t)ip->a].f = (float)slots[(int16_t)ip->b].i;
+    rio_NEXT();
+  }
+  ```
