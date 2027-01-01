@@ -349,13 +349,13 @@ rio_Expr rio_defineValue(rio_Vm *vm, int define, int type) {
 
 // ------------------------------------------------------------------ members
 
-// v.x, v.zy, v.rgba on an array of 1-4 Ints, Floats or Bools: one letter is that element (it can be
-// assigned), more build a new read-only array of those elements. 0: the name isn't a swizzle.
-static int rio_swizzle(rio_Vm *vm, rio_Expr *e) {
+// The current token as a swizzle's letters on an array of type ty (1-4 Ints, Floats or Bools): x y z
+// w or r g b a, their elements' indices in index. Returns how many, 0 if it isn't a swizzle, or -1
+// (failed) for one that mixes the sets or goes past the array.
+static int rio_swizzleLetters(rio_Vm *vm, rio_Type *ty, int index[4]) {
   static const char letters[] = "xyzwrgba";
   rio_Token *t = &vm->compiler->tok;
-  rio_Type *ty = rio_type(vm, e->type);
-  int index[4], j, n = t->len, elem = ty->elem, elemKind = rio_type(vm, elem)->kind, d, sets = 0;
+  int j, n = t->len, elemKind = rio_type(vm, ty->elem)->kind, sets = 0;
   if (
     ty->kind != rio_TypeKind_array || ty->firstField || ty->count > 4 ||
     (elemKind != rio_TypeKind_int && elemKind != rio_TypeKind_float &&
@@ -371,12 +371,22 @@ static int rio_swizzle(rio_Vm *vm, rio_Expr *e) {
     sets |= index[j] < 4 ? 1 : 2; // xyzw or rgba
     index[j] &= 3;
   }
-  if (sets == 3) rio_FAIL_AT_TOKEN(0, "use xyzw or rgba, not both");
+  if (sets == 3) rio_FAIL_AT_TOKEN(-1, "use xyzw or rgba, not both");
   for (j = 0; j < n; j++) {
     if ((uint32_t)index[j] >= ty->count) {
-      rio_FAIL_AT_TOKEN(0, "no such element: the array is shorter");
+      rio_FAIL_AT_TOKEN(-1, "no such element: the array is shorter");
     }
   }
+  return n;
+}
+
+// v.x, v.zy, v.rgba on an array of 1-4 Ints, Floats or Bools: one letter is that element (it can be
+// assigned), more build a new read-only array of those elements. 0: the name isn't a swizzle.
+static int rio_swizzle(rio_Vm *vm, rio_Expr *e) {
+  rio_Type *ty = rio_type(vm, e->type);
+  int index[4], j, n, elem = ty->elem, d;
+  n = rio_swizzleLetters(vm, ty, index);
+  if (n <= 0) return n < 0;
   if (n == 1) {
     rio_offsetPlace(e, index[0] * 4);
     e->type = (uint16_t)elem;
@@ -2012,11 +2022,15 @@ static int rio_targetType(rio_Vm *vm, const rio_ExprState *x) {
   return -1;
 }
 
-// A path, as offsetOf and sort keys take it, from the current token: fields and constant indices,
-// .a.b[2]. *type: the type it starts in, then the one it reaches; *bit: its bit offset in that
-// type, added to; *bits: a bitfield's width (negative: signed), else 0; *end: where its last token
-// ends in the source. Returns 0, or rio_Expect_failed.
-static int rio_walkPath(rio_Vm *vm, int *type, int32_t *bit, int *bits, uint32_t *end) {
+// A path, as offsetOf and sort keys take it, from the current token: fields, constant indices and
+// swizzles, .a.b[2], .pos.x. *type: the type it starts in, then the one it reaches; *bit: its bit
+// offset in that type, added to; *bits: a bitfield's width (negative: signed), else 0; *end: where
+// its last token ends in the source. With swizzle, a last swizzle of 2-4 letters, .pos.xz, ends it
+// as their elements' indices (swizzle[0]: how many, else 0; *bit stays the array's); without, it's
+// an error. Returns 0, or rio_Expect_failed.
+static int rio_walkPath(
+  rio_Vm *vm, int *type, int32_t *bit, int *bits, uint32_t *end, int swizzle[5]
+) {
   rio_Compiler *c = vm->compiler;
   while (c->tok.kind == '.' || c->tok.kind == '[') {
     rio_Type *ty = rio_type(vm, *type);
@@ -2050,6 +2064,26 @@ static int rio_walkPath(rio_Vm *vm, int *type, int32_t *bit, int *bits, uint32_t
     }
     rio_next(vm);
     if (c->tok.kind != rio_Tok_id) rio_FAIL_AT_TOKEN(rio_Expect_failed, "expected a field's name");
+    if (ty->kind == rio_TypeKind_array) { // .x like [0]; .xz, a sort's keys [0] and [2]
+      int index[4], n = rio_swizzleLetters(vm, ty, index), size = (int)rio_type(vm, ty->elem)->size;
+      if (n < 0) return rio_Expect_failed;
+      if (n > 1 && !swizzle) {
+        rio_FAIL_AT_TOKEN(rio_Expect_failed, "a path here names one element: .x, not .xz");
+      }
+      if (n > 1) {
+        swizzle[0] = n;
+        memcpy(swizzle + 1, index, sizeof index);
+      } else if (n == 1) {
+        *bit += index[0] * size * 8;
+      }
+      if (n) {
+        *type = ty->elem;
+        *end = c->tok.at + (uint32_t)c->tok.width;
+        rio_next(vm);
+        if (n > 1) return 0;
+        continue;
+      }
+    }
     if ((i = rio_findField(vm, ty, c->tok.text, c->tok.len)) < 0) {
       rio_FAIL_AT_TOKEN(
         rio_Expect_failed,
@@ -2075,7 +2109,7 @@ static int rio_fieldPath(rio_Vm *vm, int tempStart) {
   int type = c->values[m->valueBase].type, bits = 0;
   int32_t bit = 0;
   uint32_t end;
-  if (rio_walkPath(vm, &type, &bit, &bits, &end)) return rio_Expect_failed;
+  if (rio_walkPath(vm, &type, &bit, &bits, &end, 0)) return rio_Expect_failed;
   m->c = bit + 1;
   rio_pushResult(vm, rio_exprOf(rio_ExprKind_const, rio_TypeId_int, bit), tempStart);
   return rio_Expect_operator;
@@ -2083,12 +2117,13 @@ static int rio_fieldPath(rio_Vm *vm, int tempStart) {
 
 // A sort key, xs.sort(.a, >.b[1]): a path into the items, with < (up, as without) or > (down)
 // before it. It's a void type expression, not a value, whose value is the key's word in the sort's
-// descriptor (see rio_sortCall).
+// descriptor (see rio_sortCall). A swizzle of several letters, .pos.xz, is a key for each, in turn
+// (the call's arguments, all but the last counted here).
 static int rio_sortKey(rio_Vm *vm, int tempStart) {
   rio_Compiler *c = vm->compiler;
   rio_PendingOp *m = rio_opTop(vm);
   int type = rio_type(vm, c->values[m->valueBase].type)->elem, bits = 0, line = c->tok.line,
-    col = c->tok.col, down = c->tok.kind == '>';
+    col = c->tok.col, down = c->tok.kind == '>', swizzle[5] = {0}, k;
   int32_t bit = 0;
   uint32_t start = c->tok.at, end = start, word = 0;
   const char *why;
@@ -2098,14 +2133,19 @@ static int rio_sortKey(rio_Vm *vm, int tempStart) {
       rio_Expect_failed, "can't sort a T by keys: its type is known only while running"
     );
   }
-  if (rio_walkPath(vm, &type, &bit, &bits, &end)) return rio_Expect_failed;
-  why = rio_sortKeyWord(vm, type, bit, bits, &word);
-  if (why) {
-    rio_failAt(vm, line, col, (int)(end - start), why);
-    return rio_Expect_failed;
+  if (rio_walkPath(vm, &type, &bit, &bits, &end, swizzle)) return rio_Expect_failed;
+  for (k = 0; k < (swizzle[0] ? swizzle[0] : 1); k++) {
+    int32_t at = bit + (swizzle[0] ? swizzle[1 + k] * (int32_t)rio_type(vm, type)->size * 8 : 0);
+    why = rio_sortKeyWord(vm, type, at, bits, &word);
+    if (why) {
+      rio_failAt(vm, line, col, (int)(end - start), why);
+      return rio_Expect_failed;
+    }
+    if (down) word |= rio_SORT_KEY_DOWN;
+    if (k) m->argCount++; // the one before, a whole argument
+    rio_pushResult(vm, rio_exprOf(rio_ExprKind_type, rio_TypeId_void, (int32_t)word), tempStart);
+    if (rio_failed(vm)) return rio_Expect_failed;
   }
-  if (down) word |= rio_SORT_KEY_DOWN;
-  rio_pushResult(vm, rio_exprOf(rio_ExprKind_type, rio_TypeId_void, (int32_t)word), tempStart);
   return rio_Expect_operator;
 }
 

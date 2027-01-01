@@ -261,8 +261,10 @@ Every array and slice that can change (not a `String`) sorts in place:
 
 A key is a path into an element, as `offsetOf` takes: fields, nested fields and constant indices,
 `.count`, `.pos.x`, `.pos[0]` or `[1]` (checked against the array's length when compiling), with `>`
-before it to sort that key down (`<`, up, is the default). The first key decides, the next breaks its
-ties, and so on (8 at most). A key is an `Int` (a bitfield too), `Float`, `String`, `Blob` or enum. With
+before it to sort that key down (`<`, up, is the default). A [swizzle](expressions.md#members) of
+several letters is a key for each, in turn: `.pos.xz` is `.pos[0], .pos[2]`, and `>.xz` sorts both
+down. The first key decides, the next breaks its ties, and so on (8 at most, a swizzle's letters
+each counting). A key is an `Int` (a bitfield too), `Float`, `String`, `Blob` or enum. With
 no keys the elements are their own: `Int`s, `Float`s, `String`s, `Blob`s, enums or a `Blob`'s bytes.
 Structs and arrays need keys, and `Bool`s don't sort. `Int`s and enums go by value, `Float`s by value
 with NaN after every number, and `String`s and `Blob`s by their bytes, a prefix first, as `<` has them.
@@ -493,7 +495,8 @@ b.unpack(0, &d)  # runtime error: unpacked a value its type doesn't have
 `sizeOf(T)` is how many bytes a `T` takes, which is what `pack` writes for one. It takes a value
 too, `sizeOf(x)` for `x`'s type, but not a view's, whose bytes are its elements: `s.len() *
 sizeOf(T)`. `offsetOf(S, .field)` is the byte in struct `S` where a field starts, through nested
-structs and constant array indices too (`offsetOf(S, .a.b)`, `offsetOf(S, .pos[1])`), and
+structs, constant array indices and one-letter swizzles too (`offsetOf(S, .a.b)`,
+`offsetOf(S, .pos[1])`, `offsetOf(S, .pos.y)`), and
 `bitOffsetOf(S, .field)`, the bit, 8 to a byte. A bitfield's
 `offsetOf` is the byte holding its lowest bit, and `bitOffsetOf(S, .f) % 8` is where in that byte
 it starts. Each is a constant, so it can size a `Blob` or a `::` constant, and it lets code read or

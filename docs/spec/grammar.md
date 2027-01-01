@@ -346,8 +346,9 @@ left to right. `&place` is a prefix operator with `-` and `~`. A prefix `not` re
 follow it), inside an index's brackets it's the slice's bounds, and elsewhere it's a `Range` value.
 
 A few calls take types or paths for arguments: `sizeOf(T)`, `offsetOf(S, .a.b)` and
-`bitOffsetOf`, and `xs.sort(.a, >.b[1])` and `xs.argSort(indices, .a)`. A path is fields and
-constant indices, `.a.b[1]` or `[0].x`; a sort key's may have `<` or `>` before it. `is` takes any
+`bitOffsetOf`, and `xs.sort(.a, >.b[1])` and `xs.argSort(indices, .a)`. A path is fields,
+constant indices and swizzles, `.a.b[1]`, `[0].x` or `.pos.y`; a sort key's may have `<` or `>`
+before it, and end in a swizzle of several letters, `.pos.xz`. `is` takes any
 type, `x is []Int` too. A struct literal's items are named (`x = 1`), or a name or `a.b` path that
 names its field (`{x}`), with `...x` first for a copy to start from; an array literal's are values,
 or `.value = x` for an array indexed by an enum.

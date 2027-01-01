@@ -78,7 +78,8 @@ log(primes[3], primes[5], corners[2][1], corners[3][0])
 ```
 
 Arrays and slices sort in place, stably. Structs sort by keys, the fields to compare in turn, with `>`
-for one that goes down; `argSort` fills indices with the order instead, and leaves the items be:
+for one that goes down (a swizzle is a key per letter: `points.sort(.xz)` sorts by `x`, then `z`);
+`argSort` fills indices with the order instead, and leaves the items be:
 
 ```rio
 Score :: struct

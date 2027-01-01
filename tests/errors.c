@@ -508,6 +508,13 @@ static const Case cases[] = {
   {"f :: native proc(xs, ids: []Int)\n  xs.argSort(ids)\nend\nxs: [3]Int\nids: [2]Int\nf(xs[], ids[])\n", 0, 0, 0, rio_ErrorKind_runtime, 2, 0, 0, "argSort's indices aren't as many as the items"},
   {"S :: struct\n  p: [3]Int\nend\nassert(offsetOf(S, .p[2]) == 8 and bitOffsetOf(S, .p[1]) == 32)\n", 0, 0, 0, rio_ErrorKind_none, 0, 0, 0, ""},
   {"S :: struct\n  p: [3]Int\nend\nlog(offsetOf(S, .p[3]))\n", 0, 0, 0, rio_ErrorKind_compile, 4, 20, -1, "index out of bounds: past the array's length"},
+  {"xs: [3][4]Int\nxs.sort(.xy, .zw, .xyzw, .x)\n", 0, 0, 0, rio_ErrorKind_compile, 2, -1, -1, "a sort takes 8 keys at most"},
+  {"xs: [3][4]Int\nxs.sort(.xyzw, .zw, .xy)\n", 0, 0, 0, rio_ErrorKind_none, 0, 0, 0, ""},
+  {"xs: [3][2]Bool\nxs.sort(.yx)\n", 0, 0, 0, rio_ErrorKind_compile, 2, 9, 3, "a Bool doesn't sort: a key is an Int, Float, String, Blob or enum"},
+  {"xs: [3][2]Int\nxs.sort(.xz)\n", 0, 0, 0, rio_ErrorKind_compile, 2, 10, 2, "no such element: the array is shorter"},
+  {"xs: [3][3]Int\nxs.sort(.xg)\n", 0, 0, 0, rio_ErrorKind_compile, 2, 10, 2, "use xyzw or rgba, not both"},
+  {"xs: [3][5]Int\nxs.sort(.xy)\n", 0, 0, 0, rio_ErrorKind_compile, 2, 10, 2, "only a struct has fields"},
+  {"S :: struct\n  p: [3]Int\nend\nlog(offsetOf(S, .p.xy))\n", 0, 0, 0, rio_ErrorKind_compile, 4, 20, 2, "a path here names one element: .x, not .xz"},
   /* sizeOf, offsetOf, bitOffsetOf */
   {"T :: struct\n  x: Float\n  y: Int[8]\n  z: Int[8]\nend\nS :: struct\n  a: Int[3]\n  b: Int[5]\n  c: Blob[6]\n  d: T\nend\nN :: sizeOf(S)\nb: Blob[N]\ns: S\nassert(N == 20 and b.len() == 20 and sizeOf(s) == 20 and sizeOf(s.d) == 8 and sizeOf(Blob[3]) == 4 and sizeOf([3]T) == 24)\nassert(offsetOf(S, .b) == 0 and bitOffsetOf(S, .b) == 3 and offsetOf(S, .c) == 4 and offsetOf(s, .d.z) == 17 and bitOffsetOf(S, .d.z) == 136)\n", 0, 0, 0, rio_ErrorKind_none, 0, 0, 0, ""},
   {"T :: struct\n  x: Float\n  y: Int[8]\n  z: Int[8]\nend\nlog(offsetOf(T, .w))\n", 0, 0, 0, rio_ErrorKind_compile, 6, -1, -1, "no such field"},

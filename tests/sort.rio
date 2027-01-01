@@ -258,6 +258,26 @@ for i in 0..<4 do grid[i] = {i % 2, 10 - i, i}
 grid.sort([0], >[1])
 check(grid[0][2] == 0 and grid[1][2] == 2 and grid[2][2] == 1 and grid[3][2] == 3, "arrays: [0], then [1] down")
 
+# Swizzles as keys: .x is [0], .xz the keys [0] then [2], > sorting each down; in paths too.
+points: [4][3]Int
+for i in 0..<4 do points[i] = {i % 2, i, 5 - i / 2}
+points.sort(.xz, >.y)
+check(points[0].y == 2 and points[1].y == 0 and points[2].y == 3 and points[3].y == 1, "swizzles: .xz, then .y down")
+points.sort(>.zx)
+check(points[0].y == 1 and points[1].y == 0 and points[2].y == 3 and points[3].y == 2, "swizzles: >.zx, each down")
+Spot :: struct
+  id: Int
+  pos: [4]Float
+end
+spots: [3]Spot
+for i in 0..<3 do spots[i] = {id = i, pos = {1, (i % 2).toFloat(), 0, (-i).toFloat()}}
+spots.sort(.pos.gr, .pos.a)
+check(spots[0].id == 2 and spots[1].id == 0 and spots[2].id == 1, "swizzles in a path: .pos.gr, .pos.a")
+byPos: [3]Int
+spots.argSort(byPos[], >.pos.w)
+check(byPos[0] == 1 and byPos[2] == 0, "argSort by a swizzle")
+check(offsetOf(Spot, .pos.z) == offsetOf(Spot, .pos[2]) and bitOffsetOf(Spot, .pos.w) == bitOffsetOf(Spot, .pos[3]), "offsetOf a swizzle")
+
 # In a native proc: native code on the board, through C.
 nativeSorts :: native proc(xs, into: []Int)
   xs.argSort(into)
