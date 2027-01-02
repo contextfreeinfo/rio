@@ -959,10 +959,17 @@ static void rio_lspLoadConfig(const char *dir) {
   const char *p;
   FILE *f = 0;
   size_t used = 0;
-  snprintf(here, sizeof here, "%s", dir);
+  // A folder or rio.json too long to name whole is skipped (cut short, the name is another's): the
+  // search goes on from the part of the folder that fits, less its last name, which may be cut.
+  int whole = snprintf(here, sizeof here, "%s", dir) < (int)sizeof here;
   for (;;) { // rio.json: here, or the nearest folder above
-    snprintf(found, sizeof found, "%s/rio.json", here);
-    if ((f = fopen(found, "rb")) != 0) break;
+    if (
+      whole && snprintf(found, sizeof found, "%s/rio.json", here) < (int)sizeof found &&
+      (f = fopen(found, "rb")) != 0
+    ) {
+      break;
+    }
+    whole = 1;
     if ((slash = strrchr(here, '/')) == 0 && (slash = strrchr(here, '\\')) == 0) break;
     *slash = 0;
   }
@@ -2100,7 +2107,7 @@ static int rio_lspMain(void) {
       int32_t n;
       int lines = 0;
       uint32_t i;
-      char range[96];
+      char range[128]; // its text, 87 bytes, and the line's up to 11
       if (
         (d = rio_lspDoc(rio_lspIn, 0)) < 0 ||
         (n = rio_format(

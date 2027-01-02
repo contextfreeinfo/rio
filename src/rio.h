@@ -671,10 +671,13 @@ typedef struct {
 struct rio_Compiler;
 
 struct rio_Vm {
-  // Set by rio_interrupt. It, trapped and ffi come first because native code reads them from the
-  // vm, at the same places on every machine; jit.c relies on their sizes too.
+  // Set by rio_interrupt. It, trapped, the bounds below and ffi come first because native code
+  // reads and writes them in the vm, at the same places on every machine; jit.c relies on their
+  // sizes too.
   volatile int interrupted;
   int trapped;
+  // An index out of bounds in native code, and the length it was checked against, for its error.
+  uint32_t boundsIndex, boundsLength;
   rio_Ffi ffi[rio_MAX_FFI];
   uint8_t *mem;
   uint32_t memSize;

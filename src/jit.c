@@ -26,13 +26,16 @@
 // made (rio_jitMeasure).
 #define rio_OFFSET_INTERRUPTED 0u
 #define rio_OFFSET_TRAPPED 4u
+#define rio_OFFSET_BOUNDS 8u // boundsIndex, then boundsLength
 #define rio_JIT_FFI_SIZE 16u
 #define rio_JIT_FFI_FN 8u
-#define rio_OFFSET_FFI_FN(i) (8u + (uint32_t)(i) * rio_JIT_FFI_SIZE + rio_JIT_FFI_FN)
+#define rio_OFFSET_FFI_FN(i) (16u + (uint32_t)(i) * rio_JIT_FFI_SIZE + rio_JIT_FFI_FN)
 #ifdef rio_JIT_THUMB
 typedef char rio_jitOffsets[
   offsetof(rio_Vm, interrupted) == rio_OFFSET_INTERRUPTED &&
-  offsetof(rio_Vm, trapped) == rio_OFFSET_TRAPPED && offsetof(rio_Vm, ffi) == 8 &&
+  offsetof(rio_Vm, trapped) == rio_OFFSET_TRAPPED &&
+  offsetof(rio_Vm, boundsIndex) == rio_OFFSET_BOUNDS &&
+  offsetof(rio_Vm, boundsLength) == rio_OFFSET_BOUNDS + 4 && offsetof(rio_Vm, ffi) == 16 &&
   sizeof(rio_Ffi) == rio_JIT_FFI_SIZE && offsetof(rio_Ffi, fn) == rio_JIT_FFI_FN ? 1 : -1
 ];
 #endif
@@ -190,18 +193,23 @@ static void rio_cmpZero(rio_Jit *g, int rn) { rio_put32(g, 0xF1B0 | (uint32_t)rn
 
 // Branches are patched once targets are known: each records where it is, and where it goes (with
 // the high bit, an instruction of the body; else what the code returns there: rio_JIT_RET,
-// rio_JIT_PASS, or a failure).
+// rio_JIT_PASS, or a failure). An index out of bounds also says where its index and length are
+// (index: its register, else 0; length: 0x8000 | its register, or the Thumb immediate it was
+// compared with), for its exit to hand them to the vm.
 typedef struct rio_JitFix {
-  uint32_t at;
-  int cond;
-  uint32_t to;
+  uint32_t at, to;
+  int8_t cond;
+  uint8_t index;
+  uint16_t length;
 } rio_JitFix;
 
 static void rio_branch(rio_Jit *g, int cond, rio_JitFix *fixes, uint32_t *count, uint32_t to) {
   if (*count < g->fixCap) { // rio_jitFixes counted them all
     fixes[*count].at = g->len;
-    fixes[*count].cond = cond;
+    fixes[*count].cond = (int8_t)cond;
     fixes[*count].to = to;
+    fixes[*count].index = 0;
+    fixes[*count].length = 0;
     (*count)++;
   }
   rio_put32(g, 0, 0);
@@ -362,18 +370,29 @@ static int rio_thumbImm(uint32_t v) {
   return -1;
 }
 
-// The flags for i - slot s, i in register ri (an index against a length): cmp.w with the length
-// itself when it's a constant that fits, else its register.
-static void rio_cmpSlot(rio_Jit *g, int ri, uint32_t s) {
+// Fails at pc unless i, in register ri, is below the length in slot s (unsigned: a negative index
+// too). It compares with cmp.w, with the length itself when it's a constant that fits, else its
+// register; the branch's exit, shared by the checks alike, passes both on (rio_compileProc).
+static void rio_checkIndex(
+  rio_Jit *g, int ri, uint32_t s, uint32_t pc, rio_JitFix *fixes, uint32_t *fixCount
+) {
   int imm = s < g->constCap && rio_regOf(s) < 0 &&
     !(g->constIsString[s >> 3] >> (s & 7) & 1) ? rio_thumbImm(g->consts[s].u) : -1;
+  uint32_t length = (uint32_t)imm, count = *fixCount;
   if (imm >= 0) {
     rio_put32(
       g, 0xF1B0 | (uint32_t)(imm >> 11 & 1) << 10 | (uint32_t)ri,
       (uint32_t)(imm >> 8 & 7) << 12 | 0x0F00 | (uint32_t)(imm & 0xFF)
     );
   } else {
-    rio_cmp(g, ri, rio_srcReg(g, s, rio_Reg_r2));
+    int rl = rio_srcReg(g, s, rio_Reg_r2);
+    rio_cmp(g, ri, rl);
+    length = 0x8000u | (uint32_t)rl;
+  }
+  rio_branch(g, rio_Cond_hs, fixes, fixCount, rio_jitFailTo(g, pc, rio_JitFail_index));
+  if (*fixCount > count) { // recorded
+    fixes[count].index = (uint8_t)ri;
+    fixes[count].length = (uint16_t)length;
   }
 }
 
@@ -939,8 +958,7 @@ static int rio_compileProc(
     case rio_Op_idx: {
       uint32_t size = rio_dataSize(in + 1), offset = in[1].a;
       int ri = rio_srcReg(g, slotC, rio_Reg_r3);
-      rio_cmpSlot(g, ri, slotB + 1);
-      rio_branch(g, rio_Cond_hs, fixes, &fixCount, rio_jitFailTo(g, pc, rio_JitFail_index));
+      rio_checkIndex(g, ri, slotB + 1, pc, fixes, &fixCount);
       rb = rio_srcReg(g, slotB, rio_Reg_r2);
       if (in->op == rio_Op_idx) { // the element's address, not its value
         rio_elementAddr(g, rb, ri, size);
@@ -970,8 +988,7 @@ static int rio_compileProc(
       uint32_t size = rio_dataSize(in + 1), offset = in[1].a,
         op = in->op == rio_Op_stx ? rio_STR : rio_STRB;
       int ri = rio_srcReg(g, slotB, rio_Reg_r3);
-      rio_cmpSlot(g, ri, slotA + 1);
-      rio_branch(g, rio_Cond_hs, fixes, &fixCount, rio_jitFailTo(g, pc, rio_JitFail_index));
+      rio_checkIndex(g, ri, slotA + 1, pc, fixes, &fixCount);
       rb = rio_srcReg(g, slotA, rio_Reg_r2);
       if (rio_byIndex(size, offset) < 0) rio_elementAddr(g, rb, ri, size); // first: it may use lr
       g->held[rio_Reg_lr] = -1;
@@ -1139,18 +1156,38 @@ static int rio_compileProc(
     }
   }
   rio_branch(g, rio_Cond_always, fixes, &fixCount, rio_JIT_RET); // falling off its end
-  // Jumps inside go to their labels; the rest to an exit each: the registers back to their slots,
-  // and what it returns.
+  // Jumps inside go to their labels; the rest to an exit each (exitTos: the first fix to it): an
+  // index out of bounds and its length to the vm, the registers back to their slots, and what it
+  // returns. Each exit is shared by the branches alike, so a check costs just its compare and branch.
   for (i = 0; i < (int)fixCount; i++) {
     uint32_t to = fixes[i].to, j, there;
     if (to & 0x80000000u) {
       there = labels[to & 0x7FFFFFFFu];
     } else {
-      for (j = 0; j < exitCount && exitTos[j] != to; j++) {}
+      for (
+        j = 0; j < exitCount && (fixes[exitTos[j]].to != to ||
+          fixes[exitTos[j]].index != fixes[i].index || fixes[exitTos[j]].length != fixes[i].length);
+        j++
+      ) {}
       if (j == exitCount) {
         int r;
-        exitTos[exitCount] = to;
+        uint32_t length = fixes[i].length;
+        exitTos[exitCount] = (uint32_t)i;
         exitAts[exitCount++] = g->len;
+        if (fixes[i].index) {
+          if (!(length & 0x8000u)) { // mov.w r2, #its constant
+            rio_put32(
+              g, 0xF04F | (length >> 11 & 1) << 10,
+              (length >> 8 & 7) << 12 | rio_Reg_r2 << 8 | (length & 0xFF)
+            );
+            length = rio_Reg_r2;
+          }
+          // strd index, length, [r1, #rio_OFFSET_BOUNDS]: the vm's boundsIndex and boundsLength.
+          rio_put32(
+            g, 0xE9C0 | rio_Reg_r1,
+            (uint32_t)fixes[i].index << 12 | (length & 15) << 8 | rio_OFFSET_BOUNDS / 4
+          );
+        }
         for (r = 0; r < rio_regCount; r++) {
           if (rio_regSlot[r] >= g->constCap) rio_storeSlot(g, 4 + r, rio_regSlot[r]);
         }

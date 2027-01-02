@@ -1,5 +1,40 @@
-# an index out of bounds inside a loop the JIT compiles: reported by the VM at its line
+# an index out of bounds inside a loop, and in native procs (rio -D CASE=n: a load, a store, an
+# element's address, a 2D array's row): reported by the VM at its line, with the index and the length,
+# as native code (rio -j, on ARM) must too
+CASE :: 0
 xs: [8]Int
+grid: [3][5]Int
+Spot :: struct
+  x, y: Int
+end
+spots: [4]Spot
+load :: native proc(n: Int) -> Int
+  t := 0
+  for i in 0..<n
+    t += xs[i]
+  end
+  return t
+end
+store :: native proc(n: Int)
+  for i in 0..<n do xs[i] = i
+end
+address :: native proc(n: Int)
+  for i in 0..<n do spots[i].y = i
+end
+row :: native proc(r: Int, c: Int) -> Int do return grid[r][c]
+if CASE == 1
+  log(load(8))
+  log(load(9))
+case CASE == 2
+  store(12)
+case CASE == 3
+  address(5)
+case CASE == 4
+  log(row(2, 4))
+  log(row(1, 7))
+case CASE == 5
+  log(row(3, 0))
+end
 t := 0
 for i in 0..<20
   t += xs[i]

@@ -60,17 +60,23 @@ static int rio_runtimeError(rio_Vm *vm, const char *message, uint32_t pc) {
   return -1;
 }
 
-// Reports an index out of bounds, with the index and the length. Kept out of the interpreter loop,
-// as rio_assertFailed is: each check only passes them on.
-static rio_NOINLINE int rio_boundsError(rio_Vm *vm, uint32_t i, uint32_t len, uint32_t pc) {
-  char text[64];
+// An index out of bounds, with the index and the length, as text (at least 64 bytes): the vm's
+// error and native code's alike.
+static const char *rio_boundsText(char *text, uint32_t i, uint32_t len) {
   int n = rio_appendText(text, 0, "index ");
   n += rio_formatInt(text + n, (int32_t)i);
   n = rio_appendText(text, n, " out of bounds (length ");
   n += rio_formatInt(text + n, (int32_t)len);
   n = rio_appendText(text, n, ")");
   text[n] = 0;
-  return rio_runtimeError(vm, text, pc);
+  return text;
+}
+
+// Reports an index out of bounds. Kept out of the interpreter loop, as rio_assertFailed is: each
+// check only passes them on.
+static rio_NOINLINE int rio_boundsError(rio_Vm *vm, uint32_t i, uint32_t len, uint32_t pc) {
+  char text[64];
+  return rio_runtimeError(vm, rio_boundsText(text, i, len), pc);
 }
 
 // Reports a failed assert, with its message if it has one. plain: the message alone, without
@@ -256,7 +262,11 @@ int rio_jitOp(rio_Val *slots, rio_Vm *vm, const rio_Instr *ip) {
     break;
   }
   case rio_Op_idxv: {
-    if (c->u >= b[1].u) return 1;
+    if (c->u >= b[1].u) { // as native code's own checks hand them on
+      vm->boundsIndex = c->u;
+      vm->boundsLength = b[1].u;
+      return 1;
+    }
     a->u = b->u + c->u * a->u;
     break;
   }
@@ -316,10 +326,14 @@ uint32_t rio_jitStamp(void) { return 0; }
 // kind << 24 | native proc number << 16 | line. The error names the file of the proc whose entry
 // is the jit instruction that runs that native proc.
 static rio_NOINLINE int rio_jitFailed(rio_Vm *vm, uint32_t failure) {
-  const char *message = "index out of bounds";
+  const char *message = "";
   uint32_t nativeProc = failure >> 16 & 255, i, pc = 0;
   char copy[rio_ERROR_BUF_SIZE];
   switch (failure >> 24) {
+  case rio_JitFail_index: {// the index and length: in the vm, from the check
+    message = rio_boundsText(copy, vm->boundsIndex, vm->boundsLength);
+    break;
+  }
   case rio_JitFail_div: {
     message = "division by zero";
     break;
