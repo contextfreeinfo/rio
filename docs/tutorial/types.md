@@ -166,11 +166,32 @@ end
 log(fleet[1].hp)
 enemies.sort(.target.hp)
 log(enemies[2].target == nil)
+for ship in enemies[1].target[]  # r[]: a []T of 0 or 1 T, so a loop skips nil
+  log(ship.name)
+end
 ```
 
 ```output
 3
 true
+bee
+```
+
+A struct can't hold one of its own kind, but it can view some: `kids: []Node` is a slice like any
+other.
+
+```rio
+Node :: struct
+  name: String
+  kids: []Node
+end
+leaves := [2]Node{{name = "a"}, {name = "b"}}
+root := Node{name = "root", kids = leaves[]}
+log(root.kids.len(), root.kids[1].name)
+```
+
+```output
+2 b
 ```
 
 ## Proc values

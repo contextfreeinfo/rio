@@ -724,6 +724,23 @@ static void rio_slice(rio_Vm *vm, rio_Expr *o, rio_Expr *lo, rio_Expr *hi, int i
   ty = rio_type(vm, o->type);
   localView = rio_isLocalView(vm, o);
   fromParam = o->fromParam;
+  // r[], of a ?&T: a []T of its T, or empty when it's nil. Its address, and whether it has one.
+  if (ty->kind == rio_TypeKind_ref) {
+    int tempStart = o->tempStart;
+    if (lo->kind != rio_ExprKind_const || lo->offset != 1 || hi->kind != rio_ExprKind_sliceEnd) {
+      rio_FAIL(, "a ?&T is sliced whole: r[] is a []T of its 0 or 1 T");
+    }
+    s = rio_toSlot(vm, o, 0);
+    c->freeSlot = (uint32_t)tempStart;
+    d = rio_allocSlots(vm, 2);
+    if (s != d) rio_emit(vm, rio_Op_mov, d, s, 0);
+    rio_emit(vm, rio_Op_ne, d + 1, d, rio_constSlot(vm, 0));
+    *o = rio_exprOf(rio_ExprKind_static, rio_sliceOf(vm, ty->elem), d * 4);
+    o->tempStart = (uint16_t)tempStart;
+    o->localView = (uint8_t)localView;
+    o->fromParam = (uint8_t)fromParam;
+    return;
+  }
   // A slice is a view of it, which may change it.
   if (ty->kind == rio_TypeKind_array || ty->kind == rio_TypeKind_builder) rio_noteChange(vm, o);
   // A slice of the live elements.

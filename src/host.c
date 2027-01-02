@@ -211,6 +211,9 @@ void rio_layoutOf(rio_Vm *vm, int type, int bits, rio_HostText *o) {
   case rio_TypeKind_slice: {
     if (type == rio_TypeId_string || type == rio_TypeId_blob) {
       rio_hostPut(o, type == rio_TypeId_string ? "String" : "Blob", -1);
+    } else if (rio_ownSlice(vm, type)) { // a node's []Node: not followed, or it goes round
+      rio_hostPut(o, "[]Self", -1);
+      return;
     } else {
       rio_hostPut(o, "[]", 2);
     }

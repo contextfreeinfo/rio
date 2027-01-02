@@ -2752,6 +2752,82 @@ if r := rfMm.m
   r = nil
 end
 check(rfInner == 5 and rfMi == nil, "?&?Int: a view of a maybe")
+# r[]: a ?&T as a []T of its 0 or 1 T (nil: empty), viewing what r does
+rfFleet[0].hp = 7
+rfR = &rfFleet[0]
+rfView := rfR[]
+check(rfView.len() == 1 and rfView[0].hp == 7, "r[] views r's T")
+rfView[0].hp = 8
+check(rfFleet[0].hp == 8, "r[] writes through")
+rfR = nil
+check(rfR[].len() == 0, "nil[] is empty")
+rfE.target = &rfFleet[2]
+rfSumOf :: native proc(ss: []RfShip) -> Int
+  total := 0
+  for s in ss do total += s.hp
+  return total
+end
+check(rfSumOf(rfE.target[]) == 0 and rfSumOf(rfNone.target[]) == 0, "a field's r[], to a native proc")
+rfViewHp :: native proc(x: &RfEnemy, add: Int) -> Int
+  v := x.target[]
+  for s in v do s.hp += add
+  q: ?&RfShip = nil
+  return v.len() * 10 + q[].len()
+end
+check(rfViewHp(&rfE, 3) == 10 and rfFleet[2].hp == 3 and rfViewHp(&rfNone, 3) == 0, "r[] in a native proc: a field's, nil's")
+rfLocalView :: native proc() -> Int
+  mine: RfShip
+  q: ?&RfShip = &mine
+  for s in q[] do s.hp = 6
+  return mine.hp
+end
+check(rfLocalView() == 6, "r[] of a local's view, in a native proc")
+rfAll :: proc[T](r: ?&T) -> []T do return r[]
+check(rfAll(rfE.target).len() == 1 and rfAll(rfNone.target).len() == 0, "a generic r[]")
+check(rfPairs[0].item[].len() == 1 and rfPairs[3].item[].len() == 0, "r[] of a generic struct's ?&T")
+rfText.clear()
+_ = rfText.print(rfC.target[], rfNone.target[])
+check(rfText[].asString() == "{RfShip{hp = 6}}{}", "r[] prints as a slice")
+# a struct holds []Self: a slice of its own kind, two words, by the rules for views
+RfTree :: struct
+  name: String
+  kids: []RfTree
+end
+rfLeaves: [2]RfTree
+rfLeaves[0] = {name = "a"}
+rfLeaves[1] = {name = "b"}
+rfGrand := [1]RfTree{{name = "g"}}
+rfLeaves[1].kids = rfGrand[]
+rfRoot := RfTree{name = "r", kids = rfLeaves[]}
+check(sizeOf(RfTree) == 16 and rfRoot.kids.len() == 2 and rfRoot.kids[1].kids[0].name == "g", "a struct holds []Self")
+rfRoot.kids[0].name = "z"
+check(rfLeaves[0].name == "z", "[]Self writes through")
+rfText.clear()
+_ = rfText.print(rfRoot.kids[1])
+check(rfText[].asString() == "RfTree{name = \"b\", kids = {RfTree{name = \"g\", kids = {}}}}", "[]Self prints")
+rfCount :: native proc(t: RfTree) -> Int
+  n := 0
+  for k in t.kids
+    n += 1
+    for g in k.kids do n += 1
+  end
+  return n
+end
+check(rfCount(rfRoot) == 3, "[]Self in a native proc")
+rfTreeLocal :: proc() -> Int
+  mine: [3]RfTree
+  t := RfTree{kids = mine[]} # a view of the proc's own memory, kept in its own locals
+  return t.kids.len()
+end
+check(rfTreeLocal() == 3, "[]Self viewing a local")
+RfKept :: struct
+  kids: static []RfKept
+end
+rfKeptAll: [2]RfKept
+rfKeptAll[0].kids = rfKeptAll[1..]
+check(rfKeptAll[0].kids.len() == 1, "static []Self")
+rfLeaves.sort(.name)
+check(rfLeaves[0].name == "b" and rfRoot.kids[0].name == "b", "sort structs holding []Self")
 
 check(pi > 3.14159 and pi < 3.1416 and tau == pi * 2.0 and inf > 1.0e30 and -inf < -1.0e30 and nan != nan, "pi, tau, inf, nan")
 log("bool", true, false, "int", 42, "float", 1.25, "neg", -0.5, "big", 123456789.0, "str", GREETING)

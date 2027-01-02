@@ -265,7 +265,8 @@ a runtime error (or a compile error, when it's a constant).
 `a[i..]` runs to the end, `a[..<j]` and `a[..=j]` start at 0, and `a[]` is all of it. A [range](#ranges)
 value works too: `a[r]` is `r.first` to `r.last`. It's a runtime error unless the slice is inside `a`
 (`0 <= i <= j <= a.len()`, with `j` one past the last). Slicing an array or builder gives a `[]T`, a
-`String` a `String`, and a `Blob` a `Blob`:
+`String` a `String`, and a `Blob` a `Blob`. A [`?&T`](types.md#references) is sliced whole: `r[]`
+is a `[]T` of its one `T`, or empty when it's nil:
 
 ```rio
 xs: [5]Int

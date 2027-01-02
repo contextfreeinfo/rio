@@ -294,6 +294,15 @@ static void header(void) {
   }
   n++;
   rio_init(&vm, mem, sizeof mem, code, 8192);
+  { /* a struct holding []Self: its layout stops there, not going round */
+    const char *s = "T* :: struct\n  n: Int\n  kids: []T\nend\nsee* :: host proc(t: &T)\n";
+    if (!rio_hostHeader(&vm, s, (uint32_t)strlen(s), scratch, sizeof scratch, "m", text, sizeof text) || !strstr(text, "#define m_T_LAYOUT \"{n:Int,kids:[]Self}\"\n")) {
+      printf("FAIL: rio_hostHeader: a struct holding []Self: %s\n%s\n", rio_error(&vm), text);
+      fails++;
+    }
+  }
+  n++;
+  rio_init(&vm, mem, sizeof mem, code, 8192);
   { /* a call to a proc only declared: checked, never run (a Rio proc wrapping a host one) */
     const char *s = "g :: host proc(x: Int) -> Int\nh* :: proc() -> Int\n  return g(1) + 1\nend\n";
     if (!rio_hostHeader(&vm, s, (uint32_t)strlen(s), scratch, sizeof scratch, "m", text, sizeof text) || !strstr(text, "m_g_SIG")) {

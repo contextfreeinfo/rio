@@ -239,6 +239,10 @@ static void rio_printElements(                                                  
   uint32_t k = rio_printWord(mem, d * 4), array = (k & 255) == rio_Print_array, i, shown;        \
   uint32_t size = rio_printWord(mem, (d + 1 + array) * 4);                                       \
   uint32_t e = rio_printWord(mem, (d + 2 + array) * 4);                                          \
+  if (!e) {                                                                                      \
+    rio_outBytes(o, "...", 3);                                                                   \
+    return;                                                                                      \
+  }                                                                                              \
   if (k & rio_Print_text) {                                                                      \
     if (depth) {                                                                                 \
       rio_outQuoted(o, mem + at, n);                                                             \

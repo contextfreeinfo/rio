@@ -724,6 +724,7 @@ int rio_newField(rio_Vm *vm);
 int rio_newType(rio_Vm *vm, int kind, int elem, uint32_t count, uint32_t size);
 int rio_sliceOf(rio_Vm *vm, int elem);
 int rio_refOf(rio_Vm *vm, int elem);
+int rio_ownSlice(rio_Vm *vm, int type);
 void rio_refValue(rio_Vm *vm, rio_Expr *e, int type);
 int rio_arrayOf(rio_Vm *vm, int elem, uint32_t count);
 int rio_enumArrayOf(rio_Vm *vm, int elem, int enumType);

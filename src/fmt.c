@@ -180,11 +180,12 @@ static int rio_fmtSpace(
   }
   if (rio_fmtIs(a, ":") || rio_fmtIs(a, ",")) return 1;
   if (
-    rio_fmtOperand(a) && (rio_fmtIs(b, "(") || rio_fmtIs(b, "[") || rio_fmtIs(b, "{") ||
+    rio_fmtOperand(a) && !rio_fmtIs(a, "static") &&
+    (rio_fmtIs(b, "(") || rio_fmtIs(b, "[") || rio_fmtIs(b, "{") ||
       rio_fmtExport(b, next) || (rio_fmtIs(b, "?") && a->kind == rio_Fmt_name &&
         (rio_fmtIs(next, ":") || rio_fmtIs(next, ","))))
   ) {
-    return 0; // a call, an index, T{...}, [N]T, name*, name?: T (but static ?&T)
+    return 0; // a call, an index, T{...}, [N]T, name*, name?: T (but static ?&T, static []T)
   }
   // [N]T, []?T.
   if (rio_fmtIs(a, "]") && (b->kind == rio_Fmt_name || rio_fmtIs(b, "?"))) {

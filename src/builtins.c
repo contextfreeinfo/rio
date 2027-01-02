@@ -63,6 +63,22 @@ static int rio_typeNameConst(rio_Vm *vm, int type) {
   return rio_stringConst(vm, "", 0).value / 4;
 }
 
+// The descriptor of a view that may be of a struct holding it (a ?&Node, a []Node): v's n words,
+// its element's descriptor last. Kept before its element's is made, so the struct's finds it again;
+// with no room to keep it, its element's isn't made, and it prints as ....
+static int rio_keptDescriptor(rio_Vm *vm, int type, uint32_t *v, int n) {
+  rio_Compiler *c = vm->compiler;
+  int slot = (int)vm->constCount, i;
+  if (c->descCount >= 32) return rio_findConsts(vm, v, n, 0);
+  for (i = 0; i < n; i++) rio_descPush(vm, v[i]);
+  if (rio_failed(vm)) return 0;
+  c->descType[c->descCount] = (uint16_t)type;
+  c->descSlot[c->descCount++] = (uint16_t)slot;
+  i = rio_descriptor(vm, rio_type(vm, type)->elem);
+  if (!rio_failed(vm)) ((rio_Val *)vm->mem)[slot + n - 1].u = (uint32_t)i;
+  return slot;
+}
+
 // The descriptor of a type, for printing: its first constant (print.h says what's in one). Made the
 // first time a type is printed, and kept: what a struct's or union's holds comes first, then, for a
 // struct, its name's and its fields' names' strings, one after another, then its own words.
@@ -102,7 +118,14 @@ int rio_descriptor(rio_Vm *vm, int type) {
   case rio_TypeKind_slice:
   case rio_TypeKind_builder:
   case rio_TypeKind_builderView: {
-    int e = rio_descriptor(vm, ty->elem), w = 0;
+    int e, w = 0;
+    if (rio_ownSlice(vm, type)) {
+      v[0] = rio_Print_slice;
+      v[1] = rio_type(vm, ty->elem)->size;
+      v[2] = 0;
+      return rio_keptDescriptor(vm, type, v, 3);
+    }
+    e = rio_descriptor(vm, ty->elem);
     text = ty->elem == rio_TypeId_byte ? rio_Print_text : 0;
     if (k == rio_TypeKind_array) {
       v[w++] = rio_Print_array | text;
@@ -119,21 +142,10 @@ int rio_descriptor(rio_Vm *vm, int type) {
     if (k == rio_TypeKind_builder) v[w++] = ty->count;
     return rio_failed(vm) ? 0 : rio_findConsts(vm, v, w, 0);
   }
-  case rio_TypeKind_ref: { // kept before its T's is made, so a node's ?&Node finds it again
-    if (c->descCount >= 32) { // no room to keep it: its T isn't made, and it prints as ...
-      v[0] = rio_Print_ref;
-      v[1] = 0;
-      return rio_findConsts(vm, v, 2, 0);
-    }
-    slot = (int)vm->constCount;
-    rio_descPush(vm, rio_Print_ref);
-    rio_descPush(vm, 0);
-    if (rio_failed(vm)) return 0;
-    c->descType[c->descCount] = (uint16_t)type;
-    c->descSlot[c->descCount++] = (uint16_t)slot;
-    i = rio_descriptor(vm, ty->elem);
-    if (!rio_failed(vm)) ((rio_Val *)vm->mem)[slot + 1].u = (uint32_t)i;
-    return slot;
+  case rio_TypeKind_ref: {
+    v[0] = rio_Print_ref;
+    v[1] = 0;
+    return rio_keptDescriptor(vm, type, v, 2);
   }
   case rio_TypeKind_struct:
   case rio_TypeKind_union:

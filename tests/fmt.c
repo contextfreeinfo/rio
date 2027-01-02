@@ -38,6 +38,7 @@ static const Case cases[] = {
    "P :: struct\n  x: Int\nend\nE :: enum\n  a\nend\nU :: union\n  Int\nend\n"},
   {"C* :: class\nx * , y: Int\nend\nL :: class [T]\nitems*: []T\nend\nclass := 1\nlog(class)\n",
    "C* :: class\n  x*, y: Int\nend\nL :: class[T]\n  items*: []T\nend\nclass := 1\nlog(class)\n"}, /* (class: a word only ending a line after ::, or before [T]) */
+  {"S :: struct\n  xs: static []Int\n  r: static ?&S\nend\n", "S :: struct\n  xs: static []Int\n  r: static ?&S\nend\n"},
   {"g :: static proc()\nend\nh :: callback proc()\nend\nk :: host proc()\nn := 1\n",
    "g :: static proc()\nend\nh :: callback proc()\nend\nk :: host proc()\nn := 1\n"},
   {"f :: native proc(x: Int) -> Int\ny := x\nreturn y\nend\nP.g :: static native proc()\nend\n", /* (native proc: a body, indented) */

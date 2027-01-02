@@ -482,10 +482,12 @@ int rio_mentions(rio_Vm *vm, int t, int type) {
   uint32_t i;
   switch (y->kind) {
   case rio_TypeKind_param: return type == -1 || t == type || (type == -2 && y->elem == rio_NO_PROC);
-  case rio_TypeKind_slice:
   case rio_TypeKind_array:
   case rio_TypeKind_builder:
   case rio_TypeKind_builderView: return rio_mentions(vm, y->elem, type);
+  // A view may be of a struct holding it (a node's []Node): a struct that isn't generic names no T,
+  // so it isn't followed.
+  case rio_TypeKind_slice:
   case rio_TypeKind_ref: {
     rio_Type *e = rio_type(vm, y->elem);
     return !(e->kind == rio_TypeKind_struct && !e->elem) && rio_mentions(vm, y->elem, type);
@@ -1059,8 +1061,12 @@ void rio_structDef(rio_Vm *vm, const char *name, int nameLen, int isClass) {
       c->fieldType = 1;
       t = rio_parseType(vm);
       c->fieldType = 0;
-      if (rio_namesType(vm, t, index)) {
-        rio_FAIL(, "a struct can't hold itself: a ?&Name field can view one");
+      // A []Name field views others of its kind (a node's children): two words, whatever its size.
+      if (
+        !(rio_type(vm, t)->kind == rio_TypeKind_slice && rio_type(vm, t)->elem == index) &&
+        rio_namesType(vm, t, index)
+      ) {
+        rio_FAIL(, "a struct can't hold itself: a ?&Name or []Name field can view some");
       }
       if (kept && !rio_isViewKind(rio_type(vm, t)->kind) && !rio_type(vm, t)->hasRefs) {
         rio_FAIL(, "static is for a view (a String, a Blob, a []T) or a value holding views");

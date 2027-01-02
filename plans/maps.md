@@ -11,8 +11,7 @@ rewritten only if this goes ahead. Numbers marked ~ are estimates, not measured 
    copied in, so the map holds no views: it's zero-initialized, works as a global, a field, anywhere.
    Lookups and inserts take any `String` or `Blob`. An insert fails (`put` gives false, `m[k] = v` is a
    runtime error) when entries or bytes are full. `delete` leaves its bytes unused until `compact()`,
-   which reclaims entries and bytes in one pass; an insert that finds entries or bytes full while
-   holes are present compacts first. Int keys take no third size: `map[64, Int]Int`. Inline
+   which reclaims entries and bytes in one pass. Inserts never compact (Decided 8). Int keys take no third size: `map[64, Int]Int`. Inline
    `Blob[N]` keys and the reserved builder-backed form are dropped; `map[String]V` views every
    string-keyed map.
 2. **`??V` is caught at the use, not the type:** a map whose V can be nil (`map[.., ?Int]`) is fine.
@@ -28,8 +27,8 @@ rewritten only if this goes ahead. Numbers marked ~ are estimates, not measured 
 4. **Key views follow builder precedent:** a key from `m.keyAt(i)` or a loop's `k` views the map's
    key bytes and lasts until the map next changes, as a builder's slice does; copy it into a `Blob`
    to keep it. `compact()`'s docs spell out all its risks: it's O(n); it changes `indexOf`/`add` ids;
-   it ends key views; inside a loop over the map it's an error; an insert can run it on its own when
-   entries or bytes are full but holes are present.
+   it ends key views; inside a loop over the map it's an error. Only an explicit `m.compact()` runs
+   it (Decided 8).
 5. **Rio isn't only for Rinc, so sizes scale:** index slots are 1, 2 or 4 bytes and key ends 2 or
    4 bytes, picked from N and B at compile time (1 byte to 255 entries, 2 to 65535, 4 above; ends 2
    bytes to a 65535-byte budget, 4 above). So small maps stay small on a board, and a desktop
@@ -40,6 +39,10 @@ rewritten only if this goes ahead. Numbers marked ~ are estimates, not measured 
    `String` view of the whole key space: stale bytes included until `compact()`, no key boundaries,
    lasting until the map next changes.
 7. **Every remaining hole below is decided as its recommendation says** (1, 3, 6-12, 14).
+8. **No automatic compaction.** Compacting isn't automatically safe (it changes ids and ends key
+   views), so inserts never compact: a full map fails or errors even with holes, and the message
+   says how many holes `m.compact()` would free. Ids and key views change only at a visible
+   `compact()` call. A map with many inserts and deletes calls `compact()` now and then.
 
 ## Summary
 
@@ -143,8 +146,9 @@ bo 27
 | `m.clear()` | empties it | O(N + B) |
 | `for v, k in m` | entries in order, skipping holes; `v` is the value itself (a place), `k` a copy (a `String` viewing the map for byte keys) | O(N) |
 
-- An insert that finds entries or bytes full, with holes present, compacts first, then inserts if
-  there's room. Otherwise it fails (`put`, `add`) or is a runtime error (`m[k] =`).
+- An insert that finds entries or bytes full fails (`put`, `add`) or is a runtime error (`m[k] =`),
+  holes or not: it never compacts. The error gives the holes, e.g. "map full: 12 holes; m.compact()
+  frees them".
 - Keys for byte maps are any `String` or `Blob` view, copied in by bytes. `m["ann"]` and `m[name[]]`
   with a `Blob[..16]` builder both work. A key longer than B can't be there, so reading with one gives
   zero, nil, false.
@@ -299,7 +303,7 @@ reproducible. The order a map iterates in never depends on the hash; only speed 
 - A model test: random operations (put, delete, compact, clear, lookups, iteration) against a Python
   dict plus a hole list, checking order, `len`, `indexOf`, bytes used and `gen` after every step; keys
   colliding on purpose (equal slots); byte budgets filled exactly, then freed by deletes and reclaimed
-  by the auto-compact; empty keys; N and B at 1, 255, 256 and 65535 (the slot and end widths' edge).
+  by an explicit compact (and an insert into a full map with holes failing, not compacting); empty keys; N and B at 1, 255, 256 and 65535 (the slot and end widths' edge).
 - Packed maps: pack, unpack, compare; a damaged packed map gives a runtime error, not a crash.
 - Each backend the same: VM, AOT, JIT and native procs, run by the usual matrix (rinc on the board,
   Windows, Linux by zig cross and WSL, web). On the board: a map op in a native proc, a big map as a

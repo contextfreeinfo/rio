@@ -435,10 +435,11 @@ rules for views (see [where views can live](#where-views-can-live)). `&place` gi
 `?&T` goes, and `nil` clears it; it starts as nil. `if name := x` is true when x views one, with
 `name` that place inside (a reference: assigning to it writes the place). `x == nil`, `x != nil`,
 `if x` and `not x` test it; like a `[]T`, it has no other `==`, and a struct holding one doesn't
-compare. It prints as what it views, or nil. A struct can view its own kind (`parent: ?&Node`),
-though it can't hold one. A `&T` field is an error, since it couldn't start as nil, and so is
-`??&T`, which could already be nil. `?&?Int` is fine: a view of a maybe `Int`. A host proc can't
-take or give one.
+compare. It prints as what it views, or nil. `r[]` is a `[]T` of its `T`, or an empty one when
+it's nil, viewing what `r` does. A struct can view its own kind (`parent: ?&Node`, or
+`kids: []Node`), though it can't hold one, nor an array of them. A `&T` field is an error, since
+it couldn't start as nil, and so is `??&T`, which could already be nil. `?&?Int` is fine: a view of
+a maybe `Int`. A host proc can't take or give one.
 
 ```rio
 Ship :: struct

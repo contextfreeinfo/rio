@@ -253,6 +253,18 @@ int rio_sliceOf(rio_Vm *vm, int elem) {
   return rio_newType(vm, rio_TypeKind_slice, elem, 0, 8);
 }
 
+// A slice of a struct holding a slice of its own kind (a node's []Node): what walks a type's parts
+// stops there, or it would go round for ever.
+int rio_ownSlice(rio_Vm *vm, int type) {
+  rio_Type *y = rio_type(vm, type), *e = rio_type(vm, y->elem);
+  int i;
+  if (y->kind != rio_TypeKind_slice || e->kind != rio_TypeKind_struct) return 0;
+  for (i = 0; i < e->fieldCount; i++) {
+    if (rio_field(vm, e->firstField + i)->type == type) return 1;
+  }
+  return 0;
+}
+
 // ?&T: one word, whatever T is.
 int rio_refOf(rio_Vm *vm, int elem) {
   int i;
