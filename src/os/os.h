@@ -58,11 +58,34 @@ static void rio_osStart(int argc, char **argv) {
 
 // ------------------------------------------------------------------ arguments in memory
 
+// Bytes at [at, at + n) of memory, or 0.
+static uint8_t *rio_osAt(uint32_t at, uint32_t n) {
+  uint32_t size = (uint32_t)(rio_OS_MEM_SIZE);
+  return at <= size && n <= size - at ? (uint8_t *)(rio_OS_MEM) + at : 0;
+}
+static uint32_t rio_osWord(const uint8_t *p) {
+  uint32_t w;
+  memcpy(&w, p, 4);
+  return w;
+}
+
 // A String or Blob argument, two words giving where it is and how long, as bytes; 0 if it isn't all
 // in memory.
-static uint8_t *rio_osBytes(const rio_Val *a) {
-  uint32_t at = a[0].u, n = a[1].u, size = (uint32_t)(rio_OS_MEM_SIZE);
-  return at <= size && n <= size - at ? (uint8_t *)(rio_OS_MEM) + at : 0;
+static uint8_t *rio_osBytes(const rio_Val *a) { return rio_osAt(a[0].u, a[1].u); }
+
+// A Blob[..] argument, three words: where its length is, where its bytes start, and its capacity.
+// rio_osBuilder empties it and gives its bytes, 0 if it isn't all in memory; rio_osBuilt sets its
+// length, up to its capacity.
+static uint8_t *rio_osBuilder(const rio_Val *a) {
+  uint8_t *len = rio_osAt(a[0].u, 4), *bytes = rio_osAt(a[1].u, a[2].u);
+  if (!len || !bytes) return 0;
+  memset(len, 0, 4);
+  return bytes;
+}
+static void rio_osBuilt(const rio_Val *a, size_t n) {
+  uint8_t *len = rio_osAt(a[0].u, 4);
+  uint32_t w = (uint32_t)(n < a[2].u ? n : a[2].u);
+  if (len) memcpy(len, &w, 4);
 }
 
 // A String argument, such as a path, a name or a command, as C text in buf; 0 if it doesn't fit
@@ -75,10 +98,11 @@ static const char *rio_osText(const rio_Val *a, char *buf, size_t cap) {
   return buf;
 }
 
-// Copies n bytes into a Blob argument, as many as fit, and returns n.
+// Fills a Blob[..] argument with n bytes, as many as fit, and returns n.
 static int32_t rio_osPut(const rio_Val *out, const void *s, size_t n) {
-  uint8_t *o = rio_osBytes(out);
-  if (o && n) memcpy(o, s, n < out[1].u ? n : out[1].u);
+  uint8_t *o = rio_osBuilder(out);
+  if (o && n) memcpy(o, s, n < out[2].u ? n : out[2].u);
+  if (o) rio_osBuilt(out, n);
   return (int32_t)n;
 }
 
@@ -609,10 +633,19 @@ void rio_ffi_os_exit(rio_Val *a) {
 
 // ------------------------------------------------------------------ text in and out
 
+// What os.write wrote since its last line break: a prompt, which os.readLine's line editor, drawing
+// the line again from its start, draws again too.
+static char rio_osTail[256];
+static int rio_osTailLen;
+
 void rio_ffi_os_write(rio_Val *a) {
   const uint8_t *s = rio_osBytes(a);
-  if (s) fwrite(s, 1, a[1].u, stdout);
+  uint32_t n = s ? a[1].u : 0, from = n;
+  if (s) fwrite(s, 1, n, stdout);
   fflush(stdout);
+  while (from > 0 && s[from - 1] != '\n') from--;
+  if (from > 0) rio_osTailLen = 0;
+  for (; from < n && rio_osTailLen < (int)sizeof rio_osTail; from++) rio_osTail[rio_osTailLen++] = (char)s[from];
 }
 void rio_ffi_os_writeErr(rio_Val *a) {
   const uint8_t *s = rio_osBytes(a);
@@ -620,21 +653,87 @@ void rio_ffi_os_writeErr(rio_Val *a) {
   if (s) fwrite(s, 1, a[1].u, stderr);
   fflush(stderr);
 }
+// Standard input's bytes not read yet, ahead of the rest: a line typed at the terminal, with its line
+// break, or what a line cut short left.
+static char rio_osAhead[rio_LINE + 2];
+static int rio_osAheadAt, rio_osAheadLen;
+static int rio_osInByte(void) { // -1 at the end
+  return rio_osAheadAt < rio_osAheadLen ? (unsigned char)rio_osAhead[rio_osAheadAt++] : getchar();
+}
+static void rio_osInBack(int c) { // back in front, for the next read
+  if (c < 0) return;
+  if (!rio_osAheadAt) {
+    memmove(rio_osAhead + 1, rio_osAhead, (size_t)rio_osAheadLen);
+    rio_osAheadAt++;
+    rio_osAheadLen++;
+  }
+  rio_osAhead[--rio_osAheadAt] = (char)c;
+}
+
+// os.Read, what os.readLine says
+enum { rio_OsRead_line, rio_OsRead_cut, rio_OsRead_ended };
+
 void rio_ffi_os_readLine(rio_Val *a) {
-  static char line[rio_LINE];
-  const uint8_t *prompt = rio_osBytes(a);
-  int n = rio_osLine(prompt ? (const char *)prompt : "", prompt ? (int)a[1].u : 0, line, sizeof line);
-  if (n == -2) raise(SIGINT); // Ctrl+C, read as a key: do what Ctrl+C does
-  a[0].i = n < 0 ? -1 : rio_osPut(a + 2, line, (size_t)n);
+  rio_Val line[3]; // (a[0] is its result too)
+  uint8_t *out = rio_osBuilder(a);
+  uint32_t cap = a[2].u, n = 0;
+  int c, ended = 0;
+  memcpy(line, a, sizeof line);
+  if (rio_osAheadAt == rio_osAheadLen && rio_osIsTerminal()) { // a line typed, edited as it's typed
+    int got = rio_osLine(rio_osTail, rio_osTailLen, rio_osAhead, rio_LINE);
+    if (got == -2) raise(SIGINT); // Ctrl+C, read as a key: do what Ctrl+C does
+    rio_osAheadAt = rio_osAheadLen = 0;
+    if (got >= 0) {
+      rio_osAhead[got] = '\n';
+      rio_osAheadLen = got + 1;
+    }
+    ended = got < 0;
+  }
+  rio_osTailLen = 0; // (its line break ends the prompt's line)
+  if (!out || ended) {
+    a[0].i = rio_OsRead_ended;
+    return;
+  }
+  for (;;) {
+    if ((c = rio_osInByte()) < 0) { // the end: a last line without a line break, or nothing
+      a[0].i = n ? rio_OsRead_line : rio_OsRead_ended;
+      break;
+    }
+    if (c == '\n') {
+      if (n && out[n - 1] == '\r') n--;
+      a[0].i = rio_OsRead_line;
+      break;
+    }
+    if (n == cap) { // full: a line break next, or \r\n, ends the line; else the rest is the next read's
+      int c2 = c == '\r' ? rio_osInByte() : -1;
+      if (c2 == '\n') {
+        a[0].i = rio_OsRead_line;
+        break;
+      }
+      rio_osInBack(c2);
+      rio_osInBack(c);
+      a[0].i = rio_OsRead_cut;
+      break;
+    }
+    out[n++] = (uint8_t)c;
+  }
+  rio_osBuilt(line, n);
 }
 void rio_ffi_os_readAll(rio_Val *a) {
   static char chunk[1 << 14];
-  uint8_t *out = rio_osBytes(a);
+  uint8_t *out = rio_osBuilder(a);
   size_t n = 0, got;
+  uint32_t cap = a[2].u;
+  while (rio_osAheadAt < rio_osAheadLen) {
+    int c = rio_osInByte();
+    if (out && n < cap) out[n] = (uint8_t)c;
+    n++;
+  }
   while ((got = fread(chunk, 1, sizeof chunk, stdin)) > 0) {
-    if (out && n < a[1].u) memcpy(out + n, chunk, got < a[1].u - n ? got : a[1].u - n);
+    if (out && n < cap) memcpy(out + n, chunk, got < cap - n ? got : cap - n);
     n += got;
   }
+  if (out) rio_osBuilt(a, n);
   a[0].i = (int32_t)n;
 }
 
@@ -643,17 +742,19 @@ void rio_ffi_os_readAll(rio_Val *a) {
 void rio_ffi_os_fileRead(rio_Val *a) {
   static char chunk[1 << 14];
   const char *path = rio_osText(a, rio_osPath, sizeof rio_osPath);
-  uint8_t *out = rio_osBytes(a + 2);
+  uint8_t *out = rio_osBuilder(a + 2);
   FILE *f = path ? fopen(path, "rb") : 0;
   size_t n = 0, got;
+  uint32_t cap = a[4].u;
   if (!f) {
     a[0].i = -1;
     return;
   }
   while ((got = fread(chunk, 1, sizeof chunk, f)) > 0) {
-    if (out && n < a[3].u) memcpy(out + n, chunk, got < a[3].u - n ? got : a[3].u - n);
+    if (out && n < cap) memcpy(out + n, chunk, got < cap - n ? got : cap - n);
     n += got;
   }
+  if (out) rio_osBuilt(a + 2, n);
   a[0].i = ferror(f) ? -1 : (int32_t)n;
   fclose(f);
 }
@@ -718,7 +819,7 @@ static void rio_osName(int dir, const char *name, int *used) { // one more, if i
 void rio_ffi_os_dir(rio_Val *a) {
   const char *path = rio_osText(a, rio_osPath, sizeof rio_osPath);
   int used = 0, i, at = 0;
-  uint8_t *out = rio_osBytes(a + 2);
+  uint8_t *out = rio_osBuilder(a + 2);
   rio_osNameCount = 0;
   if (!path) {
     a[0].i = -1;
@@ -758,11 +859,12 @@ void rio_ffi_os_dir(rio_Val *a) {
   for (i = 0; i < rio_osNameCount; i++) { // as many lines as fit
     const char *s = rio_osNames + rio_osNameAt[i];
     size_t n = strlen(s);
-    if (!out || at + n + 1 > a[3].u) break;
+    if (!out || at + n + 1 > a[4].u) break;
     memcpy(out + at, s, n);
     out[at + n] = '\n';
     at += (int)n + 1;
   }
+  if (out) rio_osBuilt(a + 2, (size_t)at);
   a[0].i = rio_osNameCount;
 }
 void rio_ffi_os_dirMake(rio_Val *a) {
@@ -803,17 +905,6 @@ static int rio_osExitCode(int status) {
 #else
   return status != -1 && WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 #endif
-}
-
-// Bytes at [at, at + n) of memory, or 0.
-static uint8_t *rio_osAt(uint32_t at, uint32_t n) {
-  uint32_t size = (uint32_t)(rio_OS_MEM_SIZE);
-  return at <= size && n <= size - at ? (uint8_t *)(rio_OS_MEM) + at : 0;
-}
-static uint32_t rio_osWord(const uint8_t *p) {
-  uint32_t w;
-  memcpy(&w, p, 4);
-  return w;
 }
 
 // A []String argument, giving where its elements start and how many, each a String's two words,

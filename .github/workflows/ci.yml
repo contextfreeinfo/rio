@@ -21,6 +21,9 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       go: ${{ steps.check.outputs.go }}
+      # a tag's name, or a nightly's time started, UTC to the minute (rio-202701021530Z-linux-x86_64.tar.gz),
+      # made here once so every system's files have the same one
+      version: ${{ steps.check.outputs.version }}
     steps:
       - id: check
         env:
@@ -32,6 +35,7 @@ jobs:
             [ "$last" = "$GITHUB_SHA" ] && go=false
           fi
           echo "go=$go" >> "$GITHUB_OUTPUT"
+          echo "version=$([ "$GITHUB_REF_TYPE" = tag ] && echo "$GITHUB_REF_NAME" || date -u +%Y%m%d%H%MZ)" >> "$GITHUB_OUTPUT"
 
   test:
     needs: check
@@ -170,7 +174,7 @@ jobs:
 
   build-release:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    needs: [test, sanitize, fuzz, jit]
+    needs: [check, test, sanitize, fuzz, jit]
     strategy:
       matrix:
         include:
@@ -199,11 +203,11 @@ jobs:
       - name: Package
         shell: bash
         run: |
-          version=$([ "$GITHUB_REF_TYPE" = tag ] && echo "$GITHUB_REF_NAME" || echo nightly)
-          # just the one program (rio -help and rio -license say the rest): rio.exe zipped, or rio in a
-          # gzipped tar (which keeps it executable)
+          version="${{ needs.check.outputs.version }}"
+          # just the one program (rio -help and rio -license say the rest): rio.exe zipped (at the zip's
+          # top, as Rinc's is), or rio in a gzipped tar (which keeps it executable)
           name="rio-$version-${{ matrix.name }}"
-          if [ -f build/Release/rio.exe ]; then 7z a "$name.zip" ./build/Release/rio.exe > /dev/null
+          if [ -f build/Release/rio.exe ]; then (cd build/Release && 7z a "$GITHUB_WORKSPACE/$name.zip" rio.exe > /dev/null)
           else tar czf "$name.tar.gz" -C build rio; fi
       - uses: actions/setup-node@v4
         with:
@@ -211,7 +215,7 @@ jobs:
       - name: Package the VS Code extension, with this rio in it
         shell: bash
         run: |
-          version=$([ "$GITHUB_REF_TYPE" = tag ] && echo "$GITHUB_REF_NAME" || echo nightly)
+          version="${{ needs.check.outputs.version }}"
           cd editors/vscode
           mkdir -p bin
           if [ -f ../../build/Release/rio.exe ]; then cp ../../build/Release/rio.exe bin/; else cp ../../build/rio bin/ && chmod +x bin/rio; fi

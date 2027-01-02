@@ -71,4 +71,24 @@ log(row[])
   7 42100
 ```
 
+## Reading lines
+
+A program the `rio` command runs reads its input a line at a time with `os.readLine`, into a byte
+builder: it empties the builder, fills it with the next line (without its line break), and says
+`.line`, or `.cut` when the line was longer than the builder holds (the rest of it comes next), or
+`.ended` at the end of the input. For a prompt, write one first:
+
+```rio fragment
+import os
+
+name: Blob[..40]
+os.write("name? ")
+if os.readLine(name) == .line
+  log("hello,", name[])
+end
+```
+
+Its other reads, of files, folders and arguments, fill a builder the same way (see
+[module os](../guide/os.md)).
+
 Next: [methods, enums, unions and maybes](types.md).

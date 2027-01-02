@@ -73,6 +73,27 @@ if pasted != ["g :: proc() -> Int", "  return 7", "end"]:
     fails.append("pasted: %r" % pasted)
 if not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
     fails.append("exit: %r" % status)
+
+# A program's os.readLine at the terminal: its prompt, os.write's, drawn again with the line; a line
+# longer than the builder cut, the rest the next read's (not typed again); Ctrl+D the end.
+program = os.path.join(home, "read.rio")
+with open(program, "w") as f:
+    f.write('import os\nline: Blob[..4]\nos.write("name? ")\nfor\n  r := os.readLine(line)\n'
+            '  log("got", line.asString(), r == .line, r == .cut, r == .ended)\n  if r == .ended do break\nend\n')
+pid, fd = pty.fork()
+if pid == 0:
+    os.execv(rio, [rio, program])
+out = b""
+drain(1.0)
+send("abcdefg\r")
+send("\x04", 1.0)
+_, status = os.waitpid(pid, 0)
+shown = out.replace(b"\r", b"").decode("utf-8", "replace")
+got = [l for l in shown.split("\n") if l.startswith("got")]
+if b"\rname? abcdefg" not in out:
+    fails.append("the prompt, drawn again: %r" % out)
+if got != ["got abcd false true false", "got efg true false false", "got  false false true"]:
+    fails.append("lines read: %r" % got)
 for f in fails:
     print("FAIL " + f)
 print("the REPL came through" if not fails else "%d failed" % len(fails))

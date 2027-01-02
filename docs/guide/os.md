@@ -10,10 +10,10 @@ them in C. All of it is in `src/os`, apart from Rio itself.
 ```rio
 import os
 
-buf: Blob[256]
+text: Blob[..256]
 check := os.fileWrite("os-example.txt", "one\ntwo\n") == 0
-n := os.fileRead("os-example.txt", buf[])
-os.write(buf[0..<n].asString())
+n := os.fileRead("os-example.txt", text)
+os.write(text.asString())
 log(check, n, os.fileDelete("os-example.txt"), os.fileKind("os-example.txt"))
 ```
 
@@ -23,8 +23,10 @@ two
 true 8 0 0
 ```
 
-As in Rinc's `pc`, what a proc reads goes into a `Blob` it's given (as much as fits), and it says the
-whole length, or -1 when there's none. What a proc does says 0, or -1 when it couldn't. Paths are as
+What a proc reads goes into a byte builder it's given, a `Blob[..]`: it's emptied, then filled with as
+much as fits, so its `len()` is how much. The proc says the whole length (more than `len()`: it didn't
+all fit), or -1 when there's none; `os.readLine` says an `os.Read` instead. What a proc does says 0,
+or -1 when it couldn't. Paths are as
 the system takes them; on Windows, `/` works as `\` does.
 
 | procs | |
@@ -51,11 +53,27 @@ r := os.run({"git", "log", "-1"}, {out = buf[]})
 log(buf[0..<min(r[1], buf.len())].asString())
 ```
 
-`os.readLine` reads a line typed after a prompt. At a terminal it's edited as it's typed, as the
-REPL's lines are: the arrows, Home and End, Ctrl+Left and Right (or Alt+B and F) by words, Backspace,
+`os.readLine(line)` reads the next line of standard input into `line`, a byte builder, without its
+line break (`\n`, or `\r\n`), and says what it read, an `os.Read`: `.line`, a whole line; `.cut`, as
+much of the line as fit, the builder full, with the rest of the line left for the next read; or
+`.ended`, nothing, at the end of the input. So a loop reads every line, long ones in pieces:
+
+```rio fragment
+import os
+
+line: Blob[..80]
+for
+  r := os.readLine(line)
+  if r == .ended do break
+  log(line[], r == .cut)   # a piece of a longer line: true
+end
+```
+
+It takes no prompt: write one first, with `os.write`. At a terminal it's edited as it's typed, as the
+REPL's lines are, with what `os.write` wrote on its line before it as its prompt: the arrows, Home and End, Ctrl+Left and Right (or Alt+B and F) by words, Backspace,
 Delete, Ctrl+K and Ctrl+U (cutting to the end or the start), Ctrl+W (a word back), Ctrl+Y (what was
 cut, back), and Up and Down (or Ctrl+P and N) for the lines typed before. Ctrl+D on an empty line is the
-end of the input (-1), and Ctrl+C stops the program, as it does anywhere. Reading from a pipe or a
+end of the input (`.ended`), and Ctrl+C stops the program, as it does anywhere. Reading from a pipe or a
 file, it reads a line as it comes.
 
 A view into a builder is the builder's bytes as they are now: building two paths in the same builder,

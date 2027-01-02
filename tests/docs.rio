@@ -69,7 +69,7 @@ end
 
 # ---------------------------------------------------------------- the arguments
 
-arg: Blob[PATH_BYTES]
+arg: Blob[..PATH_BYTES]
 rio: Blob[..PATH_BYTES]
 work: Blob[..PATH_BYTES]
 EXTRAS :: 16
@@ -79,8 +79,8 @@ extraLen: [EXTRAS]Int
 extras := 0
 
 argText :: proc(i: Int) -> String
-  n := os.arg(i, arg[])
-  return arg[0..<max(n, 0)].asString()
+  _ = os.arg(i, arg)
+  return arg.asString()
 end
 
 if os.argCount() < 3
@@ -105,7 +105,7 @@ end
 
 # ---------------------------------------------------------------- a Markdown file's blocks
 
-md: Blob[MD_BYTES] # the file
+md: Blob[..MD_BYTES] # the file
 mdLen := 0
 lineAt: [MD_LINES]Int # where each of its lines starts (and its end, after the last)
 lines := 0
@@ -337,11 +337,11 @@ example :: proc(b: Int)
     _ = args.push(extra[extraAt[i]..<extraAt[i] + extraLen[i]].asString())
   end
   _ = args.push("main.rio")
-  back: Blob[PATH_BYTES] # (run from the example's folder: its messages name its files as they are)
-  n := os.cwd(back[])
+  back: Blob[..PATH_BYTES] # (run from the example's folder: its messages name its files as they are)
+  _ = os.cwd(back)
   _ = os.cwdSet(place(""))
   r := os.run(args[], {out = out[], errorsToo = true})
-  _ = os.cwdSet(back[0..<n].asString())
+  _ = os.cwdSet(back.asString())
   # what it wrote, its \r taken out (lines may end \r\n, or \r\r\n through Windows' text mode)
   got: Blob[..OUT_BYTES]
   for c in out[0..<min(r[1], out.len())]
@@ -380,7 +380,7 @@ end
 
 # the examples in one Markdown file
 runFile :: proc(p: String)
-  mdLen = os.fileRead(p, md[])
+  mdLen = os.fileRead(p, md)
   if mdLen < 0 or mdLen > md.len() or not readBlocks()
     log("FAIL", p, "can't read it (or it's too big)")
     fails += 1
@@ -408,7 +408,7 @@ end
 
 # Markdown files, and folders of them, in order: a folder's files by name, then its folders, each in
 # turn (as tests/docs.py walks them). Rio has no recursion: the folders still to see wait on a stack
-listing: Blob[LISTING_BYTES]
+listing: Blob[..LISTING_BYTES]
 stack: Blob[..LISTING_BYTES] # their paths, end to end
 stackAt: [FOLDERS]Int  # where each one starts
 stackCount := 0
@@ -436,7 +436,7 @@ walk :: proc(root: String)
       end
       continue
     end
-    n := os.dir(p, listing[])
+    n := os.dir(p, listing)
     if n < 0
       continue
     end

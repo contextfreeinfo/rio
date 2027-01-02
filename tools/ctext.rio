@@ -9,19 +9,15 @@ if os.argCount() != 3
   os.writeErr("usage: rio tools/ctext.rio in out name\n")
   os.exit(2)
 end
-arg: Blob[PATH_BYTES]
 inPath: Blob[..PATH_BYTES]
 outPath: Blob[..PATH_BYTES]
 name: Blob[..PATH_BYTES]
-n := os.arg(0, arg[])
-_ = inPath.pushAll(arg[0..<n])
-n = os.arg(1, arg[])
-_ = outPath.pushAll(arg[0..<n])
-n = os.arg(2, arg[])
-_ = name.pushAll(arg[0..<n])
+_ = os.arg(0, inPath)
+_ = os.arg(1, outPath)
+_ = os.arg(2, name)
 
-text: Blob[IN_BYTES]
-size := os.fileRead(inPath.asString(), text[])
+text: Blob[..IN_BYTES]
+size := os.fileRead(inPath.asString(), text)
 if size < 0 or size > text.len()
   os.writeErr("can't read it (or it's over IN_BYTES)\n")
   os.exit(1)
