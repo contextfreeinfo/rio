@@ -243,14 +243,18 @@ int main(void) {
   rooms("the first error", "r29", 0);
 
   { /* the constants: all mem holds (the host's share): too many said at once */
-    static unsigned char tiny[1024];
+    // 15 spare bytes: rio_init aligns mem to 16 and needs 1024 after that, wherever tiny lands.
+    static unsigned char tiny[1024 + 15];
     Found f;
     rio_Usage u;
     srcLen = 0;
     ADD("# constants\n");
     for (i = 0; i < 300; i++) ADD("c%d := [3]Int{%d, %d, %d}\n", i, i * 3 + 100000, i * 3 + 100001, i * 3 + 100002);
     memset(&u, 0, sizeof u);
-    rio_init(&vm, tiny, sizeof tiny, 0, 0);
+    if (rio_init(&vm, tiny, sizeof tiny, 0, 0)) {
+      printf("FAIL %d: too many constants: rio_init refused %u bytes\n", n + 1, (unsigned)sizeof tiny);
+      fails++;
+    }
     rio_setLoader(&vm, loader, 0);
     rio_trackUsage(&vm, &u);
     starts = 0;
