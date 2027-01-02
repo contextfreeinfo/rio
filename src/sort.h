@@ -19,6 +19,8 @@
 //   bits 26-28   its kind: 0 Int (or an enum), 1 a signed bitfield, 2 Float (NaN sorts last), 3 a
 //                String or Blob (by bytes, then length, as scmp), 4 a byte
 //   bit 29       descending
+//   bit 30       through a ?&T: bits 16-25 are its word in the item, and the key's byte is in
+//                its T; nil sorts after every value, either way
 // The positions the sort moves are items, or with indexed, the Ints naming them: rio_sortLess
 // compares two positions' items and rio_sortSwap swaps two positions, so one sort serves both.
 #ifndef rio_SORT_H
@@ -29,6 +31,7 @@
 #define rio_SORT_KEY_WIDTH 21
 #define rio_SORT_KEY_KIND 26
 #define rio_SORT_KEY_DOWN (1u << 29)
+#define rio_SORT_KEY_REF (1u << 30)
 enum {
   rio_SortKey_int, rio_SortKey_bits, rio_SortKey_float, rio_SortKey_bytes, rio_SortKey_byte,
 };
@@ -57,6 +60,17 @@ static int rio_sortLess(const rio_Sorter *s, uint32_t i, uint32_t j) {          
     uint32_t key = s->keys[k], at = key & 0xFFFF, kind = key >> 26 & 7, width = key >> 21 & 31;   \
     uint32_t a = 0, b = 0, m, n;                                                                  \
     int order;                                                                                    \
+    x = rio_sortAt(s, i);                                                                         \
+    y = rio_sortAt(s, j);                                                                         \
+    if (key >> 30 & 1) {                                                                          \
+      memcpy(&m, x + (key >> 16 & 1023) * 4, 4);                                                  \
+      memcpy(&n, y + (key >> 16 & 1023) * 4, 4);                                                  \
+      x = s->mem + m;                                                                             \
+      y = s->mem + n;                                                                             \
+      width = 0;                                                                                  \
+      if (!m != !n) return !n;                                                                    \
+      if (!m) continue;                                                                           \
+    }                                                                                             \
     memcpy(&a, x + at, kind == 4 ? 1 : 4);                                                        \
     memcpy(&b, y + at, kind == 4 ? 1 : 4);                                                        \
     if (kind == 2) {                                                                              \

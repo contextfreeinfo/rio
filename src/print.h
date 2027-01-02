@@ -22,6 +22,7 @@
 //                                  (negative: signed), and its value's descriptor (an enum's or a
 //                                  Bool's; 0: Int)
 //   range                          nothing more (a Range: first..=last)
+//   ref                            its T's descriptor (a ?&T: nil, or its T; 0: not made, as ...)
 // Constants are slots: a descriptor names its strings and other descriptors by slot number.
 //
 // rio_Out is where the text goes: out, from len, up to cap. capped is set for a log line, so long
@@ -69,7 +70,7 @@
 enum {                                                                                           \
   rio_Print_int = 1, rio_Print_byte, rio_Print_float, rio_Print_bool, rio_Print_proc,            \
   rio_Print_enum, rio_Print_struct, rio_Print_array, rio_Print_slice, rio_Print_builder,         \
-  rio_Print_builderView, rio_Print_union, rio_Print_bits, rio_Print_range,                       \
+  rio_Print_builderView, rio_Print_union, rio_Print_bits, rio_Print_range, rio_Print_ref,        \
   rio_Print_text = 256, rio_Print_shown = 10, rio_Print_textShown = 40, rio_Print_depth = 8,     \
 };
 
@@ -334,6 +335,17 @@ static void rio_printAt(const uint8_t *mem, rio_Out *o, uint32_t d, uint32_t p, 
   }                                                                                              \
   case rio_Print_proc: {                                                                         \
     rio_outBytes(o, "proc", 4);                                                                  \
+    return;                                                                                      \
+  }                                                                                              \
+  case rio_Print_ref: {                                                                          \
+    uint32_t at = rio_printWord(mem, p), e = rio_printWord(mem, (d + 1) * 4);                    \
+    if (!at) {                                                                                   \
+      rio_outBytes(o, "nil", 3);                                                                 \
+    } else if (!e) {                                                                             \
+      rio_outBytes(o, "...", 3);                                                                 \
+    } else {                                                                                     \
+      rio_printAt(mem, o, e, at, depth + 1);                                                     \
+    }                                                                                            \
     return;                                                                                      \
   }                                                                                              \
   case rio_Print_enum: {                                                                         \

@@ -89,7 +89,14 @@ static void rio_condition(rio_Vm *vm, rio_Block *b) {
   b->knownBefore = b->knownCount;
   // If name := x: the name lives in this branch, and is tested.
   if (c->tok.kind == rio_Tok_id && c->peek.kind == rio_Tok_colonEq) {
+    c->refTest = 1;
     rio_declareVar(vm);
+    if (c->refTest > 1) { // a ?&T field: true when it isn't nil, its name the T's place inside
+      b->a = (uint16_t)rio_emit(vm, rio_Op_jz, c->refTest - 2, 0, rio_NONE);
+      c->refTest = 0;
+      return;
+    }
+    c->refTest = 0;
     e = rio_symbolExpr(vm, c->symCount - 1);
     // The test's temporaries start here, as a parsed expression's do.
     e.tempStart = (uint16_t)c->freeSlot;
@@ -920,6 +927,10 @@ static void rio_returnStatement(rio_Vm *vm) {
     }
     c->targetType = p->resultType;
     e = rio_parseExpr(vm);
+    // -> ?&T: return &place, a view of it.
+    if ((e.access & rio_Access_ref) && rio_type(vm, p->resultType)->kind == rio_TypeKind_ref) {
+      rio_refValue(vm, &e, p->resultType);
+    }
     rio_checkReturned(vm, &e, p->resultType);
     rio_store(vm, &dst, &e);
   }

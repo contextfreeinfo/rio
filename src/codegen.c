@@ -1225,7 +1225,8 @@ int rio_toSlot(rio_Vm *vm, rio_Expr *e, int reuse) {
   k = rio_type(vm, e->type)->kind;
   if (
     k != rio_TypeKind_int && k != rio_TypeKind_float && k != rio_TypeKind_byte &&
-    k != rio_TypeKind_bool && k != rio_TypeKind_enum && k != rio_TypeKind_proc
+    k != rio_TypeKind_bool && k != rio_TypeKind_enum && k != rio_TypeKind_proc &&
+    k != rio_TypeKind_ref
   ) {
     rio_FAIL(0, "expected a number");
   }
@@ -1406,13 +1407,33 @@ static void rio_storeScalar(rio_Vm *vm, rio_Expr *dst, rio_Expr *src, int kind) 
   rio_emit(vm, kind == rio_TypeKind_byte ? rio_Op_stb : rio_Op_stw, dst->value, s, dst->offset);
 }
 
+// &place where a ?&T of type goes: the place's address, as a view of what the place is (as a
+// name := &place's slot is, in rio_declareVar).
+// A generic ?&T is the place's: its T found from it.
+void rio_refValue(rio_Vm *vm, rio_Expr *e, int type) {
+  uint16_t tempStart = e->tempStart;
+  int local, fromParam, s;
+  e->access = 0;
+  if (rio_mentions(vm, type, -1)) type = rio_refOf(vm, e->type);
+  if (e->type != rio_type(vm, type)->elem) rio_FAIL(, "type mismatch");
+  local = rio_isLocalMemory(vm, e) || rio_isLocalView(vm, e) || e->byAddr;
+  fromParam = e->fromParam;
+  s = rio_toAddrSlot(vm, e);
+  *e = rio_exprOf(rio_ExprKind_static, type, s * 4);
+  e->tempStart = tempStart;
+  e->localView = (uint16_t)local;
+  e->fromParam = (uint16_t)fromParam;
+}
+
 // dst = src, for a value of dst's type.
 void rio_store(rio_Vm *vm, rio_Expr *dst, rio_Expr *src) {
   rio_Type *ty = rio_type(vm, dst->type);
   int k = ty->kind;
   rio_noteChange(vm, dst);
+  if (k == rio_TypeKind_ref && (src->access & rio_Access_ref)) rio_refValue(vm, src, dst->type);
   if (
-    k == rio_TypeKind_slice || k == rio_TypeKind_builderView || (rio_isAggregate(k) && ty->hasRefs)
+    k == rio_TypeKind_slice || k == rio_TypeKind_builderView || k == rio_TypeKind_ref ||
+    (rio_isAggregate(k) && ty->hasRefs)
   ) {
     rio_storeView(vm, dst, src);
   }
@@ -1502,7 +1523,10 @@ int rio_invertJump(rio_Instr *in) {
 // compare-and-branch. Returns the jump, to patch.
 int rio_jumpIfFalse(rio_Vm *vm, rio_Expr *e) {
   rio_needValue(vm, e);
-  if (rio_isMaybe(vm, e->type)) rio_maybeTest(vm, e, 0); // a maybe: false when nil
+  // A maybe, or a ?&T: false when nil.
+  if (rio_isMaybe(vm, e->type) || rio_type(vm, e->type)->kind == rio_TypeKind_ref) {
+    rio_maybeTest(vm, e, 0);
+  }
   if (e->type != rio_TypeId_bool) rio_FAIL(0, "condition must be Bool (or a maybe)");
   if (e->kind == rio_ExprKind_const) {
     return e->value ? rio_NONE : rio_emit(vm, rio_Op_jmp, 0, 0, rio_NONE);

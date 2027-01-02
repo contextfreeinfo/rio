@@ -93,6 +93,7 @@ int rio_parseType(rio_Vm *vm) {
   int params[16], n = 0, result = rio_TypeId_void, optional = 0, refs = 0, ref, symAt = c->symCount,
     generic, made, firstParam = c->typeCount;
   if (c->tok.kind != rio_Tok_proc) return rio_parseValueType(vm);
+  c->fieldType = 0;
   rio_next(vm);
   generic = rio_typeParamsOfType(vm);
   c->namingType = 0;
@@ -220,12 +221,24 @@ static int rio_parseValueType(rio_Vm *vm) {
   int32_t prefix[16];
   int count = 0, t, enumOf[16];
   uint8_t maybe[16];
+  if (c->tok.kind == '&' && c->fieldType) {
+    rio_FAIL_AT_TOKEN(
+      0, "a field can't be a &T, which is never nil: make it ?&T, and check it where it's used"
+    );
+  }
+  c->fieldType = 0;
   while (c->tok.kind == '[' || c->tok.kind == '?') {
     if (count >= 16) rio_FAIL(0, "type too deep");
     maybe[count] = c->tok.kind == '?';
     enumOf[count] = 0;
     rio_next(vm);
     if (maybe[count]) {
+      // ?&T, a view of 0 or 1 T (?&?Int: of a maybe Int).
+      if (c->tok.kind == '&') {
+        if (c->hostType) rio_FAIL_AT_TOKEN(0, "a host proc can't take or give a ?&T");
+        maybe[count] = 2;
+        rio_next(vm);
+      }
       prefix[count++] = 0;
       continue;
     }
@@ -262,7 +275,7 @@ static int rio_parseValueType(rio_Vm *vm) {
   while (count) {
     int32_t n = prefix[--count];
     if (maybe[count]) {
-      t = rio_maybeOf(vm, t);
+      t = maybe[count] == 2 ? rio_refOf(vm, t) : rio_maybeOf(vm, t);
     } else if (enumOf[count]) {
       t = rio_enumArrayOf(vm, t, enumOf[count]);
     } else if (n == -1) {
@@ -473,6 +486,10 @@ int rio_mentions(rio_Vm *vm, int t, int type) {
   case rio_TypeKind_array:
   case rio_TypeKind_builder:
   case rio_TypeKind_builderView: return rio_mentions(vm, y->elem, type);
+  case rio_TypeKind_ref: {
+    rio_Type *e = rio_type(vm, y->elem);
+    return !(e->kind == rio_TypeKind_struct && !e->elem) && rio_mentions(vm, y->elem, type);
+  }
   case rio_TypeKind_union:
   case rio_TypeKind_proc:
   case rio_TypeKind_struct: {
@@ -493,7 +510,10 @@ static int rio_genericOk(rio_Vm *vm, int t, int top) {
   uint32_t i;
   if (!rio_mentions(vm, t, -1)) return 1;
   if (y->kind == rio_TypeKind_param) return top;
-  if (y->kind == rio_TypeKind_slice || y->kind == rio_TypeKind_builderView) {
+  if (
+    y->kind == rio_TypeKind_slice || y->kind == rio_TypeKind_builderView ||
+    y->kind == rio_TypeKind_ref
+  ) {
     return rio_type(vm, y->elem)->kind == rio_TypeKind_param || rio_genericOk(vm, y->elem, 0);
   }
   if (y->kind == rio_TypeKind_struct) { // a generic struct's, filled in with Ts: its fields are
@@ -904,8 +924,26 @@ static void rio_keepFieldsTogether(rio_Vm *vm, rio_Type *t, int count) {
   t->firstField = (uint16_t)first;
 }
 
-// ?T: a union of nil and T, made once for each T. Not of a union that can already be nil, or a
-// maybe.
+// Type t names type anywhere in it but as a ?&type (a struct's other than it can't: it was
+// declared before).
+static int rio_namesType(rio_Vm *vm, int t, int type) {
+  rio_Type *y = rio_type(vm, t);
+  uint32_t i;
+  if (t == type) return 1;
+  if (y->kind == rio_TypeKind_ref && y->elem == type) return 0; // ?&Name: its view, allowed
+  if (y->kind == rio_TypeKind_union || y->kind == rio_TypeKind_proc) {
+    for (i = 0; i < y->fieldCount; i++) {
+      if (rio_namesType(vm, rio_field(vm, y->firstField + i)->type, type)) return 1;
+    }
+  }
+  return (y->kind == rio_TypeKind_array || y->kind == rio_TypeKind_slice ||
+    y->kind == rio_TypeKind_builder || y->kind == rio_TypeKind_builderView ||
+    y->kind == rio_TypeKind_ref || y->kind == rio_TypeKind_proc) &&
+    rio_namesType(vm, y->elem, type);
+}
+
+// ?T: a union of nil and T, made once for each T. Not of a union that can already be nil, a
+// maybe or a ?&T.
 int rio_maybeOf(rio_Vm *vm, int t) {
   rio_Compiler *c = vm->compiler;
   rio_Type *y = rio_type(vm, t), *m;
@@ -913,8 +951,8 @@ int rio_maybeOf(rio_Vm *vm, int t) {
   int i, nameLen = 5;
   if (y->kind == rio_TypeKind_void) rio_FAIL(0, "invalid type");
   if (
-    y->kind == rio_TypeKind_union && y->fieldCount &&
-    rio_field(vm, y->firstField)->type == rio_TypeId_void
+    y->kind == rio_TypeKind_ref || (y->kind == rio_TypeKind_union && y->fieldCount &&
+      rio_field(vm, y->firstField)->type == rio_TypeId_void)
   ) {
     rio_FAIL(0, "this can already be nil: no ? needed");
   }
@@ -964,6 +1002,9 @@ void rio_structDef(rio_Vm *vm, const char *name, int nameLen, int isClass) {
   index = rio_newType(vm, rio_TypeKind_struct, 0, isClass ? 1u + (uint32_t)c->curModule : 0, 0);
   st = rio_type(vm, index);
   st->firstField = (uint16_t)c->fieldCount;
+  // Named already inside it, for a ?&Name field (a node's parent, say): one word, whatever its
+  // size.
+  if (!generic) rio_addSymbol(vm, name, nameLen, rio_SymKind_type, index, 0);
   while (c->tok.kind != rio_Tok_end && !rio_failed(vm)) {
     const char *names[16];
     int lens[16], n, t, j, bits = 0, i, kept = 0, exported;
@@ -1015,7 +1056,12 @@ void rio_structDef(rio_Vm *vm, const char *name, int nameLen, int isClass) {
         rio_next(vm);
         kept = 1;
       }
+      c->fieldType = 1;
       t = rio_parseType(vm);
+      c->fieldType = 0;
+      if (rio_namesType(vm, t, index)) {
+        rio_FAIL(, "a struct can't hold itself: a ?&Name field can view one");
+      }
       if (kept && !rio_isViewKind(rio_type(vm, t)->kind) && !rio_type(vm, t)->hasRefs) {
         rio_FAIL(, "static is for a view (a String, a Blob, a []T) or a value holding views");
       }
@@ -1023,8 +1069,8 @@ void rio_structDef(rio_Vm *vm, const char *name, int nameLen, int isClass) {
     if (rio_type(vm, t)->kind == rio_TypeKind_void) rio_FAIL(, "invalid field type");
     if (!rio_genericOk(vm, t, 0)) {
       rio_FAIL(
-        , "a T goes in a field only in a []T, a [..]T or a proc type, so every field's size is the "
-          "same whatever T is"
+        , "a T goes in a field only in a []T, a [..]T, a ?&T or a proc type, so every field's size "
+          "is the same whatever T is"
       );
     }
     rio_keepFieldsTogether(vm, st, st->fieldCount);
@@ -1067,8 +1113,8 @@ void rio_structDef(rio_Vm *vm, const char *name, int nameLen, int isClass) {
       }
     }
     index = rio_newType(vm, rio_TypeKind_generic, index, (uint32_t)generic, (uint32_t)firstParam);
+    rio_addSymbol(vm, name, nameLen, rio_SymKind_type, index, 0);
   }
-  rio_addSymbol(vm, name, nameLen, rio_SymKind_type, index, 0);
 }
 
 // Name :: union, then its types one per line or comma-separated (nil may come first), then end. The
@@ -1383,8 +1429,9 @@ void rio_declareVar(rio_Vm *vm) {
   }
   c->targetType = type;
   e = rio_parseExpr(vm);
-  // name := &place: bound once to that place, like a for-each element.
-  if (e.access & rio_Access_ref) {
+  // name := &place: bound once to that place, like a for-each element (name: ?&T = &place is a
+  // view, stored as any is).
+  if ((e.access & rio_Access_ref) && !(type >= 0 && rio_type(vm, type)->kind == rio_TypeKind_ref)) {
     int s, d, local, fromParam;
     if (type >= 0) rio_FAIL(, "a reference takes its type from its place: write name := &x");
     if (c->exporting) rio_FAIL(, "a reference can't be exported");
@@ -1404,6 +1451,25 @@ void rio_declareVar(rio_Vm *vm) {
     rio_addSymbol(vm, name, nameLen, rio_SymKind_ref, e.type, d);
     return;
   }
+  // if name := x, a ?&T: name is the T's place, when it isn't nil (rio_condition tests its
+  // address). It views what x's view does.
+  if (rio_type(vm, e.type)->kind == rio_TypeKind_ref && c->refTest == 1 && type < 0) {
+    int s, d, local = rio_isLocalView(vm, &e), fromParam = e.fromParam || e.byAddr;
+    s = rio_toSlot(vm, &e, 0);
+    c->freeSlot = c->liveSlots;
+    d = rio_allocSlots(vm, 1);
+    c->liveSlots = c->freeSlot;
+    if (s != d) rio_emit(vm, rio_Op_mov, d, s, 0);
+    if (c->curProc >= 0) {
+      rio_markLocalView(vm, (uint32_t)d * 4, 1, local);
+      rio_markParamView(vm, (uint32_t)d * 4, 1, fromParam);
+      rio_byAddrRef(vm, d, 0);
+    }
+    c->refTest = 2 + d;
+    rio_addSymbol(vm, name, nameLen, rio_SymKind_ref, rio_type(vm, e.type)->elem, d);
+    return;
+  }
+  if (e.access & rio_Access_ref) rio_refValue(vm, &e, type); // name: ?&T = &place
   rio_declare(vm, name, nameLen, type, &e, 1);
 }
 

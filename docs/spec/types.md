@@ -423,8 +423,97 @@ log(voices[0](0.75))
 ## References
 
 `&T` is a reference: a name for a place that belongs to someone else. References exist only as
-parameters and local names, and can't be stored, returned or put in a struct. See
+parameters and local names, and can't be stored, returned or put in a struct as they are. See
 [references](expressions.md#references).
+
+`?&T` keeps one: a view of 0 or 1 `T`, as a `[]T` is a view of any number. It's a slice in every
+rule (where it can go, how long what it views must last, `static`, copies, generics), but for four
+things: it views one `T` at most, it's nil rather than empty, it's one word (the `T`'s address, 0
+for nil) whatever `T` is, and reaching its `T` checks for nil rather than bounds. So it can be a
+field (a generic struct's too, `item: ?&T`), a local, an element, a parameter or a result, by the
+rules for views (see [where views can live](#where-views-can-live)). `&place` gives one where a
+`?&T` goes, and `nil` clears it; it starts as nil. `if name := x` is true when x views one, with
+`name` that place inside (a reference: assigning to it writes the place). `x == nil`, `x != nil`,
+`if x` and `not x` test it; like a `[]T`, it has no other `==`, and a struct holding one doesn't
+compare. It prints as what it views, or nil. A struct can view its own kind (`parent: ?&Node`),
+though it can't hold one. A `&T` field is an error, since it couldn't start as nil, and so is
+`??&T`, which could already be nil. `?&?Int` is fine: a view of a maybe `Int`. A host proc can't
+take or give one.
+
+```rio
+Ship :: struct
+  hp: Int
+end
+Enemy :: struct
+  target: ?&Ship  # nil, or a view of one Ship
+  speed: Int
+end
+fleet: [3]Ship
+chase :: proc(e: &Enemy)
+  if ship := e.target
+    ship.hp -= 1  # the Ship it views
+  end
+end
+e := Enemy{target = &fleet[1], speed = 2}
+chase(&e)
+log(fleet[1].hp, e, e.target != nil, sizeOf(Enemy))
+e.target = nil
+chase(&e)
+log(e)
+Node :: struct
+  parent: static ?&Node  # only views that last: so nodes can live anywhere
+  id: Int
+end
+nodes: [3]Node
+for i in 1..<3
+  nodes[i] = {parent = &nodes[i - 1], id = i}
+end
+depth :: proc(n: Node) -> Int
+  d := 0
+  at := n
+  for
+    if up := at.parent
+      at = up  # a copy of the Node it views
+      d += 1
+    else
+      return d
+    end
+  end
+end
+log(depth(nodes[2]))
+```
+
+```output
+-1 Enemy{target = Ship{hp = -1}, speed = 2} true 8
+Enemy{target = nil, speed = 2}
+2
+```
+
+```rio
+Ship :: struct
+  hp: Int
+end
+Enemy :: struct
+  target: ?&Ship
+end
+kept: Enemy
+f :: proc()
+  s: Ship
+  kept.target = &s  # error: this view of the proc's own memory would outlive the call
+end
+```
+
+```rio
+Ship :: struct
+  hp: Int
+end
+Enemy :: struct
+  target: ?&Ship
+end
+hp :: proc(e: Enemy) -> Int
+  return e.target.hp  # error: this may be nil
+end
+```
 
 ## Zero values
 
@@ -479,8 +568,9 @@ end
 
 A builder holding views, or a big value (over 16 words) holding them, must be a global.
 
-A field marked `static` (`name: static String`) holds only views that last the whole program, so
-what's read from it can be kept anywhere: see [static views](declarations.md#static-views).
+A field marked `static` (`name: static String`, `parent: static ?&Node`) holds only views that last
+the whole program, so what's read from it can be kept anywhere: see
+[static views](declarations.md#static-views).
 
 ## Type identity
 

@@ -119,6 +119,22 @@ int rio_descriptor(rio_Vm *vm, int type) {
     if (k == rio_TypeKind_builder) v[w++] = ty->count;
     return rio_failed(vm) ? 0 : rio_findConsts(vm, v, w, 0);
   }
+  case rio_TypeKind_ref: { // kept before its T's is made, so a node's ?&Node finds it again
+    if (c->descCount >= 32) { // no room to keep it: its T isn't made, and it prints as ...
+      v[0] = rio_Print_ref;
+      v[1] = 0;
+      return rio_findConsts(vm, v, 2, 0);
+    }
+    slot = (int)vm->constCount;
+    rio_descPush(vm, rio_Print_ref);
+    rio_descPush(vm, 0);
+    if (rio_failed(vm)) return 0;
+    c->descType[c->descCount] = (uint16_t)type;
+    c->descSlot[c->descCount++] = (uint16_t)slot;
+    i = rio_descriptor(vm, ty->elem);
+    if (!rio_failed(vm)) ((rio_Val *)vm->mem)[slot + 1].u = (uint32_t)i;
+    return slot;
+  }
   case rio_TypeKind_struct:
   case rio_TypeKind_union:
     break;
@@ -752,6 +768,7 @@ static int rio_packable(rio_Vm *vm, int t) {
   switch (ty->kind) {
   case rio_TypeKind_slice:
   case rio_TypeKind_builderView:
+  case rio_TypeKind_ref:
   case rio_TypeKind_proc:
   case rio_TypeKind_void: return 0;
   case rio_TypeKind_array: return rio_packable(vm, ty->elem);

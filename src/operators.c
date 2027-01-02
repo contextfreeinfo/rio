@@ -559,15 +559,18 @@ int rio_isMaybe(rio_Vm *vm, int type) {
 // T, so an if's body or an and's right side sees x's value, if x is a variable; else just its tag.
 void rio_maybeTest(rio_Vm *vm, rio_Expr *e, int narrow) {
   rio_Expr t;
+  int ref;
   rio_needValue(vm, e);
-  if (!rio_isMaybe(vm, e->type)) return;
+  // A ?&T field: whether it views one (if name := x.field names it: see rio_condition).
+  ref = rio_type(vm, e->type)->kind == rio_TypeKind_ref;
+  if (!ref && !rio_isMaybe(vm, e->type)) return;
   // Whether it's there, or whether it's true? neither, unsaid.
-  if (rio_type(vm, e->type)->elem == rio_TypeId_bool) {
+  if (!ref && rio_type(vm, e->type)->elem == rio_TypeId_bool) {
     rio_FAIL(
       , "a ?Bool isn't a condition: x or false is whether it's true, x is Bool whether it's there"
     );
   }
-  if (narrow) {
+  if (narrow && !ref) {
     t = rio_exprOf(rio_ExprKind_type, rio_type(vm, e->type)->elem, 0);
     t.tempStart = e->tempStart;
     rio_isOp(vm, e, &t);
@@ -866,9 +869,15 @@ void rio_binaryOp(rio_Vm *vm, int op, rio_Expr *l, rio_Expr *r) {
     instr = op == rio_Tok_eqEq ? rio_Op_seq : rio_Op_sne;
   } else {
     int isFloat = lt == rio_TypeId_float, isEnum = rio_type(vm, lt)->kind == rio_TypeKind_enum,
-      swap;
+      swap, isRef = rio_type(vm, lt)->kind == rio_TypeKind_ref;
     int equality = op == rio_Tok_eqEq || op == rio_Tok_notEq;
-    if (!isFloat && lt != rio_TypeId_int && !((lt == rio_TypeId_bool || isEnum) && equality)) {
+    // A ?&T is compared only with nil, as a slice with no == tests only its length.
+    if (isRef && l->kind != rio_ExprKind_const && r->kind != rio_ExprKind_const) {
+      rio_FAIL(, "a ?&T compares only with nil (x == nil), as a []T has no ==");
+    }
+    if (
+      !isFloat && lt != rio_TypeId_int && !((lt == rio_TypeId_bool || isEnum || isRef) && equality)
+    ) {
       rio_FAIL(, "bad operand types");
     }
     if (l->kind == rio_ExprKind_const && r->kind == rio_ExprKind_const) {
@@ -1088,7 +1097,9 @@ void rio_unaryOp(rio_Vm *vm, int op, rio_Expr *e) {
     return;
   }
   // Not x: true when x is nil (as not (x is T)).
-  if (op == '!' && rio_isMaybe(vm, e->type)) rio_maybeTest(vm, e, 1);
+  if (op == '!' && (rio_isMaybe(vm, e->type) || rio_type(vm, e->type)->kind == rio_TypeKind_ref)) {
+    rio_maybeTest(vm, e, 1);
+  }
   was = *e;
   t = rio_valueType(e->type);
   // -e, ~e: its Int's.

@@ -162,9 +162,10 @@ void rio_hostPutInt(rio_HostText *o, int32_t v) {
 // A type's layout, as a host sees it: what each word is, by name. A struct's is {name:T,...}, with
 // T as C reads it: Int (a Bool's too), Enum{a,b,c} for an enum (its values' names, in order:
 // Enum[n]{...} for a bitfield), Int[n] for a bitfield (negative n: signed), Float, String, Blob,
-// []T, [..]T, [N]T, Blob[N], [..N]T, a struct's own layout, Proc, Union{T|...}. A host proc's sig
-// has a struct parameter's in braces: a host reads it by its address with this layout, and an image
-// made when it had fewer fields at its end still fits (rio_ffiFits).
+// []T, [..]T, [N]T, Blob[N], [..N]T, a struct's own layout, Proc, Ref (a ?&T's address),
+// Union{T|...}. A host proc's sig has a struct parameter's in braces: a host reads it by its
+// address with this layout, and an image made when it had fewer fields at its end still fits
+// (rio_ffiFits).
 void rio_layoutOf(rio_Vm *vm, int type, int bits, rio_HostText *o) {
   rio_Compiler *c = vm->compiler;
   rio_Type *ty = rio_type(vm, type);
@@ -197,6 +198,10 @@ void rio_layoutOf(rio_Vm *vm, int type, int bits, rio_HostText *o) {
   }
   case rio_TypeKind_proc: {
     rio_hostPut(o, "Proc", 4);
+    return;
+  }
+  case rio_TypeKind_ref: { // an address: its T isn't followed, which may be a struct holding it
+    rio_hostPut(o, "Ref", 3);
     return;
   }
   case rio_TypeKind_void: {

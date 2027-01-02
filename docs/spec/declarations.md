@@ -418,7 +418,7 @@ end
 ```
 
 `static` is about how long what's viewed lasts, not about changing it: a static field can be set
-again, to another view that lasts. It goes only on a view (a `String`, a `Blob`, a `[]T`) or a value
+again, to another view that lasts. It goes only on a view (a `String`, a `Blob`, a `[]T`, a `?&T`) or a value
 holding views, and not on a `&` parameter. A proc with a static parameter or `self` can't be a proc
 value yet, since a call through a proc type wouldn't check what's passed. `static` is a word only in
 these places (and on [static procs](#methods)), so it reserves nothing.
@@ -658,7 +658,7 @@ out, so `sortBy :: proc[T](xs: []T, less: Less[T])` reads as the one above.
 
 A struct can take types the same way, `Table :: struct[K, V]`, filled in where it's named:
 `Table[Int, Point]`, or `Table[K, V]` in a generic proc, which finds K and V through it. A T goes in a
-field only in a `[]T` or a proc type, so every field's size is the same whatever T is: each filled-in
+field only in a `[]T`, a `?&T` or a proc type, so every field's size is the same whatever T is: each filled-in
 struct is its own type, laid out as the others are, and no code is made per type. Each type parameter
 must be in some field's type. A literal can leave the types out, `Table{keys = ks[], ...}`: each field's
 value finds the ones its type has, in the order they're written, and every one must be found by the

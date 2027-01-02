@@ -143,6 +143,36 @@ lamp
 Rio won't let a `?Int` be used as an `Int` until it's checked, so a missing value can't slip through
 as a 0 by mistake.
 
+A field can also point at something that lives elsewhere: `?&T` is a view of 0 or 1 `T`, set with
+`&place` and checked the same way before use.
+
+```rio
+Ship :: struct
+  name: String
+  hp: Int
+end
+Enemy :: struct
+  target: ?&Ship  # nothing to chase, to start
+end
+fleet := [2]Ship{{name = "ark", hp = 3}, {name = "bee", hp = 5}}
+enemies: [3]Enemy
+enemies[0].target = &fleet[1]
+enemies[2].target = &fleet[1]
+for e in enemies
+  if ship := e.target
+    ship.hp -= 1  # hits the ship in the fleet
+  end
+end
+log(fleet[1].hp)
+enemies.sort(.target.hp)
+log(enemies[2].target == nil)
+```
+
+```output
+3
+true
+```
+
 ## Proc values
 
 A proc can be passed around and called later:

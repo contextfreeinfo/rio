@@ -133,6 +133,8 @@ static void rio_cplTypeFlat(rio_Cpl *cpl, int type) {
       rio_cplPut(cpl, "]", 1);
     } else if (ty->kind == rio_TypeKind_union && ty->elem && !rio_cplTypeSym(cpl, type)) {
       rio_cplPut(cpl, "?", 1);
+    } else if (ty->kind == rio_TypeKind_ref) {
+      rio_cplPut(cpl, "?&", 2);
     } else {
       break;
     }

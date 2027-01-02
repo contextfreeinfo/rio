@@ -49,6 +49,7 @@ static void rio_cDecl(
     rio_hostPut(o, "rio_View ", -1);
     break;
   case rio_TypeKind_builderView:
+  case rio_TypeKind_ref: // its T's address in memory, or 0
     rio_hostPut(o, "uint32_t ", -1);
     break;
   case rio_TypeKind_struct: {

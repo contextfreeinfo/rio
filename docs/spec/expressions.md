@@ -627,8 +627,10 @@ log(fleet[1].hp, fleet[2].hp)
 -2 8
 ```
 
-References can't be stored, returned, put in structs or arrays, or pointed elsewhere, so they never
-outlive what they refer to. A `String`'s bytes, constants and call results aren't places.
+References can't be stored, returned, put in arrays, or pointed elsewhere, so they never outlive what
+they refer to. A `?&T` keeps one, as a view, by the rules for views (see
+[references](types.md#references)). A `String`'s bytes, constants and call results aren't
+places.
 
 ## Proc values
 

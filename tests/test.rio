@@ -2569,6 +2569,190 @@ clocks[0] = os.clock
 tick := os.clock
 check(tick() >= 0.0 and clocks[0]() >= 0.0, "a host proc as a proc value")
 
+# ---- ?&T fields: a view of 0 or 1 thing, one word (0 is nil)
+RfShip :: struct
+  hp: Int
+end
+RfEnemy :: struct
+  target: ?&RfShip
+  n: Int
+end
+rfFleet: [3]RfShip
+rfE: RfEnemy
+check(rfE.target == nil and not rfE.target and sizeOf(RfEnemy) == 8, "a ?&T starts nil, one word")
+rfE.target = &rfFleet[1]
+if rfT := rfE.target
+  rfT.hp += 5 # writes the target
+end
+check(rfFleet[1].hp == 5 and rfE.target != nil, "a ?&T writes through to its target")
+rfE.target = nil
+rfSeen := 0
+if rfT := rfE.target
+  rfSeen = 1
+else
+  rfSeen = 2
+end
+check(rfSeen == 2, "if name := x.field is false for nil")
+rfE.n = 2
+check(not (rfE.target and rfE.n > 1) and (not rfE.target or rfE.n > 5), "a ?&T with and, or, not")
+rfE.target = &rfFleet[0]
+rfNone: RfEnemy
+switch
+case rfT := rfNone.target
+  rfSeen = 3
+case rfT := rfE.target
+  rfT.hp = 4
+  rfSeen = 4
+end
+check(rfSeen == 4 and rfFleet[0].hp == 4 and rfE.target != nil, "case name := x.field")
+rfFleet[0].hp = 0
+rfHurt :: proc(x: &RfEnemy)
+  if s := x.target do s.hp -= 1
+end
+rfE.target = &rfFleet[2]
+rfHurt(&rfE)
+check(rfFleet[2].hp == -1, "a ?&T read through a & parameter")
+rfLocal :: proc() -> Int
+  mine: RfShip
+  en := RfEnemy{target = &mine} # a view of the proc's own memory, kept in its own locals
+  if s := en.target do s.hp = 9
+  return mine.hp
+end
+check(rfLocal() == 9, "a ?&T to a local, in a local")
+rfA := RfEnemy{target = &rfFleet[0]}
+rfB := RfEnemy{target = &rfFleet[0]}
+rfC := RfEnemy{target = &rfFleet[1]}
+check(rfA.target != nil and rfB.target != nil and rfC.target != nil, "a ?&T in a literal")
+# as a slice is: a local, a parameter, a result, an element (the view rules the same)
+rfPick :: proc(i: Int) -> ?&RfShip
+  if i < 0 do return nil
+  return &rfFleet[i]
+end
+rfHit :: proc(t: ?&RfShip, n: Int)
+  if s := t do s.hp -= n
+end
+rfHit(rfPick(1), 2)
+rfHit(rfPick(-1), 2)
+rfHit(&rfFleet[1], 1)
+rfR: ?&RfShip = &rfFleet[1]
+rfCopy := rfR
+if s := rfCopy do s.hp += 3
+rfR = nil
+check(rfFleet[1].hp == 5 and rfR == nil and rfCopy != nil, "?&T parameters, results and locals")
+rfRefs := [3]?&RfShip{&rfFleet[0], nil, &rfFleet[1]}
+rfSum := 0
+for x in rfRefs
+  if s := x do rfSum += s.hp + 1
+end
+check(rfSum == 0 + 1 + 5 + 1, "an array of ?&T")
+rfFirstOf :: proc[T](xs: []T) -> ?&T
+  if xs.len() == 0 do return nil
+  return &xs[0]
+end
+rfLocalRef :: proc() -> Int
+  mine: [2]RfShip
+  q: ?&RfShip = &mine[1]
+  if s := q do s.hp = 3
+  if s := rfFirstOf(mine[]) do s.hp = 4 # a result viewing what went in: here, the proc's own
+  return mine[0].hp * 10 + mine[1].hp
+end
+check(rfLocalRef() == 43 and rfFirstOf(rfFleet[0..<0]) == nil, "a generic ?&T result; a local's view")
+rfText: Blob[..120]
+_ = rfText.print(rfC, " ", rfE.target, " ", RfEnemy{})
+check(rfText[].asString() == "RfEnemy{target = RfShip{hp = 5}, n = 0} RfShip{hp = -1} RfEnemy{target = nil, n = 0}", "a ?&T prints its target, or nil")
+# static ?&T: only views that last, so such a struct may live anywhere; and a struct views its own kind
+RfNode :: struct
+  parent: static ?&RfNode
+  id: Int
+end
+rfNodes: [4]RfNode
+for i in 0..<4
+  rfNodes[i].id = i
+  if i > 0 do rfNodes[i].parent = &rfNodes[i - 1]
+end
+rfDepth :: native proc(i: Int) -> Int
+  d := 0
+  at := i
+  for
+    if up := rfNodes[at].parent
+      d += 1
+      at = up.id
+    else
+      break
+    end
+  end
+  return d
+end
+rfKeep :: proc(n: RfNode) -> RfNode do return n # a static field's views last: returned from a parameter
+check(rfDepth(3) == 3 and rfDepth(0) == 0 and rfKeep(rfNodes[2]).parent != nil, "static ?&T, a native proc walking it")
+rfText.clear()
+_ = rfText.print(rfNodes[1])
+check(rfText[].asString() == "RfNode{parent = RfNode{parent = nil, id = 0}, id = 1}", "a struct viewing its own kind prints")
+rfTargetHp :: native proc(x: &RfEnemy) -> Int
+  if s := x.target
+    s.hp += 1
+    return s.hp
+  end
+  return -100
+end
+check(rfTargetHp(&rfC) == 6 and rfTargetHp(&rfE) == 0, "a native proc reads and writes through a ?&T")
+# generic: struct[T] holds a ?&T, one word whatever T is
+RfPair :: struct[T]
+  item: ?&T
+  index: Int
+end
+rfCounts := [4]Int{3, 9, 1, 9}
+rfPairs: [4]RfPair[Int]
+for c, i in rfCounts
+  rfPairs[i] = {item = &rfCounts[i], index = i}
+end
+rfFirst :: proc[T](ps: []RfPair[T], out: &T) -> Bool
+  if v := ps[0].item
+    out = v
+    v = out
+    return true
+  end
+  return false
+end
+rfGot := 0
+check(rfFirst(rfPairs[], &rfGot) and rfGot == 3 and sizeOf(RfPair[Int]) == 8, "a generic struct's ?&T")
+rfInferred := RfPair{item = &rfCounts[3], index = 3}
+check(sizeOf(RfPair[String]) == 8 and rfInferred.item != nil, "a generic ?&T's T found from &place")
+# a sort key through a ?&T: its T's field, nil after every value either way
+rfPairs[2].item = nil
+rfPairs.sort(>.item, .index)
+check(rfPairs[0].index == 1 and rfPairs[1].index == 3 and rfPairs[2].index == 0 and rfPairs[3].index == 2, "sort by a key through a ?&T")
+rfOrder: [4]Int
+rfPairs.argSort(rfOrder[], .item)
+check(rfOrder[0] == 2 and rfOrder[3] == 3, "argSort by a key through a ?&T")
+RfPlayer :: struct
+  name: String
+  score: Int
+end
+RfEntry :: struct
+  who: ?&RfPlayer
+end
+rfPlayers := [3]RfPlayer{{name = "ann", score = 7}, {name = "bo", score = 9}, {name = "cy", score = 7}}
+rfEntries := [3]RfEntry{{who = &rfPlayers[2]}, {who = &rfPlayers[0]}, {who = &rfPlayers[1]}}
+rfEntries.sort(>.who.score, .who.name)
+rfNames: Blob[..20]
+for en in rfEntries
+  if p := en.who do _ = rfNames.pushAll(p.name)
+end
+check(rfNames[].asString() == "boanncy", "sort by keys of a ?&T's struct")
+# ?&?Int: a view of a maybe Int
+RfMaybeRef :: struct
+  m: ?&?Int
+end
+rfMi: ?Int = 4
+rfMm := RfMaybeRef{m = &rfMi}
+rfInner := 0
+if r := rfMm.m
+  if r do rfInner = r + 1
+  r = nil
+end
+check(rfInner == 5 and rfMi == nil, "?&?Int: a view of a maybe")
+
 check(pi > 3.14159 and pi < 3.1416 and tau == pi * 2.0 and inf > 1.0e30 and -inf < -1.0e30 and nan != nan, "pi, tau, inf, nan")
 log("bool", true, false, "int", 42, "float", 1.25, "neg", -0.5, "big", 123456789.0, "str", GREETING)
 if fails == 0

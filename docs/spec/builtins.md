@@ -264,7 +264,8 @@ A key is a path into an element, as `offsetOf` takes: fields, nested fields and 
 before it to sort that key down (`<`, up, is the default). A [swizzle](expressions.md#members) of
 several letters is a key for each, in turn: `.pos.xz` is `.pos[0], .pos[2]`, and `>.xz` sorts both
 down. The first key decides, the next breaks its ties, and so on (8 at most, a swizzle's letters
-each counting). A key is an `Int` (a bitfield too), `Float`, `String`, `Blob` or enum. With
+each counting). A key may go through one `?&T` field (`.item`, `>.who.score`): it's the key of what
+that field views, and a nil one sorts after every value, either way. A key is an `Int` (a bitfield too), `Float`, `String`, `Blob` or enum. With
 no keys the elements are their own: `Int`s, `Float`s, `String`s, `Blob`s, enums or a `Blob`'s bytes.
 Structs and arrays need keys, and `Bool`s don't sort. `Int`s and enums go by value, `Float`s by value
 with NaN after every number, and `String`s and `Blob`s by their bytes, a prefix first, as `<` has them.

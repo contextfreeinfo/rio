@@ -493,6 +493,11 @@ typedef struct rio_Compiler {
   } rooms[16];
   int roomCount;
   int namingType; // parsing Name :: ...: a generic proc type may be named, proc[T](...)
+  // Parsing a struct field's type: ?&T may be written, a view of 0 or 1 T (only a field holds one).
+  int fieldType;
+  // In if name := value: 1 while it's declared; then, if the value was a ?&T, 2 + the slot its
+  // address went to (name is its T's place), which the condition tests.
+  int refTest;
   // Parsing a host proc's type: a & parameter may be optional. Left out, the host gets zeros.
   int hostType;
   // And its parameters marked static, by place (name: static T): the host keeps them.
@@ -718,6 +723,8 @@ int rio_lookupMethod(rio_Vm *vm, int type, const char *s, int n);
 int rio_newField(rio_Vm *vm);
 int rio_newType(rio_Vm *vm, int kind, int elem, uint32_t count, uint32_t size);
 int rio_sliceOf(rio_Vm *vm, int elem);
+int rio_refOf(rio_Vm *vm, int elem);
+void rio_refValue(rio_Vm *vm, rio_Expr *e, int type);
 int rio_arrayOf(rio_Vm *vm, int elem, uint32_t count);
 int rio_enumArrayOf(rio_Vm *vm, int elem, int enumType);
 int rio_procTypeOf(rio_Vm *vm, const int *params, int n, int result, int optional, int refs);

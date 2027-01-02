@@ -233,7 +233,7 @@ int rio_newType(rio_Vm *vm, int kind, int elem, uint32_t count, uint32_t size) {
   y->size = size;
   y->firstField = y->fieldCount = 0;
   y->hasRefs = (uint8_t)(
-    kind == rio_TypeKind_slice || kind == rio_TypeKind_builderView ||
+    kind == rio_TypeKind_slice || kind == rio_TypeKind_builderView || kind == rio_TypeKind_ref ||
     ((kind == rio_TypeKind_array || kind == rio_TypeKind_builder) && c->types[elem].hasRefs)
   );
   return c->typeCount++;
@@ -251,6 +251,16 @@ int rio_sliceOf(rio_Vm *vm, int elem) {
     if (y->kind == rio_TypeKind_slice && y->elem == elem) return i;
   }
   return rio_newType(vm, rio_TypeKind_slice, elem, 0, 8);
+}
+
+// ?&T: one word, whatever T is.
+int rio_refOf(rio_Vm *vm, int elem) {
+  int i;
+  rio_FOR_MADE_TYPES(i) {
+    rio_Type *y = rio_type(vm, i);
+    if (y->kind == rio_TypeKind_ref && y->elem == elem) return i;
+  }
+  return rio_newType(vm, rio_TypeKind_ref, elem, 0, 4);
 }
 
 int rio_arrayOf(rio_Vm *vm, int elem, uint32_t count) {
@@ -396,7 +406,8 @@ int rio_enumIndex(rio_Vm *vm, int type, int32_t value) {
 
 // Arrays, structs, builders and unions: values stored as a block of memory.
 int rio_isViewKind(int kind) {
-  return kind == rio_TypeKind_slice || kind == rio_TypeKind_builderView;
+  return kind == rio_TypeKind_slice || kind == rio_TypeKind_builderView ||
+    kind == rio_TypeKind_ref;
 }
 
 int rio_isAggregate(int kind) {

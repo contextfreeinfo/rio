@@ -427,6 +427,8 @@ typedef enum {
   // A generic type, such as Less :: (proc[T](...)), filled in where it's named, as in Less[Point].
   // elem: the type with its Ts in it. count: how many Ts. size: the first T's type.
   rio_TypeKind_generic,
+  // ?&T, a field's view of 0 or 1 T: the T's address, 0 for nil. elem: the T.
+  rio_TypeKind_ref,
 } rio_TypeKind;
 
 #define rio_NO_PROC 0xFFFF

@@ -500,6 +500,9 @@ static void rio_member(rio_Vm *vm) {
   }
   rio_needValue(vm, e);
   ty = rio_type(vm, e->type);
+  if (ty->kind == rio_TypeKind_ref) {
+    rio_FAIL_AT_TOKEN(, "this may be nil: check first (if name := x.field, then name is its T)");
+  }
   if (ty->kind == rio_TypeKind_union && rio_lookupMethod(vm, e->type, t->text, t->len) < 0) {
     rio_FAIL_AT_TOKEN(
       , "a union's value is reachable inside switch u / case T, or if u is T (and after u is T and)"
@@ -1212,6 +1215,25 @@ static void rio_argDone(rio_Vm *vm, rio_PendingOp *m) {
     m->argCount++; // a sort key (rio_sortKey)
     return;
   }
+  // &place where a ?&T goes (an argument, a literal's field or element): a view of the place.
+  if (arg->access & rio_Access_ref) {
+    int want = -1;
+    if (param) {
+      want = param->type;
+    } else if (
+      m->kind == rio_Pending_call && m->a == rio_ExprKind_static &&
+      m->argCount < rio_type(vm, m->c)->fieldCount
+    ) {
+      want = rio_field(vm, rio_type(vm, m->c)->firstField + m->argCount)->type;
+    } else if (m->kind == rio_Pending_literal && m->op == 1) {
+      want = rio_literalElem(vm, m);
+    } else if (m->kind == rio_Pending_literal && m->op >= 2) {
+      want = m->b;
+    } else if (m->kind == rio_Pending_literal && m->a >= 0) {
+      want = rio_field(vm, rio_type(vm, m->b)->firstField + m->a)->type;
+    }
+    if (want >= 0 && rio_type(vm, want)->kind == rio_TypeKind_ref) rio_refValue(vm, arg, want);
+  }
   rio_needValue(vm, arg);
   if (m->kind == rio_Pending_literal && m->op >= 2) { // [_]{...}: right after the values before it
     int words, k, at;
@@ -1389,7 +1411,8 @@ static void rio_argDone(rio_Vm *vm, rio_PendingOp *m) {
 // finds the ones its type has, and the literal's type is the struct filled in with what's known so
 // far.
 static void rio_inferFields(rio_Vm *vm, rio_PendingOp *lit, rio_Expr *value) {
-  int ft = rio_field(vm, rio_type(vm, lit->b)->firstField + lit->a)->type, tmpl, g, bound[8], j;
+  int ft = rio_field(vm, rio_type(vm, lit->b)->firstField + lit->a)->type, tmpl, g, bound[8], j,
+    actual;
   if (!rio_mentions(vm, ft, -2)) return;
   tmpl = rio_type(vm, lit->b)->elem ? rio_type(vm, lit->b)->elem : lit->b;
   g = rio_genericOf(vm, tmpl);
@@ -1398,9 +1421,8 @@ static void rio_inferFields(rio_Vm *vm, rio_PendingOp *lit, rio_Expr *value) {
     rio_toProcValue(vm, value, -1);
   }
   if (rio_failed(vm)) return;
-  if (!rio_unify(vm, rio_NO_PROC, ft, rio_valueType(value->type), bound)) {
-    rio_FAIL(, "type mismatch");
-  }
+  actual = rio_valueType(value->type);
+  if (!rio_unify(vm, rio_NO_PROC, ft, actual, bound)) rio_FAIL(, "type mismatch");
   for (j = 0; j < (int)rio_type(vm, g)->count; j++) {
     if (bound[j] < 0) bound[j] = (int)rio_type(vm, g)->size + j; // not known yet: stays a T
   }
@@ -1439,6 +1461,9 @@ static int rio_unify(rio_Vm *vm, int p, int pattern, int actual, int *bound) {
     return (a->kind == rio_TypeKind_builderView || a->kind == rio_TypeKind_builder) && rio_unify(
       vm, p, y->elem, a->elem, bound
     );
+  }
+  if (y->kind == rio_TypeKind_ref) {
+    return a->kind == rio_TypeKind_ref && rio_unify(vm, p, y->elem, a->elem, bound);
   }
   if (y->kind == rio_TypeKind_struct) { // a generic struct filled in: the same one, field by field
     if (a->kind != rio_TypeKind_struct || !y->elem || a->elem != y->elem) return 0;
@@ -1525,6 +1550,7 @@ int rio_bindType(rio_Vm *vm, int p, int t, const int *bound) {
   // Another generic proc's T stays.
   if (y->kind == rio_TypeKind_param) return y->elem == p ? bound[y->count] : t;
   if (y->kind == rio_TypeKind_slice) return rio_sliceOf(vm, rio_bindType(vm, p, y->elem, bound));
+  if (y->kind == rio_TypeKind_ref) return rio_refOf(vm, rio_bindType(vm, p, y->elem, bound));
   if (y->kind == rio_TypeKind_builderView) {
     return rio_builderViewOf(vm, rio_bindType(vm, p, y->elem, bound));
   }
@@ -2029,7 +2055,7 @@ static int rio_targetType(rio_Vm *vm, const rio_ExprState *x) {
 // as their elements' indices (swizzle[0]: how many, else 0; *bit stays the array's); without, it's
 // an error. Returns 0, or rio_Expect_failed.
 static int rio_walkPath(
-  rio_Vm *vm, int *type, int32_t *bit, int *bits, uint32_t *end, int swizzle[5]
+  rio_Vm *vm, int *type, int32_t *bit, int *bits, uint32_t *end, int swizzle[5], int32_t *refAt
 ) {
   rio_Compiler *c = vm->compiler;
   while (c->tok.kind == '.' || c->tok.kind == '[') {
@@ -2037,6 +2063,14 @@ static int rio_walkPath(
     rio_Field *f;
     int i;
     if (*bits) rio_FAIL_AT_TOKEN(rio_Expect_failed, "a bitfield has no fields or elements");
+    // A sort key through a ?&T field (refAt: its byte in the item): on into its T.
+    if (ty->kind == rio_TypeKind_ref && refAt) {
+      if (*refAt >= 0) rio_FAIL_AT_TOKEN(rio_Expect_failed, "a key goes through one ?&T at most");
+      *refAt = *bit / 8;
+      *bit = 0;
+      *type = ty->elem;
+      continue;
+    }
     if (c->tok.kind == '[') { // [2], [N - 1], [Color.red]: a constant, checked against the length
       rio_Expr e;
       int elem = ty->elem;
@@ -2109,7 +2143,7 @@ static int rio_fieldPath(rio_Vm *vm, int tempStart) {
   int type = c->values[m->valueBase].type, bits = 0;
   int32_t bit = 0;
   uint32_t end;
-  if (rio_walkPath(vm, &type, &bit, &bits, &end, 0)) return rio_Expect_failed;
+  if (rio_walkPath(vm, &type, &bit, &bits, &end, 0, 0)) return rio_Expect_failed;
   m->c = bit + 1;
   rio_pushResult(vm, rio_exprOf(rio_ExprKind_const, rio_TypeId_int, bit), tempStart);
   return rio_Expect_operator;
@@ -2124,7 +2158,7 @@ static int rio_sortKey(rio_Vm *vm, int tempStart) {
   rio_PendingOp *m = rio_opTop(vm);
   int type = rio_type(vm, c->values[m->valueBase].type)->elem, bits = 0, line = c->tok.line,
     col = c->tok.col, down = c->tok.kind == '>', swizzle[5] = {0}, k;
-  int32_t bit = 0;
+  int32_t bit = 0, refAt = -1;
   uint32_t start = c->tok.at, end = start, word = 0;
   const char *why;
   if (c->tok.kind == '<' || c->tok.kind == '>') rio_next(vm);
@@ -2133,10 +2167,25 @@ static int rio_sortKey(rio_Vm *vm, int tempStart) {
       rio_Expect_failed, "can't sort a T by keys: its type is known only while running"
     );
   }
-  if (rio_walkPath(vm, &type, &bit, &bits, &end, swizzle)) return rio_Expect_failed;
+  if (rio_walkPath(vm, &type, &bit, &bits, &end, swizzle, &refAt)) return rio_Expect_failed;
+  if (rio_type(vm, type)->kind == rio_TypeKind_ref && refAt < 0) { // .item: its T is the key
+    refAt = bit / 8;
+    bit = 0;
+    type = rio_type(vm, type)->elem;
+  }
   for (k = 0; k < (swizzle[0] ? swizzle[0] : 1); k++) {
     int32_t at = bit + (swizzle[0] ? swizzle[1 + k] * (int32_t)rio_type(vm, type)->size * 8 : 0);
     why = rio_sortKeyWord(vm, type, at, bits, &word);
+    // Through a ?&T: its word in the item, and its T's key, nil after every value.
+    if (!why && refAt >= 0) {
+      if (bits) {
+        why = "a key through a ?&T can't be a bitfield";
+      } else if (refAt / 4 >= 1024) {
+        why = "this ?&T is too far into the item for a key (4 KB at most)";
+      } else {
+        word |= (uint32_t)refAt / 4 << rio_SORT_KEY_BIT_AT | rio_SORT_KEY_REF;
+      }
+    }
     if (why) {
       rio_failAt(vm, line, col, (int)(end - start), why);
       return rio_Expect_failed;
@@ -2168,6 +2217,12 @@ static int rio_impliedValue(rio_Vm *vm, rio_ExprState *x, int tempStart) {
     }
   }
   if (t == '.') rio_next(vm);
+  // A ?&T's nil: address 0.
+  if (t == rio_Tok_nil && type >= 0 && rio_type(vm, type)->kind == rio_TypeKind_ref) {
+    rio_pushResult(vm, rio_exprOf(rio_ExprKind_const, type, 0), tempStart);
+    rio_next(vm);
+    return rio_Expect_operator;
+  }
   // A union's nil: its tag, as a constant.
   if (t == rio_Tok_nil && type >= 0 && rio_type(vm, type)->kind == rio_TypeKind_union) {
     rio_Type *u = rio_type(vm, type);
@@ -2643,8 +2698,10 @@ static int rio_binaryOperator(rio_Vm *vm, int t, int prec) {
       rio_next(vm);
       return rio_Expect_operand;
     }
-    // x and ...: whether x is there (x its value on the right).
-    if (rio_isMaybe(vm, l->type)) rio_maybeTest(vm, l, t == rio_Tok_and);
+    // x and ...: whether x is there (x its value on the right; a ?&T field, just whether).
+    if (rio_isMaybe(vm, l->type) || rio_type(vm, l->type)->kind == rio_TypeKind_ref) {
+      rio_maybeTest(vm, l, t == rio_Tok_and);
+    }
     if (l->type != rio_TypeId_bool) {
       rio_FAIL(
         rio_Expect_failed, rio_narrowedSymbol(vm, l) >= 0 ?
