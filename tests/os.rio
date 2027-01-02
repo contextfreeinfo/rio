@@ -31,46 +31,62 @@ end
 
 # the program's arguments
 check(os.argCount() == 2, "two arguments")
-check(os.arg(2, got) == -1 and os.arg(-1, got) == -1 and got.len() == 0, "no argument past them")
+check(os.arg(0, got) and got.len() > 0, "an argument")
+got.clear()
+_ = got.push('x')
+check(not os.arg(2, got) and got.len() == 0 and not os.arg(-1, got), "no argument past them (and the builder emptied)")
+tiny: Blob[..1]
+check(not os.arg(0, tiny) and tiny.len() == tiny.cap(), "an argument cut: the builder filled")
 
 # the environment
-check(os.env("RIO_NO_SUCH_VARIABLE", got) == -1, "an unset variable")
-check(os.envSet("RIO_OS_TEST", "yes, it is") == 0, "set one")
-n := os.env("RIO_OS_TEST", got)
-check(n == 10 and got.asString() == "yes, it is", "and read it back")
+_ = got.push('x')
+check(not os.env("RIO_NO_SUCH_VARIABLE", got) and got.len() == 0, "an unset variable (and the builder emptied)")
+check(os.envSet("RIO_OS_TEST", "yes, it is"), "set one")
+check(not os.envSet("", "x"), "no name: not set")
+check(os.env("RIO_OS_TEST", got) and got.asString() == "yes, it is", "and read it back")
+check(not os.env("RIO_OS_TEST", tiny) and tiny.asString() == "y", "a variable cut")
 
 # files and folders
 dir := at("")
-check(os.fileKind(dir) == 2, "the folder is there")
+check(os.fileKind(dir) == .folder, "the folder is there")
 _ = os.fileDelete(at("t/a.txt"))
 _ = os.fileDelete(at("t/b.txt"))
 _ = os.fileDelete(at("t/sub"))
 _ = os.fileDelete(at("t"))
-check(os.fileKind(at("t")) == 0 and os.dirMake(at("t")) == 0 and os.fileKind(at("t")) == 2, "a folder made")
-check(os.fileWrite(at("t/a.txt"), "hello") == 0 and os.fileAppend(at("t/a.txt"), ", there") == 0, "written, added to")
-check(os.fileSize(at("t/a.txt")) == 12 and os.fileKind(at("t/a.txt")) == 1, "its size")
-n = os.fileRead(at("t/a.txt"), got)
-check(n == 12 and got.asString() == "hello, there", "read back")
+check(os.fileKind(at("t")) == .none and os.dirMake(at("t")) and os.fileKind(at("t")) == .folder, "a folder made")
+check(not os.dirMake(at("t")) and not os.dirMake(at("t/no/sub")), "not made: there already, or no folder for it")
+check(os.fileWrite(at("t/a.txt"), "hello") and os.fileAppend(at("t/a.txt"), ", there"), "written, added to")
+check(not os.fileWrite(at("t/no/a.txt"), "x") and not os.fileAppend(at("t/no/a.txt"), "x"), "not written: no folder for it")
+check(os.fileSize(at("t/a.txt")) == 12 and os.fileKind(at("t/a.txt")) == .file, "its size")
+check(os.fileSize(at("t/none.txt")) == nil and os.fileSize(at("t")) == nil, "no size: nothing there, or a folder")
+check(os.fileRead(at("t/a.txt"), got) and got.asString() == "hello, there", "read back")
 small: Blob[..4]
-check(os.fileRead(at("t/a.txt"), small) == 12 and small.asString() == "hell", "as much as fits, and its length")
-check(os.fileRead(at("t/none.txt"), got) == -1 and got.len() == 0 and os.fileSize(at("t/none.txt")) == -1, "no such file (and the builder emptied)")
-check(os.dirMake(at("t/sub")) == 0, "a folder in it")
-n = os.dir(at("t"), got)
-check(n == 2 and got.asString() == "d sub\nf a.txt\n", "its entries, folders first")
-check(os.fileRename(at("t/a.txt"), at2("t/b.txt")) == 0 and os.fileKind(at("t/a.txt")) == 0 and os.fileKind(at("t/b.txt")) == 1, "renamed")
-check(os.fileDelete(at("t")) == -1, "a folder with things in it stays")
-check(os.fileDelete(at("t/b.txt")) == 0 and os.fileDelete(at("t/sub")) == 0 and os.fileDelete(at("t")) == 0, "deleted")
-check(os.fileKind(at("t")) == 0, "and gone")
-n = os.cwd(got)
-check(n > 0 and n == got.len() and os.cwdSet(dir) == 0 and os.fileKind("os-cwd-test") == 0, "the current folder, set")
-check(os.fileWrite("os-cwd-test", "x") == 0 and os.fileKind(at("os-cwd-test")) == 1 and os.fileDelete("os-cwd-test") == 0, "relative to it")
+check(not os.fileRead(at("t/a.txt"), small) and small.asString() == "hell" and small.len() == small.cap(), "cut: as much as fits")
+fit: Blob[..12]
+check(os.fileRead(at("t/a.txt"), fit) and fit.len() == fit.cap(), "just fitting: all of it")
+check(not os.fileRead(at("t/none.txt"), got) and got.len() == 0 and os.fileKind(at("t/none.txt")) == .none, "no such file (and the builder emptied)")
+check(os.dirMake(at("t/sub")), "a folder in it")
+check(os.dir(at("t"), got) and got.asString() == "d sub\nf a.txt\n", "its entries, folders first")
+cutList: Blob[..8]
+check(not os.dir(at("t"), cutList) and cutList.asString() == "d sub\n", "entries cut: the lines that fit, whole")
+_ = got.push('x')
+check(not os.dir(at("t/none"), got) and got.len() == 0, "no such folder (and the builder emptied)")
+check(os.dir(at("t/sub"), got) and got.len() == 0, "an empty folder: nothing, and all of it")
+check(os.fileRename(at("t/a.txt"), at2("t/b.txt")) and os.fileKind(at("t/a.txt")) == .none and os.fileKind(at("t/b.txt")) == .file, "renamed")
+check(not os.fileRename(at("t/a.txt"), at2("t/c.txt")), "not renamed: nothing there")
+check(not os.fileDelete(at("t")), "a folder with things in it stays")
+check(os.fileDelete(at("t/b.txt")) and os.fileDelete(at("t/sub")) and os.fileDelete(at("t")), "deleted")
+check(os.fileKind(at("t")) == .none and not os.fileDelete(at("t")), "and gone: nothing to delete")
+check(os.cwd(got) and got.len() > 0 and os.cwdSet(dir) and os.fileKind("os-cwd-test") == .none, "the current folder, set")
+check(not os.cwd(tiny) and tiny.len() == tiny.cap() and not os.cwdSet(at("no-such-folder")), "the current folder cut; not set to one that isn't there")
+check(os.fileWrite("os-cwd-test", "x") and os.fileKind(at("os-cwd-test")) == .file and os.fileDelete("os-cwd-test"), "relative to it")
 
 # other programs: rio itself, running a program that says what it was given
 rio: Blob[..512]
 _ = os.arg(0, rio)
 riov := rio.asString()
 child := "import os\na: Blob[..64]\nfor i in 0..<os.argCount()\n  _ = os.arg(i, a)\n  os.write(\"[\")\n  os.write(a.asString())\n  os.write(\"]\")\nend\nif os.argCount() == 0\n  os.writeErr(\"to stderr\")\nend\nos.exit(os.argCount())\n"
-check(os.fileWrite(at("child.rio"), child) == 0, "a program to run")
+check(os.fileWrite(at("child.rio"), child), "a program to run")
 script := at2("child.rio")
 r := os.run({riov, script, "two words", "a\"quote", "back\\slash\\", ""}, {out = buf[]})
 check(r[0] == 4 and buf[0..<r[1]].asString() == "[two words][a\"quote][back\\slash\\][]", "its arguments, just as they were, and its exit code")
@@ -83,7 +99,7 @@ check(os.run({"rio-no-such-program"})[0] == -1, "a program that isn't there")
 r = os.run({"echo hello"}, {out = buf[], shell = true})
 check(r[0] == 0 and r[1] >= 5 and buf[0..<5].asString() == "hello", "a command line, through the shell")
 check(os.run({"exit 3"}, {shell = true})[0] == 3, "and its exit code")
-check(os.fileWrite(at("line.rio"), "import os\nl: Blob[..64]\nos.write(\"> \")\nr := os.readLine(l)\nos.write(l.asString())\nr2 := os.readLine(l)\nlog(\"|\", r == .line, r2 == .ended, l.len())\n") == 0, "a program that reads")
+check(os.fileWrite(at("line.rio"), "import os\nl: Blob[..64]\nos.write(\"> \")\nr := os.readLine(l)\nos.write(l.asString())\nr2 := os.readLine(l)\nlog(\"|\", r == .line, r2 == .ended, l.len())\n"), "a program that reads")
 command: Blob[..1024]
 _ = command.pushAll("echo typed| \"")
 _ = command.pushAll(riov)
@@ -95,8 +111,8 @@ check(r[0] == 0 and r[1] >= 20 and buf[0..<20].asString() == "> typed| true true
 
 # lines read into a builder of 4: \r\n ends one too; an empty line; one just filling it (with \n,
 # with \r\n); one cut, the rest of it read next; a last one without a line break; then the end
-lines := "import os\nl: Blob[..4]\nfor\n  r := os.readLine(l)\n  os.write(\"[\")\n  os.write(l.asString())\n  if r == .ended do break\n  if r == .cut\n    os.write(\"+\")\n  else\n    os.write(\"]\")\n  end\nend\nrest: Blob[..64]\nn := os.readAll(rest)\nlog(\"|\", n, rest.len())\n"
-check(os.fileWrite(at("lines.rio"), lines) == 0 and os.fileWrite(at("lines.txt"), "ab\r\n\nabcd\nwxyz\r\nabcdefg\nend") == 0, "a program that reads lines")
+lines := "import os\nl: Blob[..4]\nfor\n  r := os.readLine(l)\n  os.write(\"[\")\n  os.write(l.asString())\n  if r == .ended do break\n  if r == .cut\n    os.write(\"+\")\n  else\n    os.write(\"]\")\n  end\nend\nrest: Blob[..64]\nwhole := os.readAll(rest)\nlog(\"|\", whole, rest.len())\n"
+check(os.fileWrite(at("lines.rio"), lines) and os.fileWrite(at("lines.txt"), "ab\r\n\nabcd\nwxyz\r\nabcdefg\nend"), "a program that reads lines")
 command.clear()
 _ = command.pushAll("< \"")
 _ = command.pushAll(at2("lines.txt"))
@@ -106,14 +122,14 @@ _ = command.pushAll("\" \"")
 _ = command.pushAll(at("lines.rio"))
 _ = command.push('"')
 r = os.run({command.asString()}, {out = buf[], shell = true})
-want := "[ab][][abcd][wxyz][abcd+[efg][end][| 0 0"
+want := "[ab][][abcd][wxyz][abcd+[efg][end][| true 0"
 check(r[0] == 0 and r[1] >= want.len() and buf[0..<want.len()].asString() == want, "lines: whole, cut, and the end")
 # cut, then the rest of the input: the cut line's rest first
-check(os.fileWrite(at("lines.txt"), "abcdef\nrest\n") == 0, "more to read")
-_ = os.fileWrite(at2("lines.rio"), "import os\nl: Blob[..2]\nr := os.readLine(l)\nrest: Blob[..64]\nn := os.readAll(rest)\nlog(l.asString(), r == .cut, n, rest.len(), rest[0..<4].asString())\n")
+check(os.fileWrite(at("lines.txt"), "abcdef\nrest\n"), "more to read")
+_ = os.fileWrite(at2("lines.rio"), "import os\nl: Blob[..2]\nr := os.readLine(l)\nrest: Blob[..4]\nwhole := os.readAll(rest)\nlog(l.asString(), r == .cut, whole, rest.len(), rest.asString())\n")
 r = os.run({command.asString()}, {out = buf[], shell = true})
-want = "ab true 10 10 cdef"
-check(r[0] == 0 and r[1] >= want.len() and buf[0..<want.len()].asString() == want, "readAll after a cut: the rest of its line first")
+want = "ab true false 4 cdef"
+check(r[0] == 0 and r[1] >= want.len() and buf[0..<want.len()].asString() == want, "readAll after a cut: the rest of its line first (and readAll cut)")
 _ = os.fileDelete(at("lines.rio"))
 _ = os.fileDelete(at("lines.txt"))
 _ = os.fileDelete(at("line.rio"))
@@ -123,8 +139,8 @@ t := os.time()
 os.sleep(0.05)
 check(os.time() - t >= 0.04 and os.time() - t < 5.0, "slept")
 check(os.clock() >= 0.0, "the processor's time")
-n = os.date(got)
-check(n == 19 and got.len() == 19 and got[4] == '-' and got[13] == ':', "the date")
+check(os.date(got) and got.len() == 19 and got[4] == '-' and got[13] == ':', "the date")
+check(not os.date(small) and small.len() == small.cap(), "the date cut")
 
 if fails == 0
   log("all os tests passed")

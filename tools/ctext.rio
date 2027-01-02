@@ -17,11 +17,11 @@ _ = os.arg(1, outPath)
 _ = os.arg(2, name)
 
 text: Blob[..IN_BYTES]
-size := os.fileRead(inPath.asString(), text)
-if size < 0 or size > text.len()
+if not os.fileRead(inPath.asString(), text)
   os.writeErr("can't read it (or it's over IN_BYTES)\n")
   os.exit(1)
 end
+size := text.len()
 
 # the file's name, without its folders
 from := 0
@@ -55,7 +55,7 @@ for p < size
   p = e + 1
 end
 ok = ok and c.pushAll(";\n")
-if not ok or os.fileWrite(outPath.asString(), c.asString()) != 0
+if not ok or not os.fileWrite(outPath.asString(), c.asString())
   os.writeErr("can't write it\n")
   os.exit(1)
 end

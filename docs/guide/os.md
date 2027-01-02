@@ -11,23 +11,33 @@ them in C. All of it is in `src/os`, apart from Rio itself.
 import os
 
 text: Blob[..256]
-check := os.fileWrite("os-example.txt", "one\ntwo\n") == 0
-n := os.fileRead("os-example.txt", text)
+wrote := os.fileWrite("os-example.txt", "one\ntwo\n")
+read := os.fileRead("os-example.txt", text)
 os.write(text.asString())
-log(check, n, os.fileDelete("os-example.txt"), os.fileKind("os-example.txt"))
+log(wrote, read, text.len(), os.fileDelete("os-example.txt"), os.fileKind("os-example.txt") == .none)
 ```
 
 ```output
 one
 two
-true 8 0 0
+true true 8 true true
 ```
 
 What a proc reads goes into a byte builder it's given, a `Blob[..]`: it's emptied, then filled with as
-much as fits, so its `len()` is how much. The proc says the whole length (more than `len()`: it didn't
-all fit), or -1 when there's none; `os.readLine` says an `os.Read` instead. What a proc does says 0,
-or -1 when it couldn't. Paths are as
+much as fits, so its `len()` is how much. The proc says `true` when all of it fit, and `false` when it
+didn't, or there's nothing to read: `arg` past the last argument, `env` of a variable not set,
+`fileRead` of a file that can't be read, `dir` of a folder that can't be listed (the builder is left
+empty). `os.readLine` says an `os.LineRead` instead. What a proc does (`fileWrite`, `envSet`, `cwdSet`
+...) says `true` when it's done, and `false` when it couldn't be. `fileSize` says a `?Int`, `nil` when
+there's no file there, and `fileKind` an `os.FileKind`: `.none`, `.file` or `.folder`. Paths are as
 the system takes them; on Windows, `/` works as `\` does.
+
+Most callers only need `true` or `false`. One that wants to know whether a `false` was cut, say to try
+a bigger builder, asks: the builder filled, `out.len() == out.cap()`, says the read was cut (a file, an
+argument, a variable, the current folder, the date), and for a file `os.fileSize(path)` says how big
+a builder it needs. `dir` puts in whole lines only, so its builder may not fill: `os.fileKind(path) ==
+.folder` says the folder is there, so its `false` was cut. A folder's entries are its lines: each ends
+`\n`, so counting them counts its entries.
 
 | procs | |
 |---|---|
@@ -54,7 +64,7 @@ log(buf[0..<min(r[1], buf.len())].asString())
 ```
 
 `os.readLine(line)` reads the next line of standard input into `line`, a byte builder, without its
-line break (`\n`, or `\r\n`), and says what it read, an `os.Read`: `.line`, a whole line; `.cut`, as
+line break (`\n`, or `\r\n`), and says what it read, an `os.LineRead`: `.line`, a whole line; `.cut`, as
 much of the line as fit, the builder full, with the rest of the line left for the next read; or
 `.ended`, nothing, at the end of the input. So a loop reads every line, long ones in pieces:
 
@@ -88,9 +98,9 @@ _ = a.pushAll("os-old.txt")
 _ = b.pushAll("os-new.txt")
 from := a[0..<a.len()].asString()
 to := b[0..<b.len()].asString()
-log(os.fileWrite(from, "x"), os.fileRename(from, to), os.fileKind(from), os.fileKind(to), os.fileDelete(to))
+log(os.fileWrite(from, "x"), os.fileRename(from, to), os.fileKind(from) == .none, os.fileKind(to) == .file, os.fileDelete(to))
 ```
 
 ```output
-0 0 0 1 0
+true true true true true
 ```

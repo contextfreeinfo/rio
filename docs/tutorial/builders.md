@@ -88,7 +88,16 @@ if os.readLine(name) == .line
 end
 ```
 
-Its other reads, of files, folders and arguments, fill a builder the same way (see
-[module os](../guide/os.md)).
+Its other reads, of files, folders and arguments, fill a builder the same way, and say `true` when all
+of it fit, `false` when it didn't or there was nothing to read (see [module os](../guide/os.md)):
+
+```rio fragment
+import os
+
+text: Blob[..4096]
+if not os.fileRead("notes.txt", text)
+  log("can't read notes.txt (or it's over 4096 bytes)")
+end
+```
 
 Next: [methods, enums, unions and maybes](types.md).

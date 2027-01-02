@@ -16,12 +16,12 @@ ARGS :: 128
 args: [..ARGS]String # (zig's: each as it is)
 listing: Blob[..PATH_BYTES * 4]
 
-if os.fileKind("src/os/os.rio") != 1
+if os.fileKind("src/os/os.rio") != .file
   os.writeErr("run it from the rio repo's folder: rio tools/zigbuild.rio\n")
   os.exit(2)
 end
 _ = os.dirMake("build-zig")
-n := os.dir("src", listing)
+_ = os.dir("src", listing) # (as many as fit: src's .c files do)
 fails := 0
 for t in 0..<TARGETS
   wanted := os.argCount() == 0
@@ -41,7 +41,7 @@ for t in 0..<TARGETS
   _ = args.pushAll({"zig", "cc", "-target", zigTargets[t], "-O2", "-s", "-std=c99", "-I.", "-o", outPath.asString()})
   a := 0 # (every .c in src: riocore and the program, as CI's ARM job builds it)
   s := listing.asString()
-  for _ in 0..<n
+  for a < s.len()
     e := a
     for e < s.len() and s[e] != '\n'
       e += 1

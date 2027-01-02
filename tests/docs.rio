@@ -249,7 +249,7 @@ put :: proc(name: String, text: String) -> Bool
       _ = os.dirMake(place(name[0..<k]))
     end
   end
-  return os.fileWrite(place(name), text) == 0
+  return os.fileWrite(place(name), text)
 end
 
 fail :: proc(b: Int, why: String, got: String)
@@ -330,7 +330,7 @@ example :: proc(b: Int)
   end
   args.clear()
   _ = args.push(rio.asString())
-  if os.fileKind(place("lib")) == 2
+  if os.fileKind(place("lib")) == .folder
     _ = args.pushAll({"-L", "lib"})
   end
   for i in 0..<extras
@@ -380,8 +380,9 @@ end
 
 # the examples in one Markdown file
 runFile :: proc(p: String)
-  mdLen = os.fileRead(p, md)
-  if mdLen < 0 or mdLen > md.len() or not readBlocks()
+  read := os.fileRead(p, md)
+  mdLen = md.len()
+  if not read or not readBlocks()
     log("FAIL", p, "can't read it (or it's too big)")
     fails += 1
     return
@@ -430,14 +431,15 @@ walk :: proc(root: String)
       _ = stack.pop()
     end
     p := here.asString()
-    if os.fileKind(p) == 1
+    if os.fileKind(p) == .file
       if p.len() > 3 and p[p.len() - 3..<p.len()] == ".md"
         runFile(p)
       end
       continue
     end
-    n := os.dir(p, listing)
-    if n < 0
+    if not os.dir(p, listing)
+      log("FAIL", p, "can't list it (or it's too big)")
+      fails += 1
       continue
     end
     s := listing.asString()
@@ -445,7 +447,7 @@ walk :: proc(root: String)
     ends: [FOLDERS]Int
     count := 0
     a := 0
-    for count < min(n, FOLDERS)
+    for count < FOLDERS and a < s.len()
       e := a
       for e < s.len() and s[e] != '\n'
         e += 1

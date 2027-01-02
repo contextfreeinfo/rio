@@ -98,12 +98,18 @@ static const char *rio_osText(const rio_Val *a, char *buf, size_t cap) {
   return buf;
 }
 
-// Fills a Blob[..] argument with n bytes, as many as fit, and returns n.
+// Fills a Blob[..] argument with n bytes, as many as fit: 1 if they all fit, else 0.
 static int32_t rio_osPut(const rio_Val *out, const void *s, size_t n) {
   uint8_t *o = rio_osBuilder(out);
   if (o && n) memcpy(o, s, n < out[2].u ? n : out[2].u);
   if (o) rio_osBuilt(out, n);
-  return (int32_t)n;
+  return o && n <= out[2].u;
+}
+
+// Empties a Blob[..] argument: there's nothing to put in it. 0, for false.
+static int32_t rio_osNone(const rio_Val *out) {
+  rio_osBuilder(out);
+  return 0;
 }
 
 #define rio_OS_PATH 4096
@@ -611,18 +617,18 @@ static int rio_osLine(const char *prompt, int promptLen, char *out, int cap) {
 void rio_ffi_os_argCount(rio_Val *a) { a[0].i = rio_osArgc; }
 void rio_ffi_os_arg(rio_Val *a) {
   int i = a[0].i;
-  a[0].i = i < 0 || i >= rio_osArgc ? -1 : rio_osPut(a + 1, rio_osArgv[i], strlen(rio_osArgv[i]));
+  a[0].i = i >= 0 && i < rio_osArgc ? rio_osPut(a + 1, rio_osArgv[i], strlen(rio_osArgv[i])) : rio_osNone(a + 1);
 }
 void rio_ffi_os_env(rio_Val *a) {
   const char *name = rio_osText(a, rio_osPath, sizeof rio_osPath), *v = name ? getenv(name) : 0;
-  a[0].i = v ? rio_osPut(a + 2, v, strlen(v)) : -1;
+  a[0].i = v ? rio_osPut(a + 2, v, strlen(v)) : rio_osNone(a + 2);
 }
 void rio_ffi_os_envSet(rio_Val *a) {
   const char *name = rio_osText(a, rio_osPath, sizeof rio_osPath), *v = rio_osText(a + 2, rio_osPath2, sizeof rio_osPath2);
 #ifdef _WIN32
-  a[0].i = name && v && *name && !_putenv_s(name, v) ? 0 : -1;
+  a[0].i = name && v && *name && !_putenv_s(name, v);
 #else
-  a[0].i = name && v && *name && !setenv(name, v, 1) ? 0 : -1;
+  a[0].i = name && v && *name && !setenv(name, v, 1);
 #endif
 }
 void rio_ffi_os_exit(rio_Val *a) {
@@ -670,7 +676,7 @@ static void rio_osInBack(int c) { // back in front, for the next read
   rio_osAhead[--rio_osAheadAt] = (char)c;
 }
 
-// os.Read, what os.readLine says
+// os.LineRead, what os.readLine says
 enum { rio_OsRead_line, rio_OsRead_cut, rio_OsRead_ended };
 
 void rio_ffi_os_readLine(rio_Val *a) {
@@ -734,7 +740,7 @@ void rio_ffi_os_readAll(rio_Val *a) {
     n += got;
   }
   if (out) rio_osBuilt(a, n);
-  a[0].i = (int32_t)n;
+  a[0].i = out && n <= cap && !ferror(stdin);
 }
 
 // ------------------------------------------------------------------ files and folders
@@ -747,7 +753,7 @@ void rio_ffi_os_fileRead(rio_Val *a) {
   size_t n = 0, got;
   uint32_t cap = a[4].u;
   if (!f) {
-    a[0].i = -1;
+    a[0].i = 0;
     return;
   }
   while ((got = fread(chunk, 1, sizeof chunk, f)) > 0) {
@@ -755,47 +761,56 @@ void rio_ffi_os_fileRead(rio_Val *a) {
     n += got;
   }
   if (out) rio_osBuilt(a + 2, n);
-  a[0].i = ferror(f) ? -1 : (int32_t)n;
+  a[0].i = out && n <= cap && !ferror(f);
   fclose(f);
 }
-static int rio_osWriteFile(rio_Val *a, const char *mode) {
+static int rio_osWriteFile(rio_Val *a, const char *mode) { // 1 if all of it was written
   const char *path = rio_osText(a, rio_osPath, sizeof rio_osPath);
   const uint8_t *data = rio_osBytes(a + 2);
   FILE *f = path && data ? fopen(path, mode) : 0;
   int bad;
-  if (!f) return -1;
+  if (!f) return 0;
   bad = fwrite(data, 1, a[3].u, f) != a[3].u;
-  return fclose(f) || bad ? -1 : 0;
+  return !fclose(f) && !bad;
 }
 void rio_ffi_os_fileWrite(rio_Val *a) { a[0].i = rio_osWriteFile(a, "wb"); }
 void rio_ffi_os_fileAppend(rio_Val *a) { a[0].i = rio_osWriteFile(a, "ab"); }
 
-static int rio_osKind(const char *path) { // 0 nothing, 1 a file, 2 a folder
+static int rio_osKind(const char *path) { // os.FileKind: 0 none, 1 a file, 2 a folder
   struct stat s;
   if (!path || stat(path, &s)) return 0;
   return (s.st_mode & S_IFMT) == S_IFDIR ? 2 : 1;
 }
-void rio_ffi_os_fileSize(rio_Val *a) {
-  const char *path = rio_osText(a, rio_osPath, sizeof rio_osPath);
+// A ?Int result: a[0] and a[1], where it goes (has, 1 or 0 for nil; then value) and its size.
+static void rio_osMaybe(const rio_Val *a, int has, int32_t value) {
+  uint8_t *r = a[1].u >= 8 ? rio_osAt(a[0].u, 8) : 0;
+  int32_t w[2];
+  w[0] = has;
+  w[1] = has ? value : 0;
+  if (r) memcpy(r, w, 8);
+}
+void rio_ffi_os_fileSize(rio_Val *a) { // (its result's place first: the path is a[2] and a[3])
+  const char *path = rio_osText(a + 2, rio_osPath, sizeof rio_osPath);
   struct stat s;
-  a[0].i = path && !stat(path, &s) && (s.st_mode & S_IFMT) != S_IFDIR ? (s.st_size > 0x7fffffff ? 0x7fffffff : (int32_t)s.st_size) : -1;
+  int is = path && !stat(path, &s) && (s.st_mode & S_IFMT) != S_IFDIR;
+  rio_osMaybe(a, is, is ? (s.st_size > 0x7fffffff ? 0x7fffffff : (int32_t)s.st_size) : 0);
 }
 void rio_ffi_os_fileKind(rio_Val *a) { a[0].i = rio_osKind(rio_osText(a, rio_osPath, sizeof rio_osPath)); }
 void rio_ffi_os_fileDelete(rio_Val *a) {
   const char *path = rio_osText(a, rio_osPath, sizeof rio_osPath);
   int kind = rio_osKind(path);
 #ifdef _WIN32
-  a[0].i = kind == 2 ? (_rmdir(path) ? -1 : 0) : kind == 1 ? (remove(path) ? -1 : 0) : -1;
+  a[0].i = kind == 2 ? !_rmdir(path) : kind == 1 && !remove(path);
 #else
-  a[0].i = kind == 2 ? (rmdir(path) ? -1 : 0) : kind == 1 ? (remove(path) ? -1 : 0) : -1;
+  a[0].i = kind == 2 ? !rmdir(path) : kind == 1 && !remove(path);
 #endif
 }
 void rio_ffi_os_fileRename(rio_Val *a) {
   const char *from = rio_osText(a, rio_osPath, sizeof rio_osPath), *to = rio_osText(a + 2, rio_osPath2, sizeof rio_osPath2);
 #ifdef _WIN32
-  a[0].i = from && to && MoveFileExA(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED) ? 0 : -1;
+  a[0].i = from && to && MoveFileExA(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED);
 #else
-  a[0].i = from && to && !rename(from, to) ? 0 : -1;
+  a[0].i = from && to && !rename(from, to);
 #endif
 }
 
@@ -807,22 +822,24 @@ static int rio_osNameOrder(const void *x, const void *y) {
   const char *a = rio_osNames + *(const int *)x, *b = rio_osNames + *(const int *)y;
   return a[0] != b[0] ? (a[0] == 'd' ? -1 : 1) : strcmp(a + 2, b + 2);
 }
-static void rio_osName(int dir, const char *name, int *used) { // one more, if it fits
+static int rio_osName(int dir, const char *name, int *used) { // one more, if it fits: 0 if not
   size_t n = strlen(name);
-  if (!strcmp(name, ".") || !strcmp(name, "..") || rio_osNameCount == 4096 || *used + (int)n + 3 > rio_OS_NAMES) return;
+  if (!strcmp(name, ".") || !strcmp(name, "..")) return 1;
+  if (rio_osNameCount == 4096 || *used + (int)n + 3 > rio_OS_NAMES) return 0;
   rio_osNameAt[rio_osNameCount++] = *used;
   rio_osNames[*used] = dir ? 'd' : 'f';
   rio_osNames[*used + 1] = ' ';
   memcpy(rio_osNames + *used + 2, name, n + 1);
   *used += (int)n + 3;
+  return 1;
 }
 void rio_ffi_os_dir(rio_Val *a) {
   const char *path = rio_osText(a, rio_osPath, sizeof rio_osPath);
-  int used = 0, i, at = 0;
+  int used = 0, i, at = 0, all = 1; // all: every entry, in rio_osNames
   uint8_t *out = rio_osBuilder(a + 2);
   rio_osNameCount = 0;
   if (!path) {
-    a[0].i = -1;
+    a[0].i = 0;
     return;
   }
 #ifdef _WIN32
@@ -832,10 +849,10 @@ void rio_ffi_os_dir(rio_Val *a) {
     // A path too long gives no entries.
     if (snprintf(rio_osPath2, sizeof rio_osPath2, "%s/*", path) >= (int)sizeof rio_osPath2 ||
         (h = FindFirstFileA(rio_osPath2, &d)) == INVALID_HANDLE_VALUE) {
-      a[0].i = -1;
+      a[0].i = 0;
       return;
     }
-    do rio_osName((d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0, d.cFileName, &used);
+    do all &= rio_osName((d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0, d.cFileName, &used);
     while (FindNextFileA(h, &d));
     FindClose(h);
   }
@@ -844,13 +861,13 @@ void rio_ffi_os_dir(rio_Val *a) {
     DIR *d = opendir(path);
     struct dirent *ent;
     if (!d) {
-      a[0].i = -1;
+      a[0].i = 0;
       return;
     }
     while ((ent = readdir(d))) {
       int fits = snprintf(rio_osPath2, sizeof rio_osPath2, "%s/%s", path, ent->d_name) < (int)sizeof rio_osPath2;
       // Its path is too long to ask about, so it's listed as a file.
-      rio_osName(fits && rio_osKind(rio_osPath2) == 2, ent->d_name, &used);
+      all &= rio_osName(fits && rio_osKind(rio_osPath2) == 2, ent->d_name, &used);
     }
     closedir(d);
   }
@@ -859,20 +876,23 @@ void rio_ffi_os_dir(rio_Val *a) {
   for (i = 0; i < rio_osNameCount; i++) { // as many lines as fit
     const char *s = rio_osNames + rio_osNameAt[i];
     size_t n = strlen(s);
-    if (!out || at + n + 1 > a[4].u) break;
+    if (!out || at + n + 1 > a[4].u) {
+      all = 0;
+      break;
+    }
     memcpy(out + at, s, n);
     out[at + n] = '\n';
     at += (int)n + 1;
   }
   if (out) rio_osBuilt(a + 2, (size_t)at);
-  a[0].i = rio_osNameCount;
+  a[0].i = out && all;
 }
 void rio_ffi_os_dirMake(rio_Val *a) {
   const char *path = rio_osText(a, rio_osPath, sizeof rio_osPath);
 #ifdef _WIN32
-  a[0].i = path && !_mkdir(path) ? 0 : -1;
+  a[0].i = path && !_mkdir(path);
 #else
-  a[0].i = path && !mkdir(path, 0777) ? 0 : -1;
+  a[0].i = path && !mkdir(path, 0777);
 #endif
 }
 void rio_ffi_os_cwd(rio_Val *a) {
@@ -881,14 +901,14 @@ void rio_ffi_os_cwd(rio_Val *a) {
 #else
   const char *s = getcwd(rio_osPath, sizeof rio_osPath);
 #endif
-  a[0].i = s ? rio_osPut(a, s, strlen(s)) : -1;
+  a[0].i = s ? rio_osPut(a, s, strlen(s)) : rio_osNone(a);
 }
 void rio_ffi_os_cwdSet(rio_Val *a) {
   const char *path = rio_osText(a, rio_osPath, sizeof rio_osPath);
 #ifdef _WIN32
-  a[0].i = path && !_chdir(path) ? 0 : -1;
+  a[0].i = path && !_chdir(path);
 #else
-  a[0].i = path && !chdir(path) ? 0 : -1;
+  a[0].i = path && !chdir(path);
 #endif
 }
 
@@ -1120,7 +1140,7 @@ void rio_ffi_os_date(rio_Val *a) {
   time_t now = time(0);
   struct tm *t = localtime(&now);
   size_t n = t ? strftime(s, sizeof s, "%Y-%m-%d %H:%M:%S", t) : 0;
-  a[0].i = rio_osPut(a, s, n);
+  a[0].i = rio_osPut(a, s, n) && n;
 }
 void rio_ffi_os_sleep(rio_Val *a) {
   float s = a[0].f;
